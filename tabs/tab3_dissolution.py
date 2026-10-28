@@ -1,0 +1,250 @@
+"""
+Phân hệ 3 (Tab 3): Mô hình hóa Động học Hòa tan In Vitro (Dissolution Modeling) & Ma trận Tương đồng f2.
+Tính ma trận f1/f2 theo tiêu chuẩn FDA, thời gian hòa tan trung bình MDT_vitro bằng phương pháp ABC,
+khớp đồng thời 6 phương trình động học hòa tan (Weibull, Hill, Wagner, Korsmeyer-Peppas, Higuchi, Makoid-Banakar)
+và cho phép chọn hàm đại diện truyền sang Tab 4.
+"""
+
+from typing import Dict, Any
+import pandas as pd
+import plotly.graph_objects as go
+import streamlit as st
+
+from components.persistent_data_editor import render_persistent_editor
+from components.plot_utils import style_plotly_figure
+from core.dissolution import compute_f1_f2_matrix, fit_all_dissolution_models
+from core.state_manager import bump_editor_version
+from data.sample_datasets import get_demo_dissolution_dict
+
+
+DISS_MODEL_CHOICES = [
+    "Weibull",
+    "Hill (Sigmoid Emax)",
+    "Wagner (Bậc 1)",
+    "Makoid-Banakar",
+    "Korsmeyer-Peppas",
+    "Higuchi",
+    "Nội suy đơn điệu PCHIP",
+]
+
+
+def ensure_tab3_fitted() -> None:
+    """Đảm bảo ma trận f1/f2 và 6 mô hình động học hòa tan đã được khớp sẵn."""
+    if st.session_state.get("calibration_dissolution_stage") is None:
+        df_diss_dict: Dict[str, pd.DataFrame] = st.session_state["df_diss_dict"]
+        f2_mat, f1_mat, pair_df = compute_f1_f2_matrix(df_diss_dict)
+
+        by_form: Dict[str, Dict[str, Any]] = {}
+        mdt_rows = []
+
+        for form_name, df_d in df_diss_dict.items():
+            res = fit_all_dissolution_models(df_d)
+            by_form[form_name] = res
+            best_m = res["best_model_name"]
+            if form_name not in st.session_state["locked_diss_models"]:
+                st.session_state["locked_diss_models"][form_name] = res["models"][best_m]
+            else:
+                cur_m_name = st.session_state["locked_diss_models"][form_name].get("model_name", best_m)
+                st.session_state["locked_diss_models"][form_name] = res["models"].get(cur_m_name, res["models"][best_m])
+
+            mdt_info = res["mdt_info"]
+            mdt_rows.append(
+                {
+                    "Công thức": form_name,
+                    "Độ hòa tan cực đại F_∞ (%)": round(mdt_info["F_inf"], 2),
+                    "Diện tích phần bù ABC (%·h)": round(mdt_info["ABC"], 2),
+                    "Thời gian hòa tan trung bình MDT_vitro (h)": round(mdt_info["MDT_vitro"], 3),
+                    "Mô hình tối ưu (AIC nhỏ nhất)": best_m,
+                }
+            )
+
+        st.session_state["calibration_dissolution_stage"] = {
+            "f2_mat": f2_mat,
+            "f1_mat": f1_mat,
+            "pair_df": pair_df,
+            "by_formulation": by_form,
+            "mdt_summary_df": pd.DataFrame(mdt_rows),
+        }
+
+
+def render_tab3() -> None:
+    ensure_tab3_fitted()
+
+    st.markdown("## 🧪 Phân hệ 3: Mô hình hóa Động học Hòa tan In Vitro & Đánh giá Hệ số f2")
+    st.caption(
+        "Phân tích dữ liệu hòa tan *in vitro* của các công thức thuốc, kiểm định sự khác biệt có ý nghĩa ($f_2 < 50$) theo hướng dẫn FDA, "
+        "tính thời gian hòa tan trung bình $MDT_{vitro}$ và lựa chọn phương trình động học hòa tan tối ưu."
+    )
+
+    form_names = list(st.session_state["df_diss_dict"].keys())
+    left_col, right_col = st.columns([0.42, 0.58], gap="medium")
+
+    with left_col:
+        st.markdown("#### 📋 Bảng dữ liệu Hòa tan In Vitro (% Hòa tan)")
+        btn_c1, btn_c2 = st.columns(2)
+        with btn_c1:
+            if st.button("🔄 Nạp Demo Hòa tan", key="btn_demo_tab3", use_container_width=True):
+                st.session_state["df_diss_dict"] = get_demo_dissolution_dict()
+                for fk in st.session_state["df_diss_dict"]:
+                    bump_editor_version(f"editor_tab3_diss_{fk}")
+                st.session_state["calibration_dissolution_stage"] = None
+                st.session_state["locked_diss_models"] = {}
+                ensure_tab3_fitted()
+                st.rerun()
+        with btn_c2:
+            if st.button("🚀 Tính f2, MDT & Khớp 6 Mô hình", key="btn_fit_tab3", type="primary", use_container_width=True):
+                st.session_state["calibration_dissolution_stage"] = None
+                ensure_tab3_fitted()
+                st.toast("Đã tính xong ma trận f2, MDT_vitro và khớp 6 mô hình hòa tan!", icon="✅")
+
+        diss_tabs = st.tabs(form_names)
+        for idx, f_name in enumerate(form_names):
+            with diss_tabs[idx]:
+                render_persistent_editor(
+                    state_df_key="df_diss_dict",
+                    dict_subkey=f_name,
+                    editor_key=f"editor_tab3_diss_{f_name}",
+                    column_config={
+                        "Thời gian (h)": st.column_config.NumberColumn("Thời gian (h)", format="%.2f", min_value=0.0),
+                        "% Hòa tan": st.column_config.NumberColumn("% Hòa tan (%)", format="%.2f", min_value=0.0, max_value=110.0),
+                    },
+                    height=300,
+                )
+
+    diss_stage = st.session_state["calibration_dissolution_stage"]
+    by_form = diss_stage["by_formulation"]
+
+    with right_col:
+        st.markdown("#### 📈 Đồ thị Đường cong Hòa tan In Vitro & Đường khớp Mô hình")
+        fig_diss = go.Figure()
+        palette = ["#2563eb", "#059669", "#dc2626", "#9333ea", "#d97706"]
+
+        for i, f_name in enumerate(form_names):
+            col_hex = palette[i % len(palette)]
+            df_d = st.session_state["df_diss_dict"][f_name]
+            locked_m = st.session_state["locked_diss_models"][f_name]
+
+            fig_diss.add_trace(
+                go.Scatter(
+                    x=df_d.iloc[:, 0],
+                    y=df_d.iloc[:, 1],
+                    mode="markers",
+                    name=f"{f_name} (Thực nghiệm)",
+                    marker=dict(size=8, color=col_hex, symbol="circle"),
+                )
+            )
+            fig_diss.add_trace(
+                go.Scatter(
+                    x=locked_m["t_smooth"],
+                    y=locked_m["f_smooth"],
+                    mode="lines",
+                    name=f"{f_name} ({locked_m['model_name']})",
+                    line=dict(color=col_hex, width=2.5),
+                )
+            )
+
+        fig_diss.update_xaxes(title_text="Thời gian t_vitro (h)")
+        fig_diss.update_yaxes(title_text="Phần trăm hòa tan %F_diss (%)", range=[0, 105])
+        style_plotly_figure(fig_diss, height=400, legend_y=-0.22, bottom_margin=75)
+        st.plotly_chart(fig_diss, use_container_width=True)
+
+    st.divider()
+
+    c_f2, c_mdt = st.columns([0.55, 0.45], gap="medium")
+    with c_f2:
+        st.markdown("#### 📏 1. Đánh giá Khác biệt Hòa tan (f1 & f2) theo Hướng dẫn FDA")
+        st.caption("Tiêu chuẩn FDA xây dựng IVIVC: Các công thức cần có tốc độ giải phóng khác biệt rõ rệt (**$f_2 < 50$** hoặc chênh lệch trung bình $\\ge 10\\%$).")
+        st.dataframe(diss_stage["pair_df"], use_container_width=True, hide_index=True)
+
+    with c_mdt:
+        st.markdown("#### ⏱️ 2. Thời gian Hòa tan Trung bình (MDT_vitro - Phương pháp Diện tích ABC)")
+        st.caption("Giá trị $MDT_{vitro}$ được tự động truyền sang **Tab 4 (Mức B - Level B Correlation)**.")
+        st.dataframe(diss_stage["mdt_summary_df"], use_container_width=True, hide_index=True)
+
+    st.divider()
+
+    st.markdown("#### 🏆 3. Bảng Xếp hạng 6 Mô hình Động học Hòa tan & Chọn Hàm Đại diện cho Tab 4")
+    sel_col1, sel_col2 = st.columns([0.36, 0.64], gap="medium")
+
+    with sel_col1:
+        inspect_form = st.selectbox(
+            "Chọn công thức để xem bảng xếp hạng 6 mô hình:",
+            options=form_names,
+            key="ui_tab3_inspect_form",
+        )
+        st.markdown("**Chọn Mô hình Đại diện truyền sang Tab 4 (IVIVC):**")
+        for f_name in form_names:
+            best_m = by_form[f_name]["best_model_name"]
+            cur_locked = st.session_state["locked_diss_models"].get(f_name, {}).get("model_name", best_m)
+            idx_m = DISS_MODEL_CHOICES.index(cur_locked) if cur_locked in DISS_MODEL_CHOICES else 0
+            chosen_m = st.selectbox(
+                f"Mô hình cho [{f_name}] (Tối ưu AIC: {best_m}):",
+                options=DISS_MODEL_CHOICES,
+                index=idx_m,
+                key=f"ui_tab3_lock_model_{f_name}",
+            )
+            st.session_state["locked_diss_models"][f_name] = by_form[f_name]["models"][chosen_m]
+
+    with sel_col2:
+        form_res = by_form[inspect_form]
+        rk_df = form_res["ranking_df"]
+        best_m_inspect = form_res["best_model_name"]
+
+        def _highlight_best_diss(row):
+            if str(row["Mô hình Hòa tan"]) == best_m_inspect:
+                return ["background-color: #dcfce7; font-weight: 600; color: #14532d"] * len(row)
+            return [""] * len(row)
+
+        st.markdown(f"**Bảng so sánh 6 mô hình động học trên [{inspect_form}]:**")
+        st.dataframe(
+            rk_df.style.apply(_highlight_best_diss, axis=1).format(
+                {
+                    "WSS (SSR)": "{:.4f}",
+                    "R²": "{:.5f}",
+                    "R²_adj": "{:.5f}",
+                    "AIC": "{:.2f}",
+                    "BIC": "{:.2f}",
+                }
+            ),
+            use_container_width=True,
+            hide_index=True,
+        )
+        st.warning(
+            "⚠️ **Cảnh báo lý thuyết cho mô hình Korsmeyer-Peppas ($F_{diss} = k_{KP} \\cdot t^n$):** "
+            "Giả thiết khuếch tán một chiều từ viên nén chỉ nghiệm đúng về mặt cơ chế trong giai đoạn đầu khi **$F_{diss}(t) \\le 60\\%$**."
+        )
+
+        fig_6m = go.Figure()
+        fig_6m.add_trace(
+            go.Scatter(
+                x=form_res["models"]["Weibull"]["t_obs"],
+                y=form_res["models"]["Weibull"]["f_obs"],
+                mode="markers",
+                name="Thực nghiệm",
+                marker=dict(size=8, color="#111827"),
+            )
+        )
+        for m_name in DISS_MODEL_CHOICES:
+            m_info = form_res["models"][m_name]
+            fig_6m.add_trace(
+                go.Scatter(
+                    x=m_info["t_smooth"],
+                    y=m_info["f_smooth"],
+                    mode="lines",
+                    name=m_name,
+                    line=dict(width=2.5 if m_name == best_m_inspect else 1.6),
+                )
+            )
+        fig_6m.update_xaxes(title_text="Thời gian (h)")
+        fig_6m.update_yaxes(title_text="% Hòa tan (%)", range=[0, 108])
+        style_plotly_figure(fig_6m, height=340, legend_y=-0.24, bottom_margin=78)
+        st.plotly_chart(fig_6m, use_container_width=True)
+
+    with st.expander(f"🔍 Xem bảng tính chi tiết từng bước: Thời gian Hòa tan Trung bình MDT_vitro ({inspect_form} - Hộp trắng Toán học)"):
+        mdt_info = form_res["mdt_info"]
+        st.markdown(
+            f"Tổng diện tích phần bù $ABC = {mdt_info['ABC']:.3f}\\text{{ \\%}}\\cdot\\text{{h}}$, "
+            f"$F_{{\\infty}} = {mdt_info['F_inf']:.2f}\\% \\implies "
+            f"MDT_{{vitro}} = \\frac{{ABC}}{{F_{{\\infty}}}} = {mdt_info['MDT_vitro']:.3f}\\text{{ h}}$."
+        )
+        st.dataframe(mdt_info["step_df"], use_container_width=True, hide_index=True)

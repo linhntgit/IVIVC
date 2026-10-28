@@ -1,0 +1,576 @@
+"""
+Phân hệ 6 (Tab 6): Ứng dụng Mô hình IVIVC Dự đoán Nồng độ Huyết tương Đơn liều,
+Mô phỏng Chế độ Đa liều theo Nguyên lý Chồng chất (Principle of Superposition & Steady-State),
+và Thiết lập Biên Tiêu chuẩn Kiểm nghiệm Hòa tan (Dissolution Specification Limits).
+"""
+
+import numpy as np
+import pandas as pd
+import plotly.graph_objects as go
+from plotly.subplots import make_subplots
+import streamlit as st
+
+from components.persistent_data_editor import render_persistent_editor
+from components.plot_utils import style_plotly_figure
+from core.convolution import (
+    predict_plasma_from_dissolution,
+    simulate_multiple_dose_superposition,
+    evaluate_safe_space_specifications,
+)
+from core.dissolution import fn_weibull, evaluate_dissolution_model
+from core.state_manager import bump_editor_version
+from data.sample_datasets import get_demo_tab6_data
+from tabs.tab4_ivivc_levels import ensure_tab4_calculated
+
+
+INPUT_MODES_TAB6 = [
+    "Bảng số liệu Hòa tan thực nghiệm",
+    "Thanh trượt tham số Weibull trực quan (α, β, T_lag, F_max)",
+]
+
+
+def _compute_tab6_single_dose() -> None:
+    ensure_tab4_calculated()
+    locked_ivivc = st.session_state["locked_ivivc_model"]
+    locked_uir = st.session_state["locked_uir_model"]
+    dose_test = float(st.session_state.get("tab6_test_dose", 100.0))
+
+    mode = st.session_state.get("tab6_input_mode", INPUT_MODES_TAB6[0])
+    if mode == INPUT_MODES_TAB6[1]:
+        alpha = float(st.session_state.get("tab6_weibull_alpha", 8.1))
+        beta = float(st.session_state.get("tab6_weibull_beta", 1.19))
+        fmax = float(st.session_state.get("tab6_weibull_fmax", 99.0))
+        tlag = float(st.session_state.get("tab6_weibull_tlag", 0.0))
+        t_v = np.linspace(0.0, 24.0, 49)
+        f_v = fn_weibull(t_v, alpha=alpha, beta=beta, fmax=fmax, tlag=tlag)
+        pred_test = predict_plasma_from_dissolution(
+            locked_ivivc=locked_ivivc,
+            locked_uir_model=locked_uir,
+            dose_oral=dose_test,
+            diss_model_info={
+                "model_name": "Weibull",
+                "params": {"alpha": alpha, "beta": beta, "Fmax": fmax, "Tlag": tlag},
+            },
+        )
+        test_diss_curve = (t_v, f_v)
+    else:
+        df_p = st.session_state["df_pred_diss"]
+        t_v = df_p.iloc[:, 0].to_numpy(dtype=float)
+        f_v = df_p.iloc[:, 1].to_numpy(dtype=float)
+        pred_test = predict_plasma_from_dissolution(
+            locked_ivivc=locked_ivivc,
+            locked_uir_model=locked_uir,
+            dose_oral=dose_test,
+            t_vitro_obs=t_v,
+            f_diss_obs=f_v,
+        )
+        test_diss_curve = (t_v, f_v)
+
+    ref_name = st.session_state.get("tab6_ref_formulation", "Công thức B (Trung bình)")
+    all_forms = list(st.session_state["locked_diss_models"].keys())
+    if ref_name not in all_forms:
+        ref_name = all_forms[min(1, len(all_forms) - 1)]
+        st.session_state["tab6_ref_formulation"] = ref_name
+
+    ref_diss_model = st.session_state["locked_diss_models"][ref_name]
+    dose_ref = float(st.session_state["oral_doses_dict"].get(ref_name, 100.0))
+    pred_ref = predict_plasma_from_dissolution(
+        locked_ivivc=locked_ivivc,
+        locked_uir_model=locked_uir,
+        dose_oral=dose_ref,
+        diss_model_info=ref_diss_model,
+    )
+
+    pk_summary_df = pd.DataFrame(
+        [
+            {
+                "Thông số Dược động học Dự đoán": "Nồng độ đỉnh dự đoán Cmax (mg/L)",
+                "Công thức Mới (Dự đoán)": round(pred_test["Cmax_pred"], 4),
+                f"Công thức Cơ sở ({ref_name})": round(pred_ref["Cmax_pred"], 4),
+            },
+            {
+                "Thông số Dược động học Dự đoán": "Thời gian đạt đỉnh Tmax (h)",
+                "Công thức Mới (Dự đoán)": round(pred_test["Tmax_pred"], 2),
+                f"Công thức Cơ sở ({ref_name})": round(pred_ref["Tmax_pred"], 2),
+            },
+            {
+                "Thông số Dược động học Dự đoán": "Diện tích dưới đường cong AUC_0-t (mg·h/L)",
+                "Công thức Mới (Dự đoán)": round(pred_test["AUC_0_t_pred"], 3),
+                f"Công thức Cơ sở ({ref_name})": round(pred_ref["AUC_0_t_pred"], 3),
+            },
+            {
+                "Thông số Dược động học Dự đoán": "Diện tích dưới đường cong ngoại suy AUC_0-∞ (mg·h/L)",
+                "Công thức Mới (Dự đoán)": round(pred_test["AUC_0_inf_pred"], 3),
+                f"Công thức Cơ sở ({ref_name})": round(pred_ref["AUC_0_inf_pred"], 3),
+            },
+        ]
+    )
+
+    st.session_state["tab6_single_dose_stage"] = {
+        "pred_test": pred_test,
+        "pred_ref": pred_ref,
+        "ref_name": ref_name,
+        "test_diss_curve": test_diss_curve,
+        "pk_summary_df": pk_summary_df,
+    }
+
+
+def _compute_tab6_multi_dose() -> None:
+    if st.session_state.get("tab6_single_dose_stage") is None:
+        _compute_tab6_single_dose()
+    sd = st.session_state["tab6_single_dose_stage"]
+    pred_test = sd["pred_test"]
+    pred_ref = sd["pred_ref"]
+
+    d_single = float(st.session_state.get("tab6_test_dose", 100.0))
+    d_maint = float(st.session_state.get("tab6_md_maint_dose", 100.0))
+    d_load = float(st.session_state.get("tab6_md_load_dose", 100.0))
+    tau = float(st.session_state.get("tab6_md_tau", 12.0))
+    n_doses = int(st.session_state.get("tab6_md_n_doses", 8))
+
+    md_test = simulate_multiple_dose_superposition(
+        t_single=pred_test["t_grid"],
+        c_single=pred_test["c_pred_grid"],
+        dose_single=d_single,
+        dose_maint=d_maint,
+        dose_load=d_load,
+        tau=tau,
+        n_doses=n_doses,
+    )
+    md_ref = simulate_multiple_dose_superposition(
+        t_single=pred_ref["t_grid"],
+        c_single=pred_ref["c_pred_grid"],
+        dose_single=d_single,
+        dose_maint=d_maint,
+        dose_load=d_load,
+        tau=tau,
+        n_doses=n_doses,
+    )
+    md_test["md_ref"] = md_ref
+    st.session_state["tab6_multi_dose_stage"] = md_test
+
+
+def _compute_tab6_safe_space() -> None:
+    ensure_tab4_calculated()
+    locked_ivivc = st.session_state["locked_ivivc_model"]
+    locked_uir = st.session_state["locked_uir_model"]
+    dose_test = float(st.session_state.get("tab6_test_dose", 100.0))
+
+    st.session_state["tab6_safe_space_stage"] = evaluate_safe_space_specifications(
+        df_spec_limits=st.session_state["df_spec_limits"],
+        dose_oral=dose_test,
+        locked_ivivc=locked_ivivc,
+        locked_uir_model=locked_uir,
+    )
+
+
+def render_tab6() -> None:
+    _compute_tab6_single_dose()
+    _compute_tab6_multi_dose()
+    if st.session_state.get("tab6_safe_space_stage") is None:
+        _compute_tab6_safe_space()
+
+    st.markdown("## 🎯 Phân hệ 6: Dự đoán Nồng độ Huyết tương (Đơn liều, Đa liều) & Biên Tiêu chuẩn Hòa tan")
+    st.caption(
+        "Ứng dụng mô hình IVIVC Level A đã thiết lập để dự đoán đường cong nồng độ huyết tương $C_{plasma}(t)$ đơn liều từ hồ sơ hòa tan *in vitro*, "
+        "mô phỏng chế độ đa liều ở trạng thái cân bằng (Steady-State) theo Nguyên lý Chồng chất và đánh giá giới hạn tiêu chuẩn kiểm nghiệm hòa tan. "
+        "*(Lưu ý: Toàn bộ quy trình Thử nghiệm Tương đương Sinh học Ảo — Virtual Bioequivalence [VBE] được thực hiện chuyên biệt tại **Tab 7**).* "
+    )
+
+    sub1, sub2, sub3 = st.tabs(
+        [
+            "🧪 6.1. Dự đoán Nồng độ Huyết tương Đơn liều",
+            "🔁 6.2. Mô phỏng Đa liều (Superposition)",
+            "🛡️ 6.3. Thiết lập Biên Tiêu chuẩn Hòa tan",
+        ]
+    )
+
+    all_forms = list(st.session_state["locked_diss_models"].keys())
+
+    # --- CHỨC NĂNG 6.1: DỰ ĐOÁN NỒNG ĐỘ HUYẾT TƯƠNG ĐƠN LIỀU ---
+    with sub1:
+        st.markdown("#### 🧪 Chức năng 6.1: Dự đoán Đường cong C_plasma(t) Đơn liều từ Hồ sơ Hòa tan In Vitro")
+        ctl1, ctl2, ctl3 = st.columns([1.4, 1.1, 0.9])
+        with ctl1:
+            cur_mode = st.session_state.get("tab6_input_mode", INPUT_MODES_TAB6[0])
+            mode_idx = INPUT_MODES_TAB6.index(cur_mode) if cur_mode in INPUT_MODES_TAB6 else 0
+            sel_mode = st.radio(
+                "Phương thức nhập đường hòa tan của Công thức Mới:",
+                options=INPUT_MODES_TAB6,
+                index=mode_idx,
+                key="ui_tab6_input_mode",
+            )
+            st.session_state["tab6_input_mode"] = sel_mode
+
+        with ctl2:
+            cur_ref = st.session_state.get("tab6_ref_formulation", "Công thức B (Trung bình)")
+            ref_idx = all_forms.index(cur_ref) if cur_ref in all_forms else min(1, len(all_forms) - 1)
+            sel_ref = st.selectbox(
+                "Chọn Công thức Cơ sở để hiển thị đối chiếu:",
+                options=all_forms,
+                index=ref_idx,
+                key="ui_tab6_ref_form",
+            )
+            st.session_state["tab6_ref_formulation"] = sel_ref
+
+        with ctl3:
+            d_test = st.number_input(
+                f"Liều dùng Đơn liều ({st.session_state.get('dose_unit', 'mg')}):",
+                min_value=0.1,
+                value=float(st.session_state.get("tab6_test_dose", 100.0)),
+                step=10.0,
+                key="ui_tab6_test_dose",
+            )
+            st.session_state["tab6_test_dose"] = float(d_test)
+
+        in_left, plot_right = st.columns([0.38, 0.62], gap="medium")
+
+        with in_left:
+            if sel_mode == INPUT_MODES_TAB6[1]:
+                st.markdown("**🎛️ Thanh trượt Tham số Hòa tan Weibull (Cập nhật Tức thời):**")
+                st.latex(r"F_{diss}(t) = F_{max}\left[1 - \exp\left(-\frac{(t - T_{lag})^\beta}{\alpha}\right)\right]")
+                w_a = st.slider(
+                    "Hệ số tỷ lệ thời gian α (α càng lớn giải phóng càng chậm):",
+                    min_value=1.5,
+                    max_value=25.0,
+                    value=float(st.session_state.get("tab6_weibull_alpha", 8.1)),
+                    step=0.2,
+                    key="ui_tab6_w_alpha",
+                )
+                w_b = st.slider(
+                    "Hệ số hình dạng β (Shape parameter):",
+                    min_value=0.5,
+                    max_value=2.5,
+                    value=float(st.session_state.get("tab6_weibull_beta", 1.19)),
+                    step=0.02,
+                    key="ui_tab6_w_beta",
+                )
+                w_fmax = st.slider(
+                    "Độ hòa tan cực đại F_max (%):",
+                    min_value=60.0,
+                    max_value=100.0,
+                    value=float(st.session_state.get("tab6_weibull_fmax", 99.0)),
+                    step=0.5,
+                    key="ui_tab6_w_fmax",
+                )
+                w_tlag = st.slider(
+                    "Thời gian tiềm tàng hòa tan T_lag (h):",
+                    min_value=0.0,
+                    max_value=2.0,
+                    value=float(st.session_state.get("tab6_weibull_tlag", 0.0)),
+                    step=0.05,
+                    key="ui_tab6_w_tlag",
+                )
+                st.session_state["tab6_weibull_alpha"] = float(w_a)
+                st.session_state["tab6_weibull_beta"] = float(w_b)
+                st.session_state["tab6_weibull_fmax"] = float(w_fmax)
+                st.session_state["tab6_weibull_tlag"] = float(w_tlag)
+            else:
+                st.markdown("**📋 Bảng số liệu Hòa tan In Vitro của Công thức Mới:**")
+                b1, b2 = st.columns(2)
+                with b1:
+                    if st.button("🔄 Nạp Demo", key="btn_demo_tab6_test", use_container_width=True):
+                        st.session_state["df_pred_diss"] = get_demo_tab6_data()["df_pred_diss"]
+                        bump_editor_version("editor_tab6_pred_diss")
+                        st.rerun()
+                with b2:
+                    st.button("🚀 Chạy Phép chập Dự đoán", key="btn_run_tab6_pred", type="primary", use_container_width=True)
+
+                render_persistent_editor(
+                    state_df_key="df_pred_diss",
+                    editor_key="editor_tab6_pred_diss",
+                    column_config={
+                        "Thời gian (h)": st.column_config.NumberColumn("Thời gian (h)", format="%.2f", min_value=0.0),
+                        "% Hòa tan (Test)": st.column_config.NumberColumn("% Hòa tan (%)", format="%.2f", min_value=0.0, max_value=110.0),
+                    },
+                    height=300,
+                )
+
+        _compute_tab6_single_dose()
+        _compute_tab6_multi_dose()
+        sd = st.session_state["tab6_single_dose_stage"]
+        pred_t = sd["pred_test"]
+        pred_r = sd["pred_ref"]
+        t_vit_test, f_vit_test = sd["test_diss_curve"]
+        ref_diss_m = st.session_state["locked_diss_models"][sd["ref_name"]]
+
+        with plot_right:
+            fig_sd = make_subplots(
+                rows=1,
+                cols=2,
+                subplot_titles=(
+                    "1. Hòa tan In Vitro (%)",
+                    "2. C_plasma Dự đoán qua Phép chập (mg/L)",
+                ),
+                horizontal_spacing=0.18,
+            )
+            fig_sd.add_trace(
+                go.Scatter(
+                    x=ref_diss_m["t_smooth"],
+                    y=ref_diss_m["f_smooth"],
+                    mode="lines",
+                    name=f"Cơ sở: {sd['ref_name']} (In Vitro)",
+                    line=dict(color="#2563eb", width=2.4, dash="dash"),
+                ),
+                row=1,
+                col=1,
+            )
+            fig_sd.add_trace(
+                go.Scatter(
+                    x=t_vit_test,
+                    y=f_vit_test,
+                    mode="lines+markers" if len(t_vit_test) <= 20 else "lines",
+                    name="Công thức Mới (In Vitro)",
+                    line=dict(color="#059669", width=2.5),
+                ),
+                row=1,
+                col=1,
+            )
+
+            fig_sd.add_trace(
+                go.Scatter(
+                    x=pred_r["t_grid"],
+                    y=pred_r["c_pred_grid"],
+                    mode="lines",
+                    name=f"Cơ sở: C_pred ({sd['ref_name']})",
+                    line=dict(color="#2563eb", width=2.5, dash="dash"),
+                ),
+                row=1,
+                col=2,
+            )
+            fig_sd.add_trace(
+                go.Scatter(
+                    x=pred_t["t_grid"],
+                    y=pred_t["c_pred_grid"],
+                    mode="lines",
+                    name="Công thức Mới: C_pred(t)",
+                    line=dict(color="#059669", width=2.6),
+                ),
+                row=1,
+                col=2,
+            )
+
+            fig_sd.update_xaxes(title_text="Thời gian t_vitro (h)", row=1, col=1)
+            fig_sd.update_yaxes(title_text="% Hòa tan (%)", range=[0, 105], row=1, col=1)
+            fig_sd.update_xaxes(title_text="Thời gian t_vivo (h)", row=1, col=2)
+            fig_sd.update_yaxes(title_text="C_plasma dự đoán (mg/L)", row=1, col=2)
+            style_plotly_figure(fig_sd, height=400, legend_y=-0.22, bottom_margin=78)
+            st.plotly_chart(fig_sd, use_container_width=True)
+
+        st.markdown("**📊 Bảng Tổng hợp Thông số Dược động học Dự đoán Đơn liều:**")
+        st.dataframe(sd["pk_summary_df"], use_container_width=True, hide_index=True)
+
+        with st.expander("🔍 Xem Bảng Chi tiết Từng Mốc Phép chập Dự đoán Ngược (White-Box Convolution Table)", expanded=False):
+            st.dataframe(pred_t["step_df"], use_container_width=True, hide_index=True)
+
+    # --- CHỨC NĂNG 6.2: MÔ PHỎNG ĐA LIỀU (SUPERPOSITION) ---
+    with sub2:
+        st.markdown("#### 🔁 Chức năng 6.2: Mô phỏng Chế độ Đa liều theo Nguyên lý Chồng chất (Principle of Superposition)")
+        m_c1, m_c2, m_c3, m_c4, m_c5, m_c6 = st.columns(6)
+        with m_c1:
+            dm_val = st.number_input("Liều duy trì D_m (mg):", min_value=1.0, value=float(st.session_state.get("tab6_md_maint_dose", 100.0)), step=10.0, key="ui_tab6_dm")
+            st.session_state["tab6_md_maint_dose"] = float(dm_val)
+        with m_c2:
+            dl_val = st.number_input("Liều nạp D_load (mg):", min_value=1.0, value=float(st.session_state.get("tab6_md_load_dose", 100.0)), step=10.0, key="ui_tab6_dl")
+            st.session_state["tab6_md_load_dose"] = float(dl_val)
+        with m_c3:
+            tau_val = st.number_input("Khoảng cách liều τ (h):", min_value=2.0, max_value=48.0, value=float(st.session_state.get("tab6_md_tau", 12.0)), step=2.0, key="ui_tab6_tau")
+            st.session_state["tab6_md_tau"] = float(tau_val)
+        with m_c4:
+            nd_val = st.number_input("Số liều dùng N_doses:", min_value=2, max_value=20, value=int(st.session_state.get("tab6_md_n_doses", 8)), step=1, key="ui_tab6_ndoses")
+            st.session_state["tab6_md_n_doses"] = int(nd_val)
+        with m_c5:
+            mec_val = st.number_input("Ngưỡng hiệu quả MEC (mg/L):", min_value=0.0, value=float(st.session_state.get("tab6_mec", 1.5)), step=0.2, key="ui_tab6_mec")
+            st.session_state["tab6_mec"] = float(mec_val)
+        with m_c6:
+            mtc_val = st.number_input("Ngưỡng gây độc MTC (mg/L):", min_value=0.5, value=float(st.session_state.get("tab6_mtc", 6.5)), step=0.5, key="ui_tab6_mtc")
+            st.session_state["tab6_mtc"] = float(mtc_val)
+
+        _compute_tab6_multi_dose()
+        md = st.session_state["tab6_multi_dose_stage"]
+        md_ref = md["md_ref"]
+
+        md_left, md_right = st.columns([0.42, 0.58], gap="medium")
+        with md_left:
+            st.markdown("**📊 Bảng Thông số ở Trạng thái Cân bằng (Steady-State):**")
+            st.dataframe(md["ss_table"], use_container_width=True, hide_index=True)
+            st.latex(rf"C_{{avg,ss}} = \frac{{AUC_{{0-\tau,ss}}}}{{\tau}} = {md['Cavg_ss']:.3f}\text{{ mg/L}}")
+            st.latex(rf"\%\text{{Fluctuation}} = \frac{{C_{{max,ss}} - C_{{min,ss}}}}{{C_{{avg,ss}}}} \times 100\% = {md['Fluctuation_pct']:.1f}\%")
+
+        with md_right:
+            fig_md = go.Figure()
+            fig_md.add_hrect(
+                y0=float(mec_val),
+                y1=float(mtc_val),
+                fillcolor="rgba(16, 185, 129, 0.10)",
+                line_width=0,
+                annotation_text="Cửa sổ Trị liệu (Therapeutic Window)",
+                annotation_position="top left",
+            )
+            fig_md.add_hline(y=float(mtc_val), line_dash="dash", line_color="#dc2626", annotation_text=f"MTC = {mtc_val:.2f} mg/L")
+            fig_md.add_hline(y=float(mec_val), line_dash="dot", line_color="#d97706", annotation_text=f"MEC = {mec_val:.2f} mg/L")
+
+            fig_md.add_trace(
+                go.Scatter(
+                    x=md_ref["t_multi"],
+                    y=md_ref["c_multi"],
+                    mode="lines",
+                    name=f"Đa liều Cơ sở ({sd['ref_name']})",
+                    line=dict(color="#2563eb", width=2.2, dash="dash"),
+                )
+            )
+            fig_md.add_trace(
+                go.Scatter(
+                    x=md["t_multi"],
+                    y=md["c_multi"],
+                    mode="lines",
+                    name="Đa liều Công thức Mới",
+                    line=dict(color="#059669", width=2.6),
+                )
+            )
+            fig_md.update_xaxes(title_text="Thời gian điều trị đa liều (h)")
+            fig_md.update_yaxes(title_text="Nồng độ huyết tương C_multi(t) (mg/L)")
+            style_plotly_figure(fig_md, height=390, legend_y=-0.22, bottom_margin=72)
+            st.plotly_chart(fig_md, use_container_width=True)
+
+    # --- CHỨC NĂNG 6.3: THIẾT LẬP BIÊN TIÊU CHUẨN HÒA TAN ---
+    with sub3:
+        st.markdown("#### 🛡️ Chức năng 6.3: Thiết lập Biên Tiêu chuẩn Kiểm nghiệm Hòa tan (Dissolution Specification Limits)")
+        st.caption(
+            "Quy định của FDA (1997) về thiết lập tiêu chuẩn kiểm nghiệm hòa tan từ mô hình IVIVC Level A: "
+            "**Chênh lệch $C_{max}$ và $AUC$ dự đoán giữa Biên trên (Upper Limit) và Biên dưới (Lower Limit) không vượt quá $20\\%$** so với công thức đích."
+        )
+
+        sp_c1, sp_c2, sp_c3 = st.columns([1.3, 1.0, 1.0])
+        with sp_c1:
+            delta_pct = st.slider(
+                "Biên độ dung sai hòa tan tự động ±Δ% xung quanh công thức đích:",
+                min_value=3.0,
+                max_value=20.0,
+                value=float(st.session_state.get("tab6_spec_delta_pct", 8.0)),
+                step=1.0,
+                key="ui_tab6_spec_delta",
+            )
+            st.session_state["tab6_spec_delta_pct"] = float(delta_pct)
+        with sp_c2:
+            st.write("")
+            if st.button(f"⚡ Tạo Biên Tự động (±{delta_pct:.0f}%)", key="btn_gen_spec_limits", use_container_width=True):
+                ref_m = st.session_state["locked_diss_models"][sd["ref_name"]]
+                t_v = st.session_state["df_spec_limits"].iloc[:, 0].to_numpy(dtype=float)
+                f_targ = evaluate_dissolution_model(ref_m, t_v)
+                f_low = np.clip(f_targ - delta_pct, 0.0, 100.0)
+                f_low[t_v <= 0] = 0.0
+                f_up = np.clip(f_targ + delta_pct, 0.0, 100.0)
+                f_up[t_v <= 0] = 0.0
+                st.session_state["df_spec_limits"] = pd.DataFrame(
+                    {
+                        "Thời gian (h)": np.round(t_v, 2),
+                        "Giới hạn Dưới (%)": np.round(f_low, 2),
+                        "Hòa tan Đích (%)": np.round(f_targ, 2),
+                        "Giới hạn Trên (%)": np.round(f_up, 2),
+                    }
+                )
+                bump_editor_version("editor_tab6_spec_limits")
+                _compute_tab6_safe_space()
+                st.rerun()
+        with sp_c3:
+            st.write("")
+            if st.button("🚀 Đánh giá Biên Tiêu chuẩn", key="btn_eval_safe_space", type="primary", use_container_width=True):
+                _compute_tab6_safe_space()
+                st.toast("Đã chạy phép chập đánh giá biên tiêu chuẩn hòa tan!", icon="🛡️")
+
+        sp_left, sp_right = st.columns([0.40, 0.60], gap="medium")
+        with sp_left:
+            st.markdown("**📋 Bảng Biên Tiêu chuẩn Hòa tan (Dưới - Đích - Trên):**")
+            render_persistent_editor(
+                state_df_key="df_spec_limits",
+                editor_key="editor_tab6_spec_limits",
+                column_config={
+                    "Thời gian (h)": st.column_config.NumberColumn("Thời gian (h)", format="%.2f", min_value=0.0),
+                    "Giới hạn Dưới (%)": st.column_config.NumberColumn("Biên Dưới (%)", format="%.1f", min_value=0.0, max_value=100.0),
+                    "Hòa tan Đích (%)": st.column_config.NumberColumn("Đích (%)", format="%.1f", min_value=0.0, max_value=100.0),
+                    "Giới hạn Trên (%)": st.column_config.NumberColumn("Biên Trên (%)", format="%.1f", min_value=0.0, max_value=100.0),
+                },
+                height=310,
+            )
+
+        _compute_tab6_safe_space()
+        ss_res = st.session_state["tab6_safe_space_stage"]
+        p_low = ss_res["pred_lower"]
+        p_targ = ss_res["pred_target"]
+        p_up = ss_res["pred_upper"]
+        df_sp = st.session_state["df_spec_limits"]
+
+        with sp_right:
+            fig_ss = make_subplots(
+                rows=1,
+                cols=2,
+                subplot_titles=(
+                    "1. Dải Tiêu chuẩn Hòa tan (%)",
+                    "2. Dải C_plasma Dự đoán (mg/L)",
+                ),
+                horizontal_spacing=0.18,
+            )
+            t_sp = df_sp["Thời gian (h)"].to_numpy(dtype=float)
+            f_l = df_sp["Giới hạn Dưới (%)"].to_numpy(dtype=float)
+            f_t = df_sp["Hòa tan Đích (%)"].to_numpy(dtype=float)
+            f_u = df_sp["Giới hạn Trên (%)"].to_numpy(dtype=float)
+
+            fig_ss.add_trace(
+                go.Scatter(
+                    x=np.concatenate([t_sp, t_sp[::-1]]),
+                    y=np.concatenate([f_u, f_l[::-1]]),
+                    fill="toself",
+                    fillcolor="rgba(59, 130, 246, 0.18)",
+                    line=dict(color="rgba(255,255,255,0)"),
+                    name="Dải Hòa tan Cho phép",
+                ),
+                row=1,
+                col=1,
+            )
+            fig_ss.add_trace(go.Scatter(x=t_sp, y=f_u, mode="lines", name="Biên Trên (Upper)", line=dict(color="#dc2626", dash="dash")), row=1, col=1)
+            fig_ss.add_trace(go.Scatter(x=t_sp, y=f_t, mode="lines", name="Hòa tan Đích (Target)", line=dict(color="#1d4ed8", width=2.4)), row=1, col=1)
+            fig_ss.add_trace(go.Scatter(x=t_sp, y=f_l, mode="lines", name="Biên Dưới (Lower)", line=dict(color="#059669", dash="dash")), row=1, col=1)
+
+            tg = p_targ["t_grid"]
+            cu = p_up["c_pred_grid"]
+            cl = p_low["c_pred_grid"]
+            ct = p_targ["c_pred_grid"]
+
+            fig_ss.add_trace(
+                go.Scatter(
+                    x=np.concatenate([tg, tg[::-1]]),
+                    y=np.concatenate([cu, cl[::-1]]),
+                    fill="toself",
+                    fillcolor="rgba(16, 185, 129, 0.20)",
+                    line=dict(color="rgba(255,255,255,0)"),
+                    name="Dải C_plasma Dự đoán",
+                ),
+                row=1,
+                col=2,
+            )
+            fig_ss.add_trace(go.Scatter(x=tg, y=cu, mode="lines", name="C_pred Biên Trên", line=dict(color="#dc2626", dash="dash"), showlegend=False), row=1, col=2)
+            fig_ss.add_trace(go.Scatter(x=tg, y=ct, mode="lines", name="C_pred Đích", line=dict(color="#1d4ed8", width=2.5), showlegend=False), row=1, col=2)
+            fig_ss.add_trace(go.Scatter(x=tg, y=cl, mode="lines", name="C_pred Biên Dưới", line=dict(color="#059669", dash="dash"), showlegend=False), row=1, col=2)
+
+            fig_ss.update_xaxes(title_text="Thời gian t_vitro (h)", row=1, col=1)
+            fig_ss.update_yaxes(title_text="% Hòa tan (%)", range=[0, 105], row=1, col=1)
+            fig_ss.update_xaxes(title_text="Thời gian t_vivo (h)", row=1, col=2)
+            fig_ss.update_yaxes(title_text="C_plasma dự đoán (mg/L)", row=1, col=2)
+            style_plotly_figure(fig_ss, height=390, legend_y=-0.22, bottom_margin=78)
+            st.plotly_chart(fig_ss, use_container_width=True)
+
+        if ss_res["fda_pass"]:
+            st.success(
+                f"✅ **ĐẠT TIÊU CHUẨN BIÊN ĐỘ HÒA TAN CỦA FDA (≤ 20%):** "
+                f"Chênh lệch $C_{{max}}$ giữa Biên trên và Biên dưới = **{ss_res['diff_Cmax_pct']:.2f}%** ($\le 20\\%$) | "
+                f"Chênh lệch $AUC_{{0-t}}$ giữa Biên trên và Biên dưới = **{ss_res['diff_AUC_pct']:.2f}%** ($\le 20\\%$). "
+            )
+        else:
+            st.error(
+                f"❌ **VƯỢT NGƯỠNG 20% CỦA FDA:** "
+                f"Chênh lệch $C_{{max}}$ = **{ss_res['diff_Cmax_pct']:.2f}%** | "
+                f"Chênh lệch $AUC_{{0-t}}$ = **{ss_res['diff_AUC_pct']:.2f}%** (> 20%). Cần thu hẹp biên độ tiêu chuẩn hòa tan!"
+            )
+
+        st.dataframe(ss_res["spec_summary_df"], use_container_width=True, hide_index=True)

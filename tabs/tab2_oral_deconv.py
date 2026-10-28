@@ -1,0 +1,471 @@
+"""
+Phân hệ 2 (Tab 2): Dược động học Đường uống (NCA & Mô hình Ngăn) và Giải chập (Deconvolution).
+Hỗ trợ quản lý nhiều công thức giải phóng khác nhau (Chậm, Trung bình, Nhanh),
+tính thông số NCA, sinh khả dụng tuyệt đối F, khớp mô hình ngăn đường uống và chạy đồng thời
+3 phương pháp giải chập: Wagner-Nelson, Loo-Riegelman (Proost 1985) và Giải chập Số học Volterra.
+"""
+
+from typing import Dict, Any
+import pandas as pd
+import plotly.graph_objects as go
+from plotly.subplots import make_subplots
+import streamlit as st
+
+from components.persistent_data_editor import render_persistent_editor
+from components.plot_utils import style_plotly_figure
+from core.deconvolution import run_all_deconvolutions_for_formulation
+from core.metrics import compute_nca_parameters
+from core.pk_models import fit_oral_compartmental_model
+from core.state_manager import bump_editor_version
+from data.sample_datasets import get_demo_oral_dict, get_demo_dissolution_dict
+from tabs.tab1_iv_reference import ensure_tab1_fitted
+
+
+DECONV_METHODS = [
+    "Loo-Riegelman (2 ngăn - Proost 1985)",
+    "Giải chập Số học (Volterra - Tikhonov)",
+    "Wagner-Nelson (1 ngăn)",
+]
+
+
+def ensure_tab2_calculated() -> None:
+    """Đảm bảo kết quả NCA và Giải chập cho tất cả công thức đường uống đã được tính toán."""
+    ensure_tab1_fitted()
+    locked_uir = st.session_state["locked_uir_model"]
+    pk_iv = locked_uir["pk_params"]
+    auc_inf_iv = float(pk_iv["AUC_0_inf"])
+    dose_iv = float(locked_uir["dose"])
+
+    if st.session_state.get("oral_nca_stage") is None or st.session_state.get("deconv_stage") is None:
+        df_oral_dict: Dict[str, pd.DataFrame] = st.session_state["df_oral_dict"]
+        doses_dict: Dict[str, float] = st.session_state["oral_doses_dict"]
+        tik_lam = float(st.session_state.get("deconv_tikhonov_lambda", 0.02))
+
+        nca_by_form: Dict[str, Dict[str, Any]] = {}
+        deconv_by_form: Dict[str, Dict[str, Dict[str, Any]]] = {}
+        nca_rows = []
+
+        for form_name, df_o in df_oral_dict.items():
+            d_oral = float(doses_dict.get(form_name, 100.0))
+            t = df_o.iloc[:, 0].to_numpy(dtype=float)
+            c = df_o.iloc[:, 1].to_numpy(dtype=float)
+
+            nca_res = compute_nca_parameters(
+                t=t,
+                c=c,
+                dose=d_oral,
+                auc_inf_iv=auc_inf_iv,
+                dose_iv=dose_iv,
+            )
+            nca_by_form[form_name] = nca_res
+
+            nca_rows.append(
+                {
+                    "Công thức Đường uống": form_name,
+                    "Liều D_oral (mg)": d_oral,
+                    "Cmax (mg/L)": nca_res["Cmax"],
+                    "Tmax (h)": nca_res["Tmax"],
+                    "λz (h⁻¹)": nca_res["lambda_z"],
+                    "t1/2 (h)": nca_res["t_half"],
+                    "AUC_0-t (mg·h/L)": nca_res["AUC_0_t"],
+                    "AUC_0-∞ (mg·h/L)": nca_res["AUC_0_inf"],
+                    "%AUC ngoại suy (%)": nca_res["pct_AUC_extrap"],
+                    "AUMC_0-∞ (mg·h²/L)": nca_res["AUMC_0_inf"],
+                    "MRT_oral (h)": nca_res["MRT"],
+                    "Sinh khả dụng tuyệt đối F": nca_res["F"],
+                    "F (%)": nca_res["F"] * 100.0,
+                }
+            )
+
+            deconv_by_form[form_name] = run_all_deconvolutions_for_formulation(
+                df_oral=df_o,
+                dose_oral=d_oral,
+                locked_uir_model=locked_uir,
+                nca_res=nca_res,
+                tikhonov_lambda=tik_lam,
+            )
+
+        st.session_state["oral_nca_stage"] = {
+            "by_formulation": nca_by_form,
+            "summary_df": pd.DataFrame(nca_rows),
+        }
+        st.session_state["deconv_stage"] = deconv_by_form
+
+
+def render_tab2() -> None:
+    ensure_tab2_calculated()
+
+    st.markdown("## 💊 Phân hệ 2: Dược động học Đường uống (NCA, Mô hình Ngăn) & Giải chập (Deconvolution)")
+    locked_uir = st.session_state["locked_uir_model"]
+    pk_iv = locked_uir["pk_params"]
+    st.info(
+        f"**Tham chiếu Hệ thống từ Tab 1 đang áp dụng:** {locked_uir['model_name']} | "
+        f"$V_c = {pk_iv['Vc']:.2f}\\text{{ L}}$, $k_{{10}} = {pk_iv['k10']:.4f}\\text{{ h}}^{{-1}}$, "
+        f"$k_{{12}} = {pk_iv['k12']:.4f}\\text{{ h}}^{{-1}}$, $k_{{21}} = {pk_iv['k21']:.4f}\\text{{ h}}^{{-1}}$, "
+        f"$AUC_{{0-\\infty,IV}} = {pk_iv['AUC_0_inf']:.2f}\\text{{ mg}}\\cdot\\text{{h/L}}$."
+    )
+
+    with st.expander("⚙️ Quản lý Danh sách Công thức Thuốc (Thêm / Xóa Công thức)", expanded=False):
+        m_col1, m_col2, m_col3 = st.columns([1.4, 1.4, 1.0])
+        with m_col1:
+            new_form_name = st.text_input("Tên công thức mới cần thêm:", value="Công thức D (Thử nghiệm)", key="ui_tab2_new_name")
+            if st.button("➕ Thêm công thức mới", key="btn_add_form_tab2"):
+                if new_form_name and new_form_name not in st.session_state["df_oral_dict"]:
+                    base_oral = list(st.session_state["df_oral_dict"].values())[0].copy()
+                    st.session_state["df_oral_dict"][new_form_name] = base_oral
+                    st.session_state["oral_doses_dict"][new_form_name] = 100.0
+                    if new_form_name not in st.session_state["df_diss_dict"]:
+                        base_diss = list(st.session_state["df_diss_dict"].values())[0].copy()
+                        st.session_state["df_diss_dict"][new_form_name] = base_diss
+                    st.session_state["oral_nca_stage"] = None
+                    st.session_state["deconv_stage"] = None
+                    st.session_state["calibration_dissolution_stage"] = None
+                    ensure_tab2_calculated()
+                    st.rerun()
+        with m_col2:
+            existing_forms = list(st.session_state["df_oral_dict"].keys())
+            del_form_name = st.selectbox("Chọn công thức cần xóa:", options=existing_forms, key="ui_tab2_del_name")
+            if st.button("🗑️ Xóa công thức đã chọn", key="btn_del_form_tab2", disabled=(len(existing_forms) <= 2)):
+                if len(existing_forms) > 2 and del_form_name in st.session_state["df_oral_dict"]:
+                    st.session_state["df_oral_dict"].pop(del_form_name, None)
+                    st.session_state["oral_doses_dict"].pop(del_form_name, None)
+                    st.session_state["df_diss_dict"].pop(del_form_name, None)
+                    st.session_state["oral_nca_stage"] = None
+                    st.session_state["deconv_stage"] = None
+                    st.session_state["calibration_dissolution_stage"] = None
+                    ensure_tab2_calculated()
+                    st.rerun()
+        with m_col3:
+            st.write("")
+            st.write("")
+            if st.button("🔄 Nạp lại 3 Công thức Demo", key="btn_reset_tab2", use_container_width=True):
+                st.session_state["df_oral_dict"] = get_demo_oral_dict()
+                st.session_state["df_diss_dict"] = get_demo_dissolution_dict()
+                st.session_state["oral_doses_dict"] = {k: 100.0 for k in st.session_state["df_oral_dict"]}
+                for fk in st.session_state["df_oral_dict"]:
+                    bump_editor_version(f"editor_tab2_oral_{fk}")
+                st.session_state["oral_nca_stage"] = None
+                st.session_state["deconv_stage"] = None
+                ensure_tab2_calculated()
+                st.rerun()
+
+    form_names = list(st.session_state["df_oral_dict"].keys())
+    in_col, plot_col = st.columns([0.42, 0.58], gap="medium")
+
+    with in_col:
+        st.markdown("#### 📋 Bảng dữ liệu C_plasma(t) theo từng Công thức")
+        form_tabs = st.tabs(form_names)
+        for idx, f_name in enumerate(form_names):
+            with form_tabs[idx]:
+                d_val = st.number_input(
+                    f"Liều uống D_oral ({st.session_state.get('dose_unit', 'mg')}) - {f_name}:",
+                    min_value=0.1,
+                    value=float(st.session_state["oral_doses_dict"].get(f_name, 100.0)),
+                    step=10.0,
+                    key=f"ui_tab2_dose_{f_name}",
+                )
+                st.session_state["oral_doses_dict"][f_name] = float(d_val)
+
+                render_persistent_editor(
+                    state_df_key="df_oral_dict",
+                    dict_subkey=f_name,
+                    editor_key=f"editor_tab2_oral_{f_name}",
+                    column_config={
+                        "Thời gian (h)": st.column_config.NumberColumn("Thời gian (h)", format="%.2f", min_value=0.0),
+                        "Nồng độ (mg/L)": st.column_config.NumberColumn("Nồng độ (mg/L)", format="%.4f", min_value=0.0),
+                    },
+                    height=275,
+                )
+
+        if st.button("🚀 Cập nhật NCA & Giải chập", key="btn_calc_tab2", type="primary", use_container_width=True):
+            st.session_state["oral_nca_stage"] = None
+            st.session_state["deconv_stage"] = None
+            ensure_tab2_calculated()
+            st.toast("Đã cập nhật kết quả NCA và Giải chập cho tất cả công thức!", icon="✅")
+
+    with plot_col:
+        st.markdown("#### 📈 Đồ thị Nồng độ Huyết tương Đường uống C_oral(t)")
+        fig_oral = make_subplots(
+            rows=1,
+            cols=2,
+            subplot_titles=("Thang Tuyến tính (Linear)", "Thang Bán Lôgarit (Semi-log)"),
+            horizontal_spacing=0.14,
+        )
+        palette = ["#2563eb", "#059669", "#dc2626", "#9333ea", "#d97706"]
+        for i, f_name in enumerate(form_names):
+            df_o = st.session_state["df_oral_dict"][f_name]
+            t_v = df_o.iloc[:, 0]
+            c_v = df_o.iloc[:, 1]
+            col_hex = palette[i % len(palette)]
+            fig_oral.add_trace(
+                go.Scatter(x=t_v, y=c_v, mode="lines+markers", name=f_name, line=dict(color=col_hex, width=2.4), marker=dict(size=6)),
+                row=1,
+                col=1,
+            )
+            mask_pos = c_v > 0
+            fig_oral.add_trace(
+                go.Scatter(
+                    x=t_v[mask_pos],
+                    y=c_v[mask_pos],
+                    mode="lines+markers",
+                    name=f_name,
+                    line=dict(color=col_hex, width=2.4),
+                    marker=dict(size=6),
+                    showlegend=False,
+                ),
+                row=1,
+                col=2,
+            )
+
+        fig_oral.update_yaxes(type="log", row=1, col=2)
+        fig_oral.update_xaxes(title_text="Thời gian (h)", row=1, col=1)
+        fig_oral.update_xaxes(title_text="Thời gian (h)", row=1, col=2)
+        fig_oral.update_yaxes(title_text="C_plasma (mg/L)", row=1, col=1)
+        fig_oral.update_yaxes(title_text="log10 C_plasma (mg/L)", row=1, col=2)
+        style_plotly_figure(fig_oral, height=400, legend_y=-0.22, bottom_margin=72)
+        st.plotly_chart(fig_oral, use_container_width=True)
+
+    st.divider()
+
+    # --- PHẦN 2.1: PHÂN TÍCH KHÔNG NGĂN (NCA) & MÔ HÌNH HÓA NGĂN ĐƯỜNG UỐNG ---
+    st.markdown("### 📊 Phần 2.1: Phân tích Dược động học Không ngăn (NCA) & Mô hình Ngăn Đường uống")
+    nca_stage = st.session_state["oral_nca_stage"]
+    nca_summary_df = nca_stage["summary_df"]
+
+    st.dataframe(
+        nca_summary_df.style.format(
+            {
+                "Liều D_oral (mg)": "{:.1f}",
+                "Cmax (mg/L)": "{:.4f}",
+                "Tmax (h)": "{:.2f}",
+                "λz (h⁻¹)": "{:.4f}",
+                "t1/2 (h)": "{:.2f}",
+                "AUC_0-t (mg·h/L)": "{:.3f}",
+                "AUC_0-∞ (mg·h/L)": "{:.3f}",
+                "%AUC ngoại suy (%)": "{:.2f}%",
+                "AUMC_0-∞ (mg·h²/L)": "{:.2f}",
+                "MRT_oral (h)": "{:.2f}",
+                "Sinh khả dụng tuyệt đối F": "{:.4f}",
+                "F (%)": "{:.2f}%",
+            }
+        ),
+        use_container_width=True,
+        hide_index=True,
+    )
+
+    with st.expander("🧪 Khớp Mô hình Dược động học Ngăn Đường uống (1, 2, 3 ngăn Hấp thu Bậc 1 ± T_lag)", expanded=False):
+        oc1, oc2, oc3, oc4 = st.columns([1.3, 1.1, 0.9, 1.0])
+        with oc1:
+            sel_form_comp = st.selectbox("Chọn công thức:", options=form_names, key="ui_tab2_comp_form")
+        with oc2:
+            sel_n_comp_oral = st.selectbox("Số ngăn phân bố:", options=[1, 2, 3], index=1, format_func=lambda x: f"Mô hình {x} ngăn hấp thu bậc 1", key="ui_tab2_oral_ncomp")
+        with oc3:
+            use_tlag_oral = st.checkbox("Có thời gian tiềm tàng T_lag", value=True, key="ui_tab2_oral_tlag")
+        with oc4:
+            st.write("")
+            run_oral_fit = st.button("Khớp Mô hình Ngăn", key="btn_fit_oral_comp", type="secondary", use_container_width=True)
+
+        fit_key = f"{sel_form_comp}_{sel_n_comp_oral}_{use_tlag_oral}"
+        if run_oral_fit or fit_key not in st.session_state["oral_comp_fit_stage"]:
+            df_target = st.session_state["df_oral_dict"][sel_form_comp]
+            st.session_state["oral_comp_fit_stage"][fit_key] = fit_oral_compartmental_model(
+                df_target.iloc[:, 0].to_numpy(dtype=float),
+                df_target.iloc[:, 1].to_numpy(dtype=float),
+                n_comp=int(sel_n_comp_oral),
+                use_tlag=bool(use_tlag_oral),
+            )
+
+        o_fit = st.session_state["oral_comp_fit_stage"][fit_key]
+        og = o_fit["gof"]
+        m1, m2, m3, m4, m5 = st.columns(5)
+        m1.metric("Hằng số hấp thu k_a", f"{o_fit['ka']:.4f} h⁻¹")
+        m2.metric("Thời gian tiềm tàng T_lag", f"{o_fit['Tlag']:.3f} h")
+        m3.metric("Hệ số xác định R²", f"{og['R2']:.4f}")
+        m4.metric("R² hiệu chỉnh (R²_adj)", f"{og['R2_adj']:.4f}")
+        m5.metric("Tiêu chuẩn AIC", f"{og['AIC']:.2f}")
+
+        fig_ofit = go.Figure()
+        fig_ofit.add_trace(go.Scatter(x=o_fit["t_obs"], y=o_fit["c_obs"], mode="markers", name="Thực nghiệm", marker=dict(size=8, color="#111827")))
+        fig_ofit.add_trace(go.Scatter(x=o_fit["t_smooth"], y=o_fit["c_smooth"], mode="lines", name=f"Đường khớp {sel_n_comp_oral} ngăn", line=dict(color="#2563eb", width=2.5)))
+        fig_ofit.update_xaxes(title_text="Thời gian (h)")
+        fig_ofit.update_yaxes(title_text="Nồng độ (mg/L)")
+        style_plotly_figure(fig_ofit, height=320, legend_y=-0.22, bottom_margin=65)
+        st.plotly_chart(fig_ofit, use_container_width=True)
+
+    st.divider()
+
+    # --- PHẦN 2.2: GIẢI CHẬP (DECONVOLUTION) XÁC ĐỊNH ĐỘNG HỌC HẤP THU IN VIVO ---
+    st.markdown("### 🔄 Phần 2.2: Giải chập (Deconvolution) Xác định Động học Hấp thu In Vivo")
+    st.caption(
+        "So sánh đồng thời 3 phương pháp: **Wagner-Nelson** (1 ngăn), **Loo-Riegelman** (2 ngăn - công thức hình thang chính xác Proost 1985), "
+        "và **Giải chập Số học** (Phương trình tích phân Volterra bậc thang có điều chuẩn Tikhonov)."
+    )
+
+    dc1, dc2, dc3 = st.columns([1.35, 1.1, 1.2])
+    with dc1:
+        cur_dm = st.session_state.get("selected_deconv_method", DECONV_METHODS[0])
+        dm_idx = DECONV_METHODS.index(cur_dm) if cur_dm in DECONV_METHODS else 0
+        sel_dm = st.selectbox(
+            "Phương pháp Giải chập chính thức truyền sang Tab 4 (IVIVC):",
+            options=DECONV_METHODS,
+            index=dm_idx,
+            key="ui_tab2_deconv_method",
+        )
+        st.session_state["selected_deconv_method"] = sel_dm
+        st.session_state["ivivc_deconv_source"] = sel_dm
+
+    with dc2:
+        tik_val = st.slider(
+            "Hệ số làm mượt Tikhonov (λ - Giải chập số học):",
+            min_value=0.0,
+            max_value=0.20,
+            value=float(st.session_state.get("deconv_tikhonov_lambda", 0.02)),
+            step=0.01,
+            key="ui_tab2_tikhonov",
+        )
+        if abs(tik_val - float(st.session_state.get("deconv_tikhonov_lambda", 0.02))) > 1e-6:
+            st.session_state["deconv_tikhonov_lambda"] = float(tik_val)
+            st.session_state["deconv_stage"] = None
+            ensure_tab2_calculated()
+
+    with dc3:
+        compare_form = st.selectbox(
+            "Chọn công thức để so sánh 3 phương pháp:",
+            options=form_names,
+            key="ui_tab2_compare_form",
+        )
+
+    deconv_stage = st.session_state["deconv_stage"]
+
+    fig_dec_all = make_subplots(
+        rows=1,
+        cols=3,
+        subplot_titles=(
+            "1. %F(t) theo Liều (Tiệm cận F×100%)",
+            "2. %F_abs(t) Chuẩn hóa (Tiệm cận 100%)",
+            "3. Tốc độ Hấp thu R_in(t) [mg/h]",
+        ),
+        horizontal_spacing=0.09,
+    )
+    for i, f_name in enumerate(form_names):
+        d_res = deconv_stage[f_name][sel_dm]
+        col_hex = palette[i % len(palette)]
+        fig_dec_all.add_trace(
+            go.Scatter(x=d_res["t"], y=d_res["pct_F"], mode="lines+markers", name=f_name, line=dict(color=col_hex, width=2.3), marker=dict(size=6)),
+            row=1,
+            col=1,
+        )
+        fig_dec_all.add_trace(
+            go.Scatter(
+                x=d_res["t"],
+                y=d_res["pct_F_abs"],
+                mode="lines+markers",
+                name=f_name,
+                line=dict(color=col_hex, width=2.3),
+                marker=dict(size=6),
+                showlegend=False,
+            ),
+            row=1,
+            col=2,
+        )
+        fig_dec_all.add_trace(
+            go.Scatter(
+                x=d_res["t"],
+                y=d_res["R_in"],
+                mode="lines+markers",
+                name=f_name,
+                line=dict(color=col_hex, width=2.1),
+                marker=dict(size=6),
+                showlegend=False,
+            ),
+            row=1,
+            col=3,
+        )
+
+    fig_dec_all.update_xaxes(title_text="Thời gian (h)", row=1, col=1)
+    fig_dec_all.update_xaxes(title_text="Thời gian (h)", row=1, col=2)
+    fig_dec_all.update_xaxes(title_text="Thời gian (h)", row=1, col=3)
+    fig_dec_all.update_yaxes(title_text="%F(t) (% Liều uống)", row=1, col=1)
+    fig_dec_all.update_yaxes(title_text="%F_abs(t) (%)", row=1, col=2)
+    fig_dec_all.update_yaxes(title_text="R_in(t) (mg/h)", row=1, col=3)
+    style_plotly_figure(fig_dec_all, height=390, legend_y=-0.22, bottom_margin=72)
+    st.plotly_chart(fig_dec_all, use_container_width=True)
+
+    with st.expander(f"🔬 So sánh trực tiếp 3 Phương pháp Giải chập trên [{compare_form}]", expanded=True):
+        fig_cmp = make_subplots(
+            rows=1,
+            cols=2,
+            subplot_titles=(
+                f"So sánh %F_abs(t) ({compare_form})",
+                f"So sánh Tốc độ Hấp thu R_in(t) ({compare_form})",
+            ),
+            horizontal_spacing=0.12,
+        )
+        m_colors = {
+            "Wagner-Nelson (1 ngăn)": "#f59e0b",
+            "Loo-Riegelman (2 ngăn - Proost 1985)": "#2563eb",
+            "Giải chập Số học (Volterra - Tikhonov)": "#059669",
+        }
+        m_dashes = {
+            "Wagner-Nelson (1 ngăn)": "dot",
+            "Loo-Riegelman (2 ngăn - Proost 1985)": "solid",
+            "Giải chập Số học (Volterra - Tikhonov)": "dash",
+        }
+        for m_label in DECONV_METHODS:
+            mr = deconv_stage[compare_form][m_label]
+            fig_cmp.add_trace(
+                go.Scatter(
+                    x=mr["t"],
+                    y=mr["pct_F_abs"],
+                    mode="lines+markers",
+                    name=m_label,
+                    line=dict(color=m_colors[m_label], width=2.4, dash=m_dashes[m_label]),
+                    marker=dict(size=6),
+                ),
+                row=1,
+                col=1,
+            )
+            fig_cmp.add_trace(
+                go.Scatter(
+                    x=mr["t"],
+                    y=mr["R_in"],
+                    mode="lines+markers",
+                    name=m_label,
+                    line=dict(color=m_colors[m_label], width=2.2, dash=m_dashes[m_label]),
+                    marker=dict(size=6),
+                    showlegend=False,
+                ),
+                row=1,
+                col=2,
+            )
+        fig_cmp.update_xaxes(title_text="Thời gian (h)", row=1, col=1)
+        fig_cmp.update_xaxes(title_text="Thời gian (h)", row=1, col=2)
+        fig_cmp.update_yaxes(title_text="%F_abs(t) (%)", row=1, col=1)
+        fig_cmp.update_yaxes(title_text="R_in(t) (mg/h)", row=1, col=2)
+        style_plotly_figure(fig_cmp, height=360, legend_y=-0.22, bottom_margin=72)
+        st.plotly_chart(fig_cmp, use_container_width=True)
+
+    with st.expander("🔍 Xem chi tiết các bước tính trung gian (Hộp trắng Toán học - Đối chiếu tính tay)"):
+        wb_col1, wb_col2 = st.columns(2)
+        with wb_col1:
+            wb_form = st.selectbox("Chọn công thức cần xem bảng trung gian:", options=form_names, key="ui_tab2_wb_form")
+        with wb_col2:
+            wb_table_type = st.selectbox(
+                "Chọn bảng tính chi tiết:",
+                options=[
+                    "Bảng Giải chập Loo-Riegelman (ΔAUC, k10·AUC, Xp/Vc, %F_abs)",
+                    "Bảng Giải chập Wagner-Nelson (ΔAUC, k10·AUC, %F_abs)",
+                    "Bảng Giải chập Số học Volterra (C_tái tạo, R_in bậc thang, ΔA)",
+                    "Bảng Diện tích Hình thang NCA (ΔAUC, ΔAUMC từng phân đoạn)",
+                ],
+                key="ui_tab2_wb_type",
+            )
+
+        if "Loo-Riegelman" in wb_table_type:
+            st.dataframe(deconv_stage[wb_form]["Loo-Riegelman (2 ngăn - Proost 1985)"]["step_df"], use_container_width=True, hide_index=True)
+        elif "Wagner-Nelson" in wb_table_type:
+            st.dataframe(deconv_stage[wb_form]["Wagner-Nelson (1 ngăn)"]["step_df"], use_container_width=True, hide_index=True)
+        elif "Volterra" in wb_table_type:
+            st.dataframe(deconv_stage[wb_form]["Giải chập Số học (Volterra - Tikhonov)"]["step_df"], use_container_width=True, hide_index=True)
+        else:
+            st.dataframe(nca_stage["by_formulation"][wb_form]["step_table"], use_container_width=True, hide_index=True)

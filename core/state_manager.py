@@ -1,0 +1,472 @@
+"""
+Quản lý trạng thái tập trung (Centralized State Manager) và Bảo toàn Phiên làm việc (State Persistence).
+Tuân thủ nghiêm ngặt quy tắc bảo toàn dữ liệu bảng và kết quả Fit khi chuyển Tab hoặc bật/tắt Bảng Trợ giúp.
+Hỗ trợ xuất/nhập toàn bộ dự án ra định dạng JSON (.json).
+"""
+
+import io
+import json
+import zipfile
+from typing import Dict, Any
+import numpy as np
+import pandas as pd
+import streamlit as st
+
+from data.sample_datasets import (
+    get_demo_iv_dataframe,
+    get_demo_oral_dict,
+    get_demo_dissolution_dict,
+    get_demo_external_validation_data,
+    get_demo_tab6_data,
+    get_demo_vbe_dissolution_df,
+)
+
+
+def preserve_persistent_keys() -> None:
+    """
+    Sao lưu các khóa điều khiển bắt đầu bằng 'persist_' ở đầu mỗi lần chạy script
+    để ngăn Streamlit thu hồi trạng thái widget khi ẩn/hiện hoặc chuyển phân hệ.
+    """
+    for key in list(st.session_state.keys()):
+        if key.startswith("persist_"):
+            st.session_state[key] = st.session_state[key]
+
+
+def init_session_state() -> None:
+    """
+    Khởi tạo tập trung tất cả biến trạng thái và bảng dữ liệu gốc trong st.session_state.
+    Tuyệt đối không ghi đè hoặc xóa các kết quả đã tính toán nếu đã tồn tại.
+    """
+    preserve_persistent_keys()
+
+    defaults: Dict[str, Any] = {
+        # Cấu hình giao diện & thông tin đào tạo, người thực hiện
+        "show_help_pane": True,
+        "active_tab": "Tab 1: PK Tĩnh mạch / Tham chiếu (UIR)",
+        "institution_name": "Trường Đại học Dược Hà Nội",
+        "department_name": "Bào chế và Công nghệ dược phẩm",
+        "instructor_name": "Nguyễn Trần Linh",
+        "student_name": "Học viên Cao học Dược",
+        "student_id": "HV-2026-01",
+        "project_title": "Nghiên cứu Thiết lập & Thẩm định Tương quan IVIVC Viên nén Giải phóng Kéo dài",
+
+        # Hệ thống đơn vị
+        "dose_unit": "mg",
+        "conc_unit": "mg/L",
+        "time_unit": "h",
+
+        # --- TAB 1: Dữ liệu & Cấu hình Tham chiếu IV / UIR ---
+        "iv_route": "Tiêm tĩnh mạch nhanh (IV Bolus)",
+        "iv_dose": 100.0,
+        "iv_t_inf": 1.0,
+        "iv_weighting": "Đồng nhất (w = 1)",
+        "df_iv": get_demo_iv_dataframe("IV Bolus"),
+        "iv_fit_stage": None,          # Lưu kết quả khớp đồng thời 1, 2, 3 ngăn
+        "locked_uir_model": None,      # Mô hình UIR đã khóa để truyền sang Tab 2, 5, 6
+        "selected_uir_comp": 2,        # Ngăn đang xem chi tiết trên Tab 1 & Help Pane
+
+        # --- TAB 2: Dữ liệu Đường uống & Giải chập ---
+        "df_oral_dict": get_demo_oral_dict(),
+        "oral_doses_dict": {
+            "Công thức A (Chậm)": 100.0,
+            "Công thức B (Trung bình)": 100.0,
+            "Công thức C (Nhanh)": 100.0,
+        },
+        "oral_nca_stage": None,
+        "oral_comp_fit_stage": {},
+        "deconv_stage": None,
+        "selected_deconv_method": "Loo-Riegelman (2 ngăn - Proost 1985)",
+        "deconv_tikhonov_lambda": 0.02,
+
+        # --- TAB 3: Dữ liệu Hòa tan In Vitro & Mô hình Động học ---
+        "df_diss_dict": get_demo_dissolution_dict(),
+        "calibration_dissolution_stage": None,
+        "locked_diss_models": {},      # Tên mô hình đại diện được chọn cho từng công thức
+        "selected_diss_model_help": "Weibull",
+
+        # --- TAB 4: Thiết lập Tương quan IVIVC (Level A, B, C, Multiple C, D) ---
+        "ivivc_selected_formulations": [
+            "Công thức A (Chậm)",
+            "Công thức B (Trung bình)",
+            "Công thức C (Nhanh)",
+        ],
+        "ivivc_deconv_source": "Loo-Riegelman (2 ngăn - Proost 1985)",
+        "ivivc_use_levy_scaling": True,
+        "levy_scaling_model": "Tuyến tính (Linear: t_vivo = a + b·t_vitro)",
+        "level_a_corr_model": "Tuyến tính (Linear: Y = β0 + β1·X)",
+        "level_b_corr_model": "Tuyến tính (Linear: Y = β0 + β1·X)",
+        "level_c_corr_model": "Tuyến tính (Linear: Y = β0 + β1·X)",
+        "ivivc_stage": None,
+        "locked_ivivc_model": None,
+        "level_c_single_time": 4.0,
+        "level_c_single_pk": "Cmax",
+        "level_c_multi_times": [2.0, 6.0, 12.0],
+
+        # --- TAB 5: Thẩm định Nội & Ngoại (Internal & External Validation) ---
+        "df_ext_diss_dict": get_demo_external_validation_data()["df_ext_diss_dict"],
+        "df_ext_plasma_dict": get_demo_external_validation_data()["df_ext_plasma_dict"],
+        "ext_val_doses_dict": get_demo_external_validation_data()["ext_val_doses_dict"],
+        "ext_selected_formulations": list(get_demo_external_validation_data()["df_ext_diss_dict"].keys()),
+        "df_ext_diss": get_demo_external_validation_data()["df_ext_diss"],
+        "df_ext_plasma": get_demo_external_validation_data()["df_ext_plasma"],
+        "ext_val_dose": 100.0,
+        "ext_val_name": "Lô Ngoại 1 (Trung bình - Nhanh)",
+        "validation_internal_stage": None,
+        "validation_external_stage": None,
+
+        # --- TAB 6: Dự đoán Đơn/Đa liều & Biên Tiêu chuẩn Hòa tan ---
+        "df_pred_diss": get_demo_tab6_data()["df_pred_diss"],
+        "df_spec_limits": get_demo_tab6_data()["df_spec_limits"],
+        "tab6_input_mode": "Bảng số liệu Hòa tan thực nghiệm",
+        "tab6_weibull_alpha": 8.1,
+        "tab6_weibull_beta": 1.19,
+        "tab6_weibull_fmax": 99.0,
+        "tab6_weibull_tlag": 0.0,
+        "tab6_test_dose": 100.0,
+        "tab6_ref_formulation": "Công thức B (Trung bình)",
+        "tab6_md_maint_dose": 100.0,
+        "tab6_md_load_dose": 100.0,
+        "tab6_md_tau": 12.0,
+        "tab6_md_n_doses": 8,
+        "tab6_mec": 1.5,
+        "tab6_mtc": 6.5,
+        "tab6_spec_delta_pct": 8.0,
+        "tab6_single_dose_stage": None,
+        "tab6_multi_dose_stage": None,
+        "tab6_safe_space_stage": None,
+
+        # --- TAB 7: Thử nghiệm Tương đương Sinh học Ảo (Virtual Bioequivalence - VBE) ---
+        "df_vbe_diss": get_demo_vbe_dissolution_df(),
+        "df_vbe_indiv_units": None,
+        "vbe_diss_time_unit": "h (Giờ)",
+        "vbe_error_bar_mode": "±1 SD",
+        "vbe_regulatory_mode": "US FDA",
+        "vbe_f2_apply_85_rule": True,
+        "vbe_selected_model_R": "Tự động theo AICc",
+        "vbe_selected_model_T": "Tự động theo AICc",
+        "vbe_fit_weighting": "Stabilized SE (1/SE²)",
+        "vbe_fit_allow_lag": True,
+        "vbe_study_design": "2x2 Crossover (TR / RT)",
+        "vbe_n_subjects": 24,
+        "vbe_allocation_ratio": "1:1",
+        "vbe_random_seed": 202607,
+        "vbe_cv_intra_pct": 14.5,
+        "vbe_cv_inter_pct": 22.0,
+        "vbe_n_trials": 20,
+        "vbe_dose_mg": 100.0,
+        "vbe_pk_sampling_str": "0, 0.5, 1, 1.5, 2, 3, 4, 6, 8, 10, 12, 16, 20, 24, 30, 36",
+        "vbe_washout_days": 7.0,
+        "vbe_fasted_fed": "Nhịn ăn qua đêm (Fasted)",
+        "vbe_deduct_diss_var": False,
+        "vbe_use_separate_intra_cv": False,
+        "vbe_cv_intra_R_pct": 14.5,
+        "vbe_cv_intra_T_pct": 14.5,
+        "vbe_diss_cv_multiplier": 1.0,
+        "vbe_dropout_pct": 0.0,
+        "vbe_residual_error_cv": 0.0,
+        "vbe_nca_method": "Linear-Up / Log-Down",
+        "vbe_lloq": 0.0,
+        "vbe_dosage_form_type": "Modified-Release (MR / ER)",
+        "vbe_enable_rsabe_hvd": False,
+        "vbe_is_nti_drug": False,
+        "vbe_meta_medium": "Đệm phosphat pH 6.8 (900 mL)",
+        "vbe_meta_ph": 6.8,
+        "vbe_meta_apparatus": "USP Apparatus II (Cánh khuấy - Paddle)",
+        "vbe_meta_rpm": 50,
+        "vbe_stage": None,
+        "vbe_sensitivity_df": None,
+    }
+
+    for k, v in defaults.items():
+        if k not in st.session_state:
+            st.session_state[k] = v
+
+
+def bump_editor_version(editor_key: str) -> None:
+    """Tăng bộ đếm phiên bản của bảng dữ liệu để làm mới st.data_editor an toàn."""
+    ver_key = f"_ver_{editor_key}"
+    st.session_state[ver_key] = st.session_state.get(ver_key, 0) + 1
+
+
+def reset_all_to_demo() -> None:
+    """Khôi phục toàn bộ dữ liệu mẫu Ground-Truth cho cả 7 phân hệ và chạy lại tính toán."""
+    st.session_state["institution_name"] = "Trường Đại học Dược Hà Nội"
+    st.session_state["department_name"] = "Bào chế và Công nghệ dược phẩm"
+    st.session_state["instructor_name"] = "Nguyễn Trần Linh"
+    st.session_state["ui_institution_name"] = "Trường Đại học Dược Hà Nội"
+    st.session_state["ui_department_name"] = "Bào chế và Công nghệ dược phẩm"
+    st.session_state["ui_instructor_name"] = "Nguyễn Trần Linh"
+    st.session_state["iv_route"] = "Tiêm tĩnh mạch nhanh (IV Bolus)"
+    st.session_state["iv_dose"] = 100.0
+    st.session_state["iv_t_inf"] = 1.0
+    st.session_state["df_iv"] = get_demo_iv_dataframe("IV Bolus")
+    st.session_state["df_oral_dict"] = get_demo_oral_dict()
+    st.session_state["oral_doses_dict"] = {
+        "Công thức A (Chậm)": 100.0,
+        "Công thức B (Trung bình)": 100.0,
+        "Công thức C (Nhanh)": 100.0,
+    }
+    st.session_state["df_diss_dict"] = get_demo_dissolution_dict()
+    ext_data = get_demo_external_validation_data()
+    st.session_state["df_ext_diss_dict"] = ext_data["df_ext_diss_dict"]
+    st.session_state["df_ext_plasma_dict"] = ext_data["df_ext_plasma_dict"]
+    st.session_state["ext_val_doses_dict"] = ext_data["ext_val_doses_dict"]
+    st.session_state["ext_selected_formulations"] = list(ext_data["df_ext_diss_dict"].keys())
+    st.session_state["df_ext_diss"] = ext_data["df_ext_diss"]
+    st.session_state["df_ext_plasma"] = ext_data["df_ext_plasma"]
+    t6_data = get_demo_tab6_data()
+    st.session_state["df_pred_diss"] = t6_data["df_pred_diss"]
+    st.session_state["df_spec_limits"] = t6_data["df_spec_limits"]
+    st.session_state["df_vbe_diss"] = get_demo_vbe_dissolution_df()
+    st.session_state["df_vbe_indiv_units"] = None
+    st.session_state["vbe_stage"] = None
+    st.session_state["vbe_sensitivity_df"] = None
+
+    # Tăng version_counter cho mọi bảng dữ liệu để làm mới giao diện
+    for k in list(st.session_state.keys()):
+        if k.startswith("_ver_"):
+            st.session_state[k] += 1
+
+
+def _serialize_item(obj: Any) -> Any:
+    """Tuần tự hóa đệ quy DataFrame, ndarray, số thực sang định dạng JSON-safe."""
+    if isinstance(obj, pd.DataFrame):
+        return {"__type__": "DataFrame", "data": obj.to_dict(orient="list")}
+    if isinstance(obj, np.ndarray):
+        return {"__type__": "ndarray", "data": obj.tolist()}
+    if isinstance(obj, (np.floating, float)):
+        if np.isnan(obj) or np.isinf(obj):
+            return None
+        return float(obj)
+    if isinstance(obj, (np.integer, int)):
+        return int(obj)
+    if isinstance(obj, (np.bool_, bool)):
+        return bool(obj)
+    if isinstance(obj, dict):
+        return {str(k): _serialize_item(v) for k, v in obj.items() if not callable(v)}
+    if isinstance(obj, (list, tuple)):
+        return [_serialize_item(x) for x in obj]
+    return obj
+
+
+def _deserialize_item(obj: Any) -> Any:
+    """Khôi phục đệ quy cấu trúc dữ liệu từ JSON."""
+    if isinstance(obj, dict):
+        if obj.get("__type__") == "DataFrame":
+            return pd.DataFrame(obj["data"])
+        if obj.get("__type__") == "ndarray":
+            return np.array(obj["data"], dtype=float)
+        return {k: _deserialize_item(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_deserialize_item(x) for x in obj]
+    return obj
+
+
+EXPORTABLE_KEYS = [
+    "institution_name",
+    "department_name",
+    "instructor_name",
+    "student_name",
+    "student_id",
+    "project_title",
+    "dose_unit",
+    "conc_unit",
+    "time_unit",
+    "iv_route",
+    "iv_dose",
+    "iv_t_inf",
+    "iv_weighting",
+    "df_iv",
+    "selected_uir_comp",
+    "df_oral_dict",
+    "oral_doses_dict",
+    "selected_deconv_method",
+    "deconv_tikhonov_lambda",
+    "df_diss_dict",
+    "ivivc_selected_formulations",
+    "ivivc_deconv_source",
+    "ivivc_use_levy_scaling",
+    "levy_scaling_model",
+    "level_a_corr_model",
+    "level_b_corr_model",
+    "level_c_corr_model",
+    "level_c_single_time",
+    "level_c_single_pk",
+    "level_c_multi_times",
+    "df_ext_diss_dict",
+    "df_ext_plasma_dict",
+    "ext_val_doses_dict",
+    "ext_selected_formulations",
+    "df_ext_diss",
+    "df_ext_plasma",
+    "ext_val_dose",
+    "ext_val_name",
+    "df_pred_diss",
+    "df_spec_limits",
+    "tab6_input_mode",
+    "tab6_weibull_alpha",
+    "tab6_weibull_beta",
+    "tab6_weibull_fmax",
+    "tab6_weibull_tlag",
+    "tab6_test_dose",
+    "tab6_ref_formulation",
+    "tab6_md_maint_dose",
+    "tab6_md_load_dose",
+    "tab6_md_tau",
+    "tab6_md_n_doses",
+    "tab6_mec",
+    "tab6_mtc",
+    "tab6_spec_delta_pct",
+    # Tab 7 VBE configuration & data
+    "df_vbe_diss",
+    "df_vbe_indiv_units",
+    "vbe_diss_time_unit",
+    "vbe_error_bar_mode",
+    "vbe_regulatory_mode",
+    "vbe_f2_apply_85_rule",
+    "vbe_selected_model_R",
+    "vbe_selected_model_T",
+    "vbe_fit_weighting",
+    "vbe_fit_allow_lag",
+    "vbe_study_design",
+    "vbe_n_subjects",
+    "vbe_allocation_ratio",
+    "vbe_random_seed",
+    "vbe_cv_intra_pct",
+    "vbe_cv_inter_pct",
+    "vbe_n_trials",
+    "vbe_dose_mg",
+    "vbe_pk_sampling_str",
+    "vbe_washout_days",
+    "vbe_fasted_fed",
+    "vbe_deduct_diss_var",
+    "vbe_use_separate_intra_cv",
+    "vbe_cv_intra_R_pct",
+    "vbe_cv_intra_T_pct",
+    "vbe_diss_cv_multiplier",
+    "vbe_dropout_pct",
+    "vbe_residual_error_cv",
+    "vbe_nca_method",
+    "vbe_lloq",
+    "vbe_dosage_form_type",
+    "vbe_enable_rsabe_hvd",
+    "vbe_is_nti_drug",
+    "vbe_meta_medium",
+    "vbe_meta_ph",
+    "vbe_meta_apparatus",
+    "vbe_meta_rpm",
+]
+
+CALCULATED_STAGE_KEYS = [
+    "iv_fit_stage",
+    "locked_uir_model",
+    "oral_nca_stage",
+    "deconv_stage",
+    "calibration_dissolution_stage",
+    "locked_diss_models",
+    "ivivc_stage",
+    "locked_ivivc_model",
+    "validation_internal_stage",
+    "validation_external_stage",
+    "tab6_single_dose_stage",
+    "tab6_multi_dose_stage",
+    "tab6_safe_space_stage",
+    "vbe_stage",
+    "vbe_sensitivity_df",
+]
+
+
+def export_project_json() -> str:
+    """
+    Xuất toàn bộ dữ liệu bảng, cấu hình, thông số mô hình đã khóa và các kết quả đã tính toán
+    trong st.session_state ra chuỗi JSON (cho phép xem lại ngay sau khi tải lại mà không bắt buộc fit/mô phỏng lại).
+    """
+    payload = {"app_version": "2.0.0", "state": {}, "stages": {}, "locked_models_summary": {}}
+    for k in EXPORTABLE_KEYS:
+        if k in st.session_state:
+            payload["state"][k] = _serialize_item(st.session_state[k])
+
+    for sk in CALCULATED_STAGE_KEYS:
+        if sk in st.session_state and st.session_state[sk] is not None:
+            payload["stages"][sk] = _serialize_item(st.session_state[sk])
+
+    locked_diss = st.session_state.get("locked_diss_models", {})
+    payload["locked_models_summary"]["diss_model_names"] = {
+        k: v.get("model_name", "Weibull") for k, v in locked_diss.items() if isinstance(v, dict)
+    }
+    if st.session_state.get("locked_uir_model") is not None:
+        payload["locked_models_summary"]["uir_pk_params"] = _serialize_item(
+            st.session_state["locked_uir_model"].get("pk_params", {})
+        )
+    if st.session_state.get("locked_ivivc_model") is not None:
+        ivm = st.session_state["locked_ivivc_model"]
+        payload["locked_models_summary"]["ivivc_level_a"] = {
+            "levy_a": ivm.get("levy_a"),
+            "levy_b": ivm.get("levy_b"),
+            "level_a_slope": ivm.get("level_a_slope"),
+            "level_a_intercept": ivm.get("level_a_intercept"),
+            "mean_F_bioavail": ivm.get("mean_F_bioavail"),
+        }
+    return json.dumps(payload, ensure_ascii=False, indent=2)
+
+
+def import_project_json(json_str: str) -> bool:
+    """
+    Đọc chuỗi JSON và khôi phục toàn bộ bảng dữ liệu, cấu hình và kết quả đã tính toán vào st.session_state.
+    Nếu file JSON có lưu sẵn stages (v2.0.0+), khôi phục nguyên vẹn để người dùng xem ngay mà không phải fit/mô phỏng lại.
+    """
+    data = json.loads(json_str)
+    state_dict = data.get("state", data)
+    for k, v in state_dict.items():
+        if k in EXPORTABLE_KEYS:
+            val = _deserialize_item(v)
+            st.session_state[k] = val
+            ui_key = f"ui_{k}"
+            if ui_key in st.session_state:
+                st.session_state[ui_key] = val
+
+    stages_dict = data.get("stages", {})
+    if isinstance(stages_dict, dict) and len(stages_dict) > 0:
+        for sk in CALCULATED_STAGE_KEYS:
+            if sk in stages_dict:
+                st.session_state[sk] = _deserialize_item(stages_dict[sk])
+    else:
+        for stage_k in CALCULATED_STAGE_KEYS:
+            st.session_state[stage_k] = {} if stage_k == "locked_diss_models" else None
+
+    for k in list(st.session_state.keys()):
+        if k.startswith("_ver_"):
+            st.session_state[k] += 1
+    return True
+
+
+def export_project_zip_bytes() -> bytes:
+    """Xuất gói dự án nén .vbeproject.zip chứa project_state.json và các bảng CSV kết quả VBE."""
+    json_str = export_project_json()
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, mode="w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("project_state.json", json_str.encode("utf-8"))
+        if "df_vbe_diss" in st.session_state and isinstance(st.session_state["df_vbe_diss"], pd.DataFrame):
+            zf.writestr("vbe_dissolution_RT.csv", st.session_state["df_vbe_diss"].to_csv(index=False).encode("utf-8-sig"))
+        vbe_stage = st.session_state.get("vbe_stage")
+        if isinstance(vbe_stage, dict):
+            nca_df = vbe_stage.get("step6_nca_df")
+            if isinstance(nca_df, pd.DataFrame):
+                zf.writestr("vbe_individual_nca.csv", nca_df.to_csv(index=False).encode("utf-8-sig"))
+            be_stats = vbe_stage.get("step7_be_stats", {})
+            if isinstance(be_stats, dict) and isinstance(be_stats.get("trial1_endpoint_df"), pd.DataFrame):
+                zf.writestr("vbe_regulatory_be_summary.csv", be_stats["trial1_endpoint_df"].to_csv(index=False).encode("utf-8-sig"))
+    return buf.getvalue()
+
+
+def import_project_zip_bytes(zip_bytes: bytes) -> bool:
+    """Khôi phục dự án từ file .vbeproject.zip hoặc .json."""
+    buf = io.BytesIO(zip_bytes)
+    if zipfile.is_zipfile(buf):
+        buf.seek(0)
+        with zipfile.ZipFile(buf, mode="r") as zf:
+            if "project_state.json" in zf.namelist():
+                raw = zf.read("project_state.json").decode("utf-8")
+                return import_project_json(raw)
+    raw_str = zip_bytes.decode("utf-8")
+    return import_project_json(raw_str)

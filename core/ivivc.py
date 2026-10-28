@@ -1,0 +1,1191 @@
+"""
+Module Thiết lập và Phân tích Tương quan In Vitro - In Vivo (IVIVC) cho cả 4 Mức:
+- Mức A (Level A): Đồng bộ hóa thời gian qua Đồ thị Levy (Levy Plot) + Tương quan Điểm - Điểm (Point-to-Point)
+  hỗ trợ cả Hồi quy Tuyến tính (Linear) và các Phương trình Phi tuyến (Đa thức Bậc 2/3, Lũy thừa Power,
+  Bão hòa Michaelis-Menten, Tiệm cận Mũ Exponential Saturation, Sigmoid / Hill - Polli 1996).
+- Mức B (Level B): Tương quan Thời gian Lưu / Hấp thu Trung bình Thống kê (MRT_oral & MAT_vivo theo MDT_vitro)
+  với bộ phương trình Tuyến tính, Lũy thừa, Lôgarit, Hàm Mũ, Bão hòa Michaelis-Menten và Đa thức Bậc 2.
+- Mức C Đơn điểm & Đa điểm (Single & Multiple Level C): Tương quan giữa % Hòa tan tại một hoặc nhiều thời điểm
+  với C_max, AUC_0-t, AUC_0-inf theo các phương trình Tuyến tính và Phi tuyến.
+- Mức D (Level D): Tương quan Thứ bậc (Rank-Order Correlation: Spearman's rho & Kendall's tau).
+"""
+
+from typing import Dict, Any, List, Optional
+import numpy as np
+import pandas as pd
+from scipy import stats
+from scipy.interpolate import PchipInterpolator
+from scipy.optimize import least_squares
+
+from core.dissolution import evaluate_dissolution_model, invert_dissolution_model
+from core.metrics import compute_gof_metrics as compute_regression_metrics
+
+
+LEVEL_A_MODEL_NAMES = [
+    "Tuyến tính (Linear: Y = β0 + β1·X)",
+    "Đa thức Bậc 2 (Quadratic: Y = β0 + β1·X + β2·X²)",
+    "Đa thức Bậc 3 (Cubic: Y = β0 + β1·X + β2·X² + β3·X³)",
+    "Lũy thừa (Power: Y = α·X^β + γ)",
+    "Bão hòa Michaelis-Menten (Y = Vmax·X / (Km + X))",
+    "Tiệm cận Mũ (Exp Saturation: Y = Ymax·(1 - e^(-k·X)) + Y0)",
+    "Sigmoid / Hill (Polli 1996: Y = Ymax·X^γ / (X50^γ + X^γ))",
+]
+
+LEVY_MODEL_NAMES = [
+    "Tuyến tính (Linear: t_vivo = a + b·t_vitro)",
+    "Đa thức Bậc 2 (Quadratic: t_vivo = a + b1·t_vitro + b2·t_vitro²)",
+    "Lũy thừa (Power: t_vivo = a + b·t_vitro^c)",
+]
+
+LEVEL_BC_MODEL_NAMES = [
+    "Tuyến tính (Linear: Y = β0 + β1·X)",
+    "Lũy thừa (Power: Y = α·X^β)",
+    "Lôgarit (Logarithmic: Y = β0 + β1·ln(X))",
+    "Hàm Mũ (Exponential: Y = α·e^(β·X))",
+    "Bão hòa Michaelis-Menten (Y = Ymax·X / (Km + X))",
+    "Đa thức Bậc 2 (Quadratic: Y = β0 + β1·X + β2·X²)",
+]
+
+
+def linear_regression_with_ci(x: np.ndarray, y: np.ndarray, confidence: float = 0.95) -> Dict[str, Any]:
+    """
+    Thực hiện hồi quy tuyến tính Y = slope * X + intercept kèm khoảng tin cậy 95% (95% CI),
+    R^2, R^2_adj, p-value, sai số chuẩn (SE) và dải băng dự đoán trên lưới mịn.
+    """
+    x = np.asarray(x, dtype=float)
+    y = np.asarray(y, dtype=float)
+    mask = np.isfinite(x) & np.isfinite(y)
+    x = x[mask]
+    y = y[mask]
+    n = len(x)
+
+    if n < 2 or np.allclose(x, x[0]):
+        return {
+            "model_name": "Tuyến tính (Linear: Y = β0 + β1·X)",
+            "model_code": "linear",
+            "n_params": 2,
+            "params": {"intercept": 0.0, "slope": 1.0},
+            "slope": 1.0,
+            "intercept": 0.0,
+            "r_value": 0.0,
+            "R2": 0.0,
+            "R2_adj": 0.0,
+            "WSS": 0.0,
+            "AIC": np.nan,
+            "BIC": np.nan,
+            "p_value": 1.0,
+            "std_err": 0.0,
+            "slope_ci": (1.0, 1.0),
+            "intercept_ci": (0.0, 0.0),
+            "formula_text": "Y = 1.0000·X + 0.0000",
+            "formula_latex": r"Y = 1.0000 \cdot X + 0.0000",
+            "x_grid": np.linspace(0, 100, 100),
+            "y_grid": np.linspace(0, 100, 100),
+            "ci_lower_grid": np.linspace(0, 100, 100),
+            "ci_upper_grid": np.linspace(0, 100, 100),
+            "residuals": np.zeros_like(x),
+            "y_pred": y.copy(),
+        }
+
+    res = stats.linregress(x, y)
+    slope = float(res.slope)
+    intercept = float(res.intercept)
+    r_val = float(res.rvalue)
+    r2 = float(r_val ** 2)
+    p_val = float(res.pvalue)
+    se_slope = float(res.stderr) if res.stderr is not None else 0.0
+
+    y_pred = intercept + slope * x
+    residuals = y - y_pred
+    dof = max(n - 2, 1)
+    s_err = np.sqrt(np.sum(residuals ** 2) / dof)
+    t_crit = float(stats.t.ppf((1.0 + confidence) / 2.0, dof)) if n > 2 else 1.96
+
+    x_mean = float(np.mean(x))
+    s_xx = float(np.sum((x - x_mean) ** 2))
+    se_intercept = s_err * np.sqrt(1.0 / n + (x_mean ** 2) / max(s_xx, 1e-12))
+
+    slope_ci = (slope - t_crit * se_slope, slope + t_crit * se_slope)
+    intercept_ci = (intercept - t_crit * se_intercept, intercept + t_crit * se_intercept)
+
+    reg_metrics = compute_regression_metrics(y, y_pred, n_params=2)
+    r2_adj = float(reg_metrics["R2_adj"]) if np.isfinite(reg_metrics["R2_adj"]) else r2
+
+    x_min, x_max = float(np.min(x)), float(np.max(x))
+    span = max(x_max - x_min, 1.0)
+    x_grid = np.linspace(max(0.0, x_min - 0.02 * span), x_max + 0.02 * span, 100)
+    y_grid = intercept + slope * x_grid
+
+    if n > 2 and s_xx > 1e-12:
+        ci_band = t_crit * s_err * np.sqrt(1.0 / n + ((x_grid - x_mean) ** 2) / s_xx)
+    else:
+        ci_band = np.zeros_like(x_grid)
+
+    sign_str = "+" if intercept >= 0 else "-"
+    formula_text = f"Y = {slope:.4f}·X {sign_str} {abs(intercept):.4f}"
+    formula_latex = rf"Y = {slope:.4f} \cdot X {sign_str} {abs(intercept):.4f}"
+
+    return {
+        "model_name": "Tuyến tính (Linear: Y = β0 + β1·X)",
+        "model_code": "linear",
+        "n_params": 2,
+        "params": {"intercept": intercept, "slope": slope},
+        "slope": slope,
+        "intercept": intercept,
+        "r_value": r_val,
+        "R2": r2,
+        "R2_adj": r2_adj,
+        "WSS": float(reg_metrics["WSS"]),
+        "AIC": float(reg_metrics["AIC"]) if np.isfinite(reg_metrics["AIC"]) else np.nan,
+        "BIC": float(reg_metrics["BIC"]) if np.isfinite(reg_metrics["BIC"]) else np.nan,
+        "p_value": p_val,
+        "std_err": se_slope,
+        "slope_ci": slope_ci,
+        "intercept_ci": intercept_ci,
+        "formula_text": formula_text,
+        "formula_latex": formula_latex,
+        "x_grid": x_grid,
+        "y_grid": y_grid,
+        "ci_lower_grid": y_grid - ci_band,
+        "ci_upper_grid": y_grid + ci_band,
+        "residuals": residuals,
+        "y_pred": y_pred,
+    }
+
+
+def evaluate_ivivc_correlation(model_info: Dict[str, Any], x_vals: np.ndarray) -> np.ndarray:
+    """
+    Tính giá trị đầu ra Y từ phương trình tương quan IVIVC (Tuyến tính hoặc Phi tuyến) tại mảng X.
+    Hỗ trợ đầy đủ cho cả Level A, Level B, Level C và Levy Plot.
+    """
+    x = np.asarray(x_vals, dtype=float)
+    code = model_info.get("model_code", "linear")
+    p = model_info.get("params", {})
+
+    if code == "linear":
+        b0 = float(p.get("intercept", model_info.get("intercept", 0.0)))
+        b1 = float(p.get("slope", model_info.get("slope", 1.0)))
+        return b0 + b1 * x
+
+    if code == "quadratic":
+        b0 = float(p.get("b0", 0.0))
+        b1 = float(p.get("b1", 1.0))
+        b2 = float(p.get("b2", 0.0))
+        return b0 + b1 * x + b2 * (x ** 2)
+
+    if code == "cubic":
+        b0 = float(p.get("b0", 0.0))
+        b1 = float(p.get("b1", 1.0))
+        b2 = float(p.get("b2", 0.0))
+        b3 = float(p.get("b3", 0.0))
+        return b0 + b1 * x + b2 * (x ** 2) + b3 * (x ** 3)
+
+    if code == "power_shifted":
+        alpha = float(p.get("alpha", 1.0))
+        beta = float(p.get("beta", 1.0))
+        gamma = float(p.get("gamma", 0.0))
+        x_pos = np.maximum(x, 0.0)
+        return alpha * (x_pos ** beta) + gamma
+
+    if code == "power":
+        alpha = float(p.get("alpha", 1.0))
+        beta = float(p.get("beta", 1.0))
+        x_pos = np.maximum(x, 1e-9)
+        return alpha * (x_pos ** beta)
+
+    if code == "logarithmic":
+        b0 = float(p.get("b0", 0.0))
+        b1 = float(p.get("b1", 1.0))
+        x_pos = np.maximum(x, 1e-6)
+        return b0 + b1 * np.log(x_pos)
+
+    if code == "exponential":
+        alpha = float(p.get("alpha", 1.0))
+        beta = float(p.get("beta", 0.01))
+        return alpha * np.exp(np.clip(beta * x, -50.0, 50.0))
+
+    if code == "michaelis_menten":
+        vmax = float(p.get("Vmax", 100.0))
+        km = max(float(p.get("Km", 50.0)), 1e-6)
+        x_pos = np.maximum(x, 0.0)
+        return (vmax * x_pos) / (km + x_pos)
+
+    if code == "exp_saturation":
+        ymax = float(p.get("Ymax", 100.0))
+        k = max(float(p.get("k", 0.02)), 1e-6)
+        y0 = float(p.get("Y0", 0.0))
+        x_pos = np.maximum(x, 0.0)
+        return ymax * (1.0 - np.exp(-k * x_pos)) + y0
+
+    if code == "sigmoid_hill":
+        ymax = float(p.get("Ymax", 100.0))
+        x50 = max(float(p.get("X50", 50.0)), 1e-6)
+        gamma = max(float(p.get("gamma", 1.5)), 0.1)
+        x_pos = np.maximum(x, 0.0)
+        num = ymax * (x_pos ** gamma)
+        den = (x50 ** gamma) + (x_pos ** gamma)
+        return num / np.maximum(den, 1e-12)
+
+    # Fallback về tuyến tính
+    b0 = float(model_info.get("intercept", 0.0))
+    b1 = float(model_info.get("slope", 1.0))
+    return b0 + b1 * x
+
+
+def _build_nonlinear_model_result(
+    model_name: str,
+    model_code: str,
+    params: Dict[str, float],
+    n_params: int,
+    x: np.ndarray,
+    y: np.ndarray,
+    formula_text: str,
+    formula_latex: str,
+    confidence: float = 0.95,
+) -> Dict[str, Any]:
+    """Đóng gói kết quả khớp mô hình phi tuyến kèm dải tin cậy xấp xỉ và các chỉ số thống kê."""
+    temp_info = {"model_code": model_code, "params": params}
+    y_pred = evaluate_ivivc_correlation(temp_info, x)
+    residuals = y - y_pred
+    n = len(x)
+    reg_metrics = compute_regression_metrics(y, y_pred, n_params=n_params)
+
+    r2 = float(reg_metrics["R2"]) if np.isfinite(reg_metrics["R2"]) else 0.0
+    r2_adj = float(reg_metrics["R2_adj"]) if np.isfinite(reg_metrics["R2_adj"]) else r2
+    wss = float(reg_metrics["WSS"])
+    aic = float(reg_metrics["AIC"]) if np.isfinite(reg_metrics["AIC"]) else np.nan
+    bic = float(reg_metrics["BIC"]) if np.isfinite(reg_metrics["BIC"]) else np.nan
+
+    # Tính p-value tương đương từ kiểm định F của mô hình hồi quy
+    dof_res = max(n - n_params, 1)
+    dof_mod = max(n_params - 1, 1)
+    tss = float(np.sum((y - np.mean(y)) ** 2))
+    ess = max(tss - wss, 0.0)
+    if n > n_params and wss > 1e-12 and tss > 1e-12:
+        f_stat = (ess / dof_mod) / (wss / dof_res)
+        p_val = float(1.0 - stats.f.cdf(max(f_stat, 0.0), dof_mod, dof_res))
+    else:
+        p_val = 0.0 if r2 > 0.99 else 1.0
+
+    x_min, x_max = float(np.min(x)), float(np.max(x))
+    span = max(x_max - x_min, 1.0)
+    x_grid = np.linspace(max(0.0, x_min - 0.02 * span), x_max + 0.02 * span, 100)
+    y_grid = evaluate_ivivc_correlation(temp_info, x_grid)
+
+    s_err = np.sqrt(wss / dof_res) if n > n_params else 0.0
+    t_crit = float(stats.t.ppf((1.0 + confidence) / 2.0, dof_res)) if n > n_params else 1.96
+    x_mean = float(np.mean(x))
+    s_xx = float(np.sum((x - x_mean) ** 2))
+    if n > n_params and s_xx > 1e-12:
+        ci_band = t_crit * s_err * np.sqrt(1.0 / n + ((x_grid - x_mean) ** 2) / s_xx)
+    else:
+        ci_band = np.zeros_like(x_grid)
+
+    # Tương thích ngược với các thuộc tính slope / intercept (xấp xỉ tuyến tính cục bộ)
+    lin_fallback = stats.linregress(x, y) if n >= 2 and not np.allclose(x, x[0]) else None
+    slope_equiv = float(lin_fallback.slope) if lin_fallback is not None else 1.0
+    intercept_equiv = float(lin_fallback.intercept) if lin_fallback is not None else 0.0
+
+    return {
+        "model_name": model_name,
+        "model_code": model_code,
+        "n_params": n_params,
+        "params": params,
+        "slope": slope_equiv,
+        "intercept": intercept_equiv,
+        "r_value": float(np.sqrt(max(r2, 0.0))),
+        "R2": r2,
+        "R2_adj": r2_adj,
+        "WSS": wss,
+        "AIC": aic,
+        "BIC": bic,
+        "p_value": p_val,
+        "std_err": float(s_err),
+        "slope_ci": (slope_equiv, slope_equiv),
+        "intercept_ci": (intercept_equiv, intercept_equiv),
+        "formula_text": formula_text,
+        "formula_latex": formula_latex,
+        "x_grid": x_grid,
+        "y_grid": y_grid,
+        "ci_lower_grid": y_grid - ci_band,
+        "ci_upper_grid": y_grid + ci_band,
+        "residuals": residuals,
+        "y_pred": y_pred,
+    }
+
+
+def fit_level_a_models(x: np.ndarray, y: np.ndarray) -> Dict[str, Any]:
+    """
+    Khớp đồng thời 7 phương trình tương quan Mức A (1 Tuyến tính + 6 Phi tuyến):
+    1. Tuyến tính (Linear): Y = β0 + β1·X
+    2. Đa thức Bậc 2 (Quadratic): Y = β0 + β1·X + β2·X²
+    3. Đa thức Bậc 3 (Cubic): Y = β0 + β1·X + β2·X² + β3·X³
+    4. Lũy thừa (Power / Allometric - Dunne 1997): Y = α·X^β + γ
+    5. Bão hòa Michaelis-Menten (Hyperbolic Saturation): Y = Vmax·X / (Km + X)
+    6. Tiệm cận Mũ (Exponential Saturation): Y = Ymax·(1 - e^(-k·X)) + Y0
+    7. Sigmoid / Hill (Polli 1996): Y = Ymax·X^γ / (X50^γ + X^γ)
+    """
+    x = np.asarray(x, dtype=float)
+    y = np.asarray(y, dtype=float)
+    mask = np.isfinite(x) & np.isfinite(y)
+    x = x[mask]
+    y = y[mask]
+    n = len(x)
+
+    models: Dict[str, Dict[str, Any]] = {}
+
+    # 1. Tuyến tính (Linear)
+    lin_res = linear_regression_with_ci(x, y)
+    models[LEVEL_A_MODEL_NAMES[0]] = lin_res
+
+    if n < 4 or np.allclose(x, x[0]):
+        for m_name in LEVEL_A_MODEL_NAMES[1:]:
+            cp = dict(lin_res)
+            cp["model_name"] = m_name
+            models[m_name] = cp
+        summary_df = _create_models_comparison_df(models)
+        return {"models": models, "summary_df": summary_df, "best_model_name": LEVEL_A_MODEL_NAMES[0]}
+
+    # 2. Đa thức Bậc 2 (Quadratic): Y = b0 + b1*X + b2*X^2
+    try:
+        coefs2 = np.polyfit(x, y, 2)
+        b2, b1, b0 = float(coefs2[0]), float(coefs2[1]), float(coefs2[2])
+        txt2 = f"Y = {b0:.3f} + {b1:.4f}·X + ({b2:.5f})·X²"
+        lat2 = rf"\%F_{{abs}} = {b0:.3f} + {b1:.4f}\cdot \%F_{{diss}} + ({b2:.5f})\cdot \%F_{{diss}}^2"
+        models[LEVEL_A_MODEL_NAMES[1]] = _build_nonlinear_model_result(
+            model_name=LEVEL_A_MODEL_NAMES[1],
+            model_code="quadratic",
+            params={"b0": b0, "b1": b1, "b2": b2},
+            n_params=3,
+            x=x,
+            y=y,
+            formula_text=txt2,
+            formula_latex=lat2,
+        )
+    except Exception:
+        models[LEVEL_A_MODEL_NAMES[1]] = dict(lin_res, model_name=LEVEL_A_MODEL_NAMES[1])
+
+    # 3. Đa thức Bậc 3 (Cubic): Y = b0 + b1*X + b2*X^2 + b3*X^3
+    try:
+        coefs3 = np.polyfit(x, y, 3)
+        b3, b2, b1, b0 = float(coefs3[0]), float(coefs3[1]), float(coefs3[2]), float(coefs3[3])
+        txt3 = f"Y = {b0:.3f} + {b1:.4f}·X + ({b2:.5f})·X² + ({b3:.6f})·X³"
+        lat3 = rf"\%F_{{abs}} = {b0:.3f} + {b1:.4f}\cdot X + ({b2:.5f})\cdot X^2 + ({b3:.6f})\cdot X^3"
+        models[LEVEL_A_MODEL_NAMES[2]] = _build_nonlinear_model_result(
+            model_name=LEVEL_A_MODEL_NAMES[2],
+            model_code="cubic",
+            params={"b0": b0, "b1": b1, "b2": b2, "b3": b3},
+            n_params=4,
+            x=x,
+            y=y,
+            formula_text=txt3,
+            formula_latex=lat3,
+        )
+    except Exception:
+        models[LEVEL_A_MODEL_NAMES[2]] = dict(lin_res, model_name=LEVEL_A_MODEL_NAMES[2])
+
+    # 4. Lũy thừa (Power): Y = alpha * X^beta + gamma
+    try:
+        x_pos = np.maximum(x, 0.0)
+        res_pow = least_squares(
+            lambda p: (p[0] * (x_pos ** p[1]) + p[2]) - y,
+            x0=[max(lin_res["slope"], 0.1), 1.0, lin_res["intercept"]],
+            bounds=([1e-5, 0.1, -30.0], [200.0, 4.0, 50.0]),
+            max_nfev=2000,
+        )
+        alpha_p, beta_p, gamma_p = float(res_pow.x[0]), float(res_pow.x[1]), float(res_pow.x[2])
+        sign_g = "+" if gamma_p >= 0 else "-"
+        txt_p = f"Y = {alpha_p:.4f}·X^{beta_p:.4f} {sign_g} {abs(gamma_p):.3f}"
+        lat_p = rf"\%F_{{abs}} = {alpha_p:.4f}\cdot (\%F_{{diss}})^{{{beta_p:.4f}}} {sign_g} {abs(gamma_p):.3f}"
+        models[LEVEL_A_MODEL_NAMES[3]] = _build_nonlinear_model_result(
+            model_name=LEVEL_A_MODEL_NAMES[3],
+            model_code="power_shifted",
+            params={"alpha": alpha_p, "beta": beta_p, "gamma": gamma_p},
+            n_params=3,
+            x=x,
+            y=y,
+            formula_text=txt_p,
+            formula_latex=lat_p,
+        )
+    except Exception:
+        models[LEVEL_A_MODEL_NAMES[3]] = dict(lin_res, model_name=LEVEL_A_MODEL_NAMES[3])
+
+    # 5. Bão hòa Michaelis-Menten: Y = Vmax * X / (Km + X)
+    try:
+        x_pos = np.maximum(x, 0.0)
+        res_mm = least_squares(
+            lambda p: (p[0] * x_pos / (p[1] + x_pos)) - y,
+            x0=[200.0, 100.0],
+            bounds=([50.0, 5.0], [5000.0, 5000.0]),
+            max_nfev=2000,
+        )
+        vmax_m, km_m = float(res_mm.x[0]), float(res_mm.x[1])
+        txt_mm = f"Y = ({vmax_m:.2f}·X) / ({km_m:.2f} + X)"
+        lat_mm = rf"\%F_{{abs}} = \frac{{{vmax_m:.2f} \cdot \%F_{{diss}}}}{{{km_m:.2f} + \%F_{{diss}}}}"
+        models[LEVEL_A_MODEL_NAMES[4]] = _build_nonlinear_model_result(
+            model_name=LEVEL_A_MODEL_NAMES[4],
+            model_code="michaelis_menten",
+            params={"Vmax": vmax_m, "Km": km_m},
+            n_params=2,
+            x=x,
+            y=y,
+            formula_text=txt_mm,
+            formula_latex=lat_mm,
+        )
+    except Exception:
+        models[LEVEL_A_MODEL_NAMES[4]] = dict(lin_res, model_name=LEVEL_A_MODEL_NAMES[4])
+
+    # 6. Tiệm cận Mũ (Exponential Saturation): Y = Ymax * (1 - exp(-k * X)) + Y0
+    try:
+        x_pos = np.maximum(x, 0.0)
+        res_es = least_squares(
+            lambda p: (p[0] * (1.0 - np.exp(-p[1] * x_pos)) + p[2]) - y,
+            x0=[150.0, 0.01, 0.0],
+            bounds=([50.0, 1e-4, -25.0], [5000.0, 0.5, 40.0]),
+            max_nfev=2000,
+        )
+        ymax_e, k_e, y0_e = float(res_es.x[0]), float(res_es.x[1]), float(res_es.x[2])
+        sign_y0 = "+" if y0_e >= 0 else "-"
+        txt_es = f"Y = {ymax_e:.2f}·(1 - e^(-{k_e:.4f}·X)) {sign_y0} {abs(y0_e):.3f}"
+        lat_es = rf"\%F_{{abs}} = {ymax_e:.2f}\cdot\left(1 - e^{{-{k_e:.4f}\cdot \%F_{{diss}}}}\right) {sign_y0} {abs(y0_e):.3f}"
+        models[LEVEL_A_MODEL_NAMES[5]] = _build_nonlinear_model_result(
+            model_name=LEVEL_A_MODEL_NAMES[5],
+            model_code="exp_saturation",
+            params={"Ymax": ymax_e, "k": k_e, "Y0": y0_e},
+            n_params=3,
+            x=x,
+            y=y,
+            formula_text=txt_es,
+            formula_latex=lat_es,
+        )
+    except Exception:
+        models[LEVEL_A_MODEL_NAMES[5]] = dict(lin_res, model_name=LEVEL_A_MODEL_NAMES[5])
+
+    # 7. Sigmoid / Hill (Polli 1996): Y = Ymax * X^gamma / (X50^gamma + X^gamma)
+    try:
+        x_pos = np.maximum(x, 0.0)
+        res_hill = least_squares(
+            lambda p: (p[0] * (x_pos ** p[2]) / np.maximum((p[1] ** p[2]) + (x_pos ** p[2]), 1e-12)) - y,
+            x0=[130.0, 55.0, 1.3],
+            bounds=([70.0, 5.0, 0.3], [2500.0, 1500.0, 5.0]),
+            max_nfev=2500,
+        )
+        ymax_h, x50_h, gam_h = float(res_hill.x[0]), float(res_hill.x[1]), float(res_hill.x[2])
+        txt_h = f"Y = ({ymax_h:.2f}·X^{gam_h:.3f}) / ({x50_h:.2f}^{gam_h:.3f} + X^{gam_h:.3f})"
+        lat_h = rf"\%F_{{abs}} = \frac{{{ymax_h:.2f}\cdot (\%F_{{diss}})^{{{gam_h:.3f}}}}}{{{x50_h:.2f}^{{{gam_h:.3f}}} + (\%F_{{diss}})^{{{gam_h:.3f}}}}}"
+        models[LEVEL_A_MODEL_NAMES[6]] = _build_nonlinear_model_result(
+            model_name=LEVEL_A_MODEL_NAMES[6],
+            model_code="sigmoid_hill",
+            params={"Ymax": ymax_h, "X50": x50_h, "gamma": gam_h},
+            n_params=3,
+            x=x,
+            y=y,
+            formula_text=txt_h,
+            formula_latex=lat_h,
+        )
+    except Exception:
+        models[LEVEL_A_MODEL_NAMES[6]] = dict(lin_res, model_name=LEVEL_A_MODEL_NAMES[6])
+
+    summary_df = _create_models_comparison_df(models)
+    best_name = str(summary_df.loc[summary_df["Tối ưu (AIC)"] == "★ Tối ưu nhất", "Dạng Phương trình Tương quan"].iloc[0])
+    return {"models": models, "summary_df": summary_df, "best_model_name": best_name}
+
+
+def fit_levy_scaling_models(t_vitro: np.ndarray, t_vivo: np.ndarray) -> Dict[str, Any]:
+    """
+    Khớp các phương trình co giãn thang thời gian Levy Plot (t_vivo theo t_vitro):
+    1. Tuyến tính (Linear): t_vivo = a + b * t_vitro
+    2. Đa thức Bậc 2 (Quadratic): t_vivo = a + b1 * t_vitro + b2 * t_vitro^2
+    3. Lũy thừa (Power): t_vivo = a + b * (t_vitro)^c
+    """
+    x = np.asarray(t_vitro, dtype=float)
+    y = np.asarray(t_vivo, dtype=float)
+    mask = np.isfinite(x) & np.isfinite(y)
+    x = x[mask]
+    y = y[mask]
+
+    models: Dict[str, Dict[str, Any]] = {}
+    lin = linear_regression_with_ci(x, y)
+    lin["model_name"] = LEVY_MODEL_NAMES[0]
+    lin["formula_text"] = f"t_vivo = {lin['intercept']:.4f} + {lin['slope']:.4f}·t_vitro"
+    lin["formula_latex"] = rf"t_{{vivo}} = {lin['intercept']:.3f} + {lin['slope']:.3f} \cdot t_{{vitro}}"
+    models[LEVY_MODEL_NAMES[0]] = lin
+
+    if len(x) >= 4 and not np.allclose(x, x[0]):
+        try:
+            c2 = np.polyfit(x, y, 2)
+            b2, b1, a0 = float(c2[0]), float(c2[1]), float(c2[2])
+            models[LEVY_MODEL_NAMES[1]] = _build_nonlinear_model_result(
+                model_name=LEVY_MODEL_NAMES[1],
+                model_code="quadratic",
+                params={"b0": a0, "b1": b1, "b2": b2},
+                n_params=3,
+                x=x,
+                y=y,
+                formula_text=f"t_vivo = {a0:.4f} + {b1:.4f}·t_vitro + ({b2:.5f})·t_vitro²",
+                formula_latex=rf"t_{{vivo}} = {a0:.3f} + {b1:.3f}\cdot t_{{vitro}} + ({b2:.4f})\cdot t_{{vitro}}^2",
+            )
+        except Exception:
+            models[LEVY_MODEL_NAMES[1]] = dict(lin, model_name=LEVY_MODEL_NAMES[1])
+
+        try:
+            x_pos = np.maximum(x, 0.0)
+            res_p = least_squares(
+                lambda p: (p[2] + p[0] * (x_pos ** p[1])) - y,
+                x0=[max(lin["slope"], 0.2), 1.0, lin["intercept"]],
+                bounds=([0.05, 0.2, -5.0], [20.0, 3.5, 10.0]),
+                max_nfev=1500,
+            )
+            b_p, c_p, a_p = float(res_p.x[0]), float(res_p.x[1]), float(res_p.x[2])
+            models[LEVY_MODEL_NAMES[2]] = _build_nonlinear_model_result(
+                model_name=LEVY_MODEL_NAMES[2],
+                model_code="power_shifted",
+                params={"alpha": b_p, "beta": c_p, "gamma": a_p},
+                n_params=3,
+                x=x,
+                y=y,
+                formula_text=f"t_vivo = {a_p:.4f} + {b_p:.4f}·(t_vitro)^{c_p:.4f}",
+                formula_latex=rf"t_{{vivo}} = {a_p:.3f} + {b_p:.3f}\cdot (t_{{vitro}})^{{{c_p:.3f}}}",
+            )
+        except Exception:
+            models[LEVY_MODEL_NAMES[2]] = dict(lin, model_name=LEVY_MODEL_NAMES[2])
+    else:
+        for m_name in LEVY_MODEL_NAMES[1:]:
+            models[m_name] = dict(lin, model_name=m_name)
+
+    summary_df = _create_models_comparison_df(models)
+    return {"models": models, "summary_df": summary_df}
+
+
+def invert_levy_scaling(
+    t_vivo_vals: np.ndarray,
+    levy_model_info: Optional[Dict[str, Any]] = None,
+    use_levy_scaling: bool = True,
+    fallback_a: float = 0.0,
+    fallback_b: float = 1.0,
+) -> np.ndarray:
+    """
+    Quy đổi ngược từ mốc thời gian In Vivo (t_vivo) sang thời gian Hòa tan In Vitro tương đương (t_vitro_scaled)
+    hỗ trợ cả Levy Plot Tuyến tính, Đa thức Bậc 2 và Hàm Lũy thừa.
+    """
+    t_vivo = np.asarray(t_vivo_vals, dtype=float)
+    if not use_levy_scaling:
+        return np.maximum(t_vivo, 0.0)
+
+    if levy_model_info is None or levy_model_info.get("model_code", "linear") == "linear":
+        a = float(levy_model_info.get("intercept", fallback_a)) if levy_model_info else float(fallback_a)
+        b = max(float(levy_model_info.get("slope", fallback_b)) if levy_model_info else float(fallback_b), 1e-4)
+        return np.maximum((t_vivo - a) / b, 0.0)
+
+    code = levy_model_info.get("model_code", "linear")
+    p = levy_model_info.get("params", {})
+
+    if code == "power_shifted":
+        a = float(p.get("gamma", fallback_a))
+        b = max(float(p.get("alpha", fallback_b)), 1e-4)
+        c = max(float(p.get("beta", 1.0)), 0.1)
+        base = np.maximum((t_vivo - a) / b, 0.0)
+        return np.maximum(base ** (1.0 / c), 0.0)
+
+    if code == "quadratic":
+        # Sử dụng bảng tra ngược đơn điệu trên lưới t_vitro [0, 72h]
+        t_vitro_dense = np.linspace(0.0, 72.0, 1441)
+        t_vivo_dense = evaluate_ivivc_correlation(levy_model_info, t_vitro_dense)
+        t_vivo_mono = np.maximum.accumulate(t_vivo_dense)
+        t_u, idx_u = np.unique(t_vivo_mono, return_index=True)
+        v_u = t_vitro_dense[idx_u]
+        if len(t_u) >= 2:
+            return np.clip(np.interp(t_vivo, t_u, v_u, left=0.0, right=float(v_u[-1])), 0.0, 72.0)
+
+    return np.maximum((t_vivo - fallback_a) / max(fallback_b, 1e-4), 0.0)
+
+
+def fit_level_bc_models(x: np.ndarray, y: np.ndarray, x_symbol: str = "X", y_symbol: str = "Y") -> Dict[str, Any]:
+    """
+    Khớp đồng thời 6 phương trình tương quan cho Mức B (Level B) và Mức C (Level C):
+    1. Tuyến tính (Linear): Y = β0 + β1·X
+    2. Lũy thừa (Power / Allometric): Y = α·X^β
+    3. Lôgarit (Logarithmic): Y = β0 + β1·ln(X)
+    4. Hàm Mũ (Exponential): Y = α·e^(β·X)
+    5. Bão hòa Michaelis-Menten: Y = Ymax·X / (Km + X)
+    6. Đa thức Bậc 2 (Quadratic): Y = β0 + β1·X + β2·X²
+    """
+    x = np.asarray(x, dtype=float)
+    y = np.asarray(y, dtype=float)
+    mask = np.isfinite(x) & np.isfinite(y)
+    x = x[mask]
+    y = y[mask]
+    n = len(x)
+
+    models: Dict[str, Dict[str, Any]] = {}
+    lin_res = linear_regression_with_ci(x, y)
+    sign_l = "+" if lin_res["intercept"] >= 0 else "-"
+    lin_res["formula_text"] = f"{y_symbol} = {lin_res['slope']:.4f}·{x_symbol} {sign_l} {abs(lin_res['intercept']):.4f}"
+    lin_res["formula_latex"] = rf"\text{{{y_symbol}}} = {lin_res['slope']:.4f}\cdot\text{{{x_symbol}}} {sign_l} {abs(lin_res['intercept']):.3f}"
+    models[LEVEL_BC_MODEL_NAMES[0]] = lin_res
+
+    if n < 2 or np.allclose(x, x[0]):
+        for m_name in LEVEL_BC_MODEL_NAMES[1:]:
+            models[m_name] = dict(lin_res, model_name=m_name)
+        summary_df = _create_models_comparison_df(models)
+        return {"models": models, "summary_df": summary_df, "best_model_name": LEVEL_BC_MODEL_NAMES[0]}
+
+    # 2. Lũy thừa (Power): Y = alpha * X^beta
+    try:
+        x_pos = np.maximum(x, 1e-4)
+        y_pos = np.maximum(y, 1e-4)
+        lin_log = stats.linregress(np.log(x_pos), np.log(y_pos))
+        alpha0 = float(np.exp(lin_log.intercept))
+        beta0 = float(lin_log.slope)
+        res_p = least_squares(
+            lambda p: (p[0] * (x_pos ** p[1])) - y,
+            x0=[max(alpha0, 1e-4), np.clip(beta0, -3.0, 4.0)],
+            bounds=([1e-6, -4.0], [1e5, 5.0]),
+            max_nfev=1500,
+        )
+        a_p, b_p = float(res_p.x[0]), float(res_p.x[1])
+        models[LEVEL_BC_MODEL_NAMES[1]] = _build_nonlinear_model_result(
+            model_name=LEVEL_BC_MODEL_NAMES[1],
+            model_code="power",
+            params={"alpha": a_p, "beta": b_p},
+            n_params=2,
+            x=x,
+            y=y,
+            formula_text=f"{y_symbol} = {a_p:.4f}·({x_symbol})^{b_p:.4f}",
+            formula_latex=rf"\text{{{y_symbol}}} = {a_p:.4f}\cdot(\text{{{x_symbol}}})^{{{b_p:.4f}}}",
+        )
+    except Exception:
+        models[LEVEL_BC_MODEL_NAMES[1]] = dict(lin_res, model_name=LEVEL_BC_MODEL_NAMES[1])
+
+    # 3. Lôgarit (Logarithmic): Y = b0 + b1 * ln(X)
+    try:
+        x_pos = np.maximum(x, 1e-4)
+        lin_ln = stats.linregress(np.log(x_pos), y)
+        b0_ln, b1_ln = float(lin_ln.intercept), float(lin_ln.slope)
+        sign_ln = "+" if b0_ln >= 0 else "-"
+        models[LEVEL_BC_MODEL_NAMES[2]] = _build_nonlinear_model_result(
+            model_name=LEVEL_BC_MODEL_NAMES[2],
+            model_code="logarithmic",
+            params={"b0": b0_ln, "b1": b1_ln},
+            n_params=2,
+            x=x,
+            y=y,
+            formula_text=f"{y_symbol} = {b1_ln:.4f}·ln({x_symbol}) {sign_ln} {abs(b0_ln):.4f}",
+            formula_latex=rf"\text{{{y_symbol}}} = {b1_ln:.4f}\cdot\ln(\text{{{x_symbol}}}) {sign_ln} {abs(b0_ln):.3f}",
+        )
+    except Exception:
+        models[LEVEL_BC_MODEL_NAMES[2]] = dict(lin_res, model_name=LEVEL_BC_MODEL_NAMES[2])
+
+    # 4. Hàm Mũ (Exponential): Y = alpha * exp(beta * X)
+    try:
+        y_pos = np.maximum(y, 1e-4)
+        lin_exp = stats.linregress(x, np.log(y_pos))
+        a_e0 = float(np.exp(lin_exp.intercept))
+        b_e0 = float(lin_exp.slope)
+        res_e = least_squares(
+            lambda p: (p[0] * np.exp(np.clip(p[1] * x, -30.0, 30.0))) - y,
+            x0=[max(a_e0, 1e-4), np.clip(b_e0, -1.0, 1.0)],
+            bounds=([1e-5, -2.0], [1e5, 2.0]),
+            max_nfev=1500,
+        )
+        a_e, b_e = float(res_e.x[0]), float(res_e.x[1])
+        models[LEVEL_BC_MODEL_NAMES[3]] = _build_nonlinear_model_result(
+            model_name=LEVEL_BC_MODEL_NAMES[3],
+            model_code="exponential",
+            params={"alpha": a_e, "beta": b_e},
+            n_params=2,
+            x=x,
+            y=y,
+            formula_text=f"{y_symbol} = {a_e:.4f}·e^({b_e:.4f}·{x_symbol})",
+            formula_latex=rf"\text{{{y_symbol}}} = {a_e:.4f}\cdot e^{{{b_e:.4f}\cdot\text{{{x_symbol}}}}}",
+        )
+    except Exception:
+        models[LEVEL_BC_MODEL_NAMES[3]] = dict(lin_res, model_name=LEVEL_BC_MODEL_NAMES[3])
+
+    # 5. Bão hòa Michaelis-Menten: Y = Vmax * X / (Km + X)
+    try:
+        x_pos = np.maximum(x, 0.0)
+        y_max_guess = max(float(np.max(y)) * 1.5, 1.0)
+        km_guess = max(float(np.median(x_pos)), 1.0)
+        res_mm = least_squares(
+            lambda p: (p[0] * x_pos / (p[1] + x_pos)) - y,
+            x0=[y_max_guess, km_guess],
+            bounds=([1e-3, 1e-3], [y_max_guess * 50.0, max(float(np.max(x_pos)) * 50.0, 100.0)]),
+            max_nfev=1500,
+        )
+        vmax_m, km_m = float(res_mm.x[0]), float(res_mm.x[1])
+        models[LEVEL_BC_MODEL_NAMES[4]] = _build_nonlinear_model_result(
+            model_name=LEVEL_BC_MODEL_NAMES[4],
+            model_code="michaelis_menten",
+            params={"Vmax": vmax_m, "Km": km_m},
+            n_params=2,
+            x=x,
+            y=y,
+            formula_text=f"{y_symbol} = ({vmax_m:.3f}·{x_symbol}) / ({km_m:.3f} + {x_symbol})",
+            formula_latex=rf"\text{{{y_symbol}}} = \frac{{{vmax_m:.3f}\cdot\text{{{x_symbol}}}}}{{{km_m:.3f} + \text{{{x_symbol}}}}}",
+        )
+    except Exception:
+        models[LEVEL_BC_MODEL_NAMES[4]] = dict(lin_res, model_name=LEVEL_BC_MODEL_NAMES[4])
+
+    # 6. Đa thức Bậc 2 (Quadratic): Y = b0 + b1*X + b2*X^2
+    if n >= 3:
+        try:
+            c2 = np.polyfit(x, y, 2)
+            b2, b1, b0 = float(c2[0]), float(c2[1]), float(c2[2])
+            models[LEVEL_BC_MODEL_NAMES[5]] = _build_nonlinear_model_result(
+                model_name=LEVEL_BC_MODEL_NAMES[5],
+                model_code="quadratic",
+                params={"b0": b0, "b1": b1, "b2": b2},
+                n_params=3,
+                x=x,
+                y=y,
+                formula_text=f"{y_symbol} = {b0:.3f} + {b1:.4f}·{x_symbol} + ({b2:.5f})·{x_symbol}²",
+                formula_latex=rf"\text{{{y_symbol}}} = {b0:.3f} + {b1:.4f}\cdot\text{{{x_symbol}}} + ({b2:.5f})\cdot\text{{{x_symbol}}}^2",
+            )
+        except Exception:
+            models[LEVEL_BC_MODEL_NAMES[5]] = dict(lin_res, model_name=LEVEL_BC_MODEL_NAMES[5])
+    else:
+        models[LEVEL_BC_MODEL_NAMES[5]] = dict(lin_res, model_name=LEVEL_BC_MODEL_NAMES[5])
+
+    summary_df = _create_models_comparison_df(models)
+    best_name = str(summary_df.loc[summary_df["Tối ưu (AIC)"] == "★ Tối ưu nhất", "Dạng Phương trình Tương quan"].iloc[0])
+    return {"models": models, "summary_df": summary_df, "best_model_name": best_name}
+
+
+def _create_models_comparison_df(models: Dict[str, Dict[str, Any]]) -> pd.DataFrame:
+    """Tạo bảng xếp hạng các phương trình tương quan theo R², R²_adj, WSS, AIC, BIC."""
+    rows = []
+    best_aic = np.inf
+    best_name = None
+
+    for m_name, m_info in models.items():
+        aic_val = float(m_info.get("AIC", np.nan))
+        r2_val = float(m_info.get("R2", 0.0))
+        score = aic_val if np.isfinite(aic_val) else -r2_val * 100.0
+        if score < best_aic:
+            best_aic = score
+            best_name = m_name
+
+    for m_name, m_info in models.items():
+        rows.append(
+            {
+                "Dạng Phương trình Tương quan": m_name,
+                "Phương trình Khớp thực nghiệm": m_info.get("formula_text", ""),
+                "Số tham số (p)": int(m_info.get("n_params", 2)),
+                "R²": round(float(m_info.get("R2", 0.0)), 5),
+                "R²_adj": round(float(m_info.get("R2_adj", 0.0)), 5),
+                "WSS (Sai số bình phương)": round(float(m_info.get("WSS", 0.0)), 4),
+                "AIC": round(float(m_info.get("AIC", np.nan)), 2) if np.isfinite(m_info.get("AIC", np.nan)) else np.nan,
+                "BIC": round(float(m_info.get("BIC", np.nan)), 2) if np.isfinite(m_info.get("BIC", np.nan)) else np.nan,
+                "Tối ưu (AIC)": "★ Tối ưu nhất" if m_name == best_name else "",
+            }
+        )
+    return pd.DataFrame(rows)
+
+
+def build_levy_plot_and_level_a(
+    selected_formulations: List[str],
+    deconv_by_form: Dict[str, Dict[str, Any]],
+    diss_models_by_form: Dict[str, Dict[str, Any]],
+    use_levy_scaling: bool = True,
+    selected_level_a_model: str = LEVEL_A_MODEL_NAMES[0],
+    selected_levy_model: str = LEVY_MODEL_NAMES[0],
+) -> Dict[str, Any]:
+    """
+    Thiết lập Đồ thị Levy (Levy Plot) và Mô hình Tương quan Điểm - Điểm Mức A (Level A Correlation)
+    hỗ trợ đầy đủ Hồi quy Tuyến tính (Linear) và 6 dạng Phương trình Phi tuyến (Đa thức Bậc 2/3,
+    Lũy thừa Power, Bão hòa Michaelis-Menten, Tiệm cận Mũ, Sigmoid / Hill).
+    """
+    percent_Targets = [10, 20, 30, 40, 50, 60, 70, 80, 90]
+    levy_rows = []
+
+    for form_name in selected_formulations:
+        if form_name not in deconv_by_form or form_name not in diss_models_by_form:
+            continue
+        dec_info = deconv_by_form[form_name]
+        diss_m = diss_models_by_form[form_name]
+
+        if "t" in dec_info and "pct_F_abs" in dec_info:
+            t_vivo_arr = np.asarray(dec_info["t"], dtype=float)
+            f_abs_arr = np.asarray(dec_info["pct_F_abs"], dtype=float)
+        else:
+            dec_df = dec_info["table"]
+            t_vivo_arr = dec_df["Thời gian (h)"].to_numpy(dtype=float)
+            f_abs_arr = dec_df["% Hấp thu In Vivo (%F_abs)"].to_numpy(dtype=float)
+        f_abs_mono = np.maximum.accumulate(np.clip(f_abs_arr, 0.0, 100.0))
+
+        for pct in percent_Targets:
+            if np.max(f_abs_mono) < pct:
+                continue
+            f_unique, idx_u = np.unique(f_abs_mono, return_index=True)
+            t_unique = t_vivo_arr[idx_u]
+            if len(f_unique) < 2 or pct > f_unique[-1]:
+                continue
+            pchip_inv_vivo = PchipInterpolator(f_unique, t_unique)
+            t_vivo_pct = float(max(0.0, pchip_inv_vivo(pct)))
+            t_vitro_pct = invert_dissolution_model(diss_m, float(pct))
+
+            if np.isfinite(t_vitro_pct) and np.isfinite(t_vivo_pct) and t_vitro_pct <= 36.0 and t_vivo_pct <= 48.0:
+                levy_rows.append(
+                    {
+                        "Công thức": form_name,
+                        "Mức phần trăm (%)": f"{pct}%",
+                        "Phần trăm số (%)": float(pct),
+                        "t_vitro (h)": round(t_vitro_pct, 3),
+                        "t_vivo (h)": round(t_vivo_pct, 3),
+                        "Tỷ số t_vivo / t_vitro": round(t_vivo_pct / max(t_vitro_pct, 1e-3), 3),
+                    }
+                )
+
+    levy_df = pd.DataFrame(levy_rows)
+    if not levy_df.empty and len(levy_df) >= 2:
+        levy_fit_suite = fit_levy_scaling_models(
+            levy_df["t_vitro (h)"].to_numpy(),
+            levy_df["t_vivo (h)"].to_numpy(),
+        )
+        levy_models = levy_fit_suite["models"]
+        levy_summary_df = levy_fit_suite["summary_df"]
+        active_levy_name = selected_levy_model if selected_levy_model in levy_models else LEVY_MODEL_NAMES[0]
+        levy_reg = levy_models[active_levy_name]
+        lin_levy = levy_models[LEVY_MODEL_NAMES[0]]
+        a_shift = float(lin_levy["intercept"]) if use_levy_scaling else 0.0
+        b_scale = max(float(lin_levy["slope"]), 0.05) if use_levy_scaling else 1.0
+    else:
+        lin_levy = linear_regression_with_ci(np.array([0.0, 1.0]), np.array([0.0, 1.0]))
+        levy_models = {m: dict(lin_levy, model_name=m) for m in LEVY_MODEL_NAMES}
+        levy_summary_df = _create_models_comparison_df(levy_models)
+        active_levy_name = LEVY_MODEL_NAMES[0]
+        levy_reg = levy_models[active_levy_name]
+        a_shift, b_scale = 0.0, 1.0
+
+    # --- Bước 2: Xây dựng bảng Điểm - Điểm Mức A (Point-to-Point Level A) ---
+    point_rows = []
+    f_bio_list = []
+
+    for form_name in selected_formulations:
+        if form_name not in deconv_by_form or form_name not in diss_models_by_form:
+            continue
+        dec_info = deconv_by_form[form_name]
+        f_bio_list.append(float(dec_info.get("F_estimated", dec_info.get("F_bioavail", 0.85))))
+        diss_m = diss_models_by_form[form_name]
+
+        if "t" in dec_info and "pct_F_abs" in dec_info:
+            t_vivo_arr = np.asarray(dec_info["t"], dtype=float)
+            f_abs_arr = np.asarray(dec_info["pct_F_abs"], dtype=float)
+        else:
+            dec_df = dec_info["table"]
+            t_vivo_arr = dec_df["Thời gian (h)"].to_numpy(dtype=float)
+            f_abs_arr = dec_df["% Hấp thu In Vivo (%F_abs)"].to_numpy(dtype=float)
+
+        t_vitro_scaled_arr = invert_levy_scaling(
+            t_vivo_vals=t_vivo_arr,
+            levy_model_info=levy_reg,
+            use_levy_scaling=use_levy_scaling,
+            fallback_a=a_shift,
+            fallback_b=b_scale,
+        )
+
+        for t_vivo, f_abs, t_vitro_scaled in zip(t_vivo_arr, f_abs_arr, t_vitro_scaled_arr):
+            if t_vivo <= 0.0 or t_vivo > 24.0:
+                continue
+            f_diss_scaled = float(evaluate_dissolution_model(diss_m, np.array([t_vitro_scaled]))[0])
+            point_rows.append(
+                {
+                    "Công thức": form_name,
+                    "t_vivo (h)": round(float(t_vivo), 2),
+                    "t_vitro quy đổi (h)": round(float(t_vitro_scaled), 3),
+                    "% Hòa tan In Vitro (%F_diss)": round(f_diss_scaled, 2),
+                    "% Hấp thu In Vivo (%F_abs)": round(float(f_abs), 2),
+                }
+            )
+
+    level_a_df = pd.DataFrame(point_rows)
+    if not level_a_df.empty and len(level_a_df) >= 2:
+        x_a = level_a_df["% Hòa tan In Vitro (%F_diss)"].to_numpy(dtype=float)
+        y_a = level_a_df["% Hấp thu In Vivo (%F_abs)"].to_numpy(dtype=float)
+        level_a_suite = fit_level_a_models(x_a, y_a)
+        level_a_models = level_a_suite["models"]
+        level_a_models_df = level_a_suite["summary_df"]
+        best_model_name = level_a_suite["best_model_name"]
+
+        active_model_name = selected_level_a_model if selected_level_a_model in level_a_models else LEVEL_A_MODEL_NAMES[0]
+        level_a_reg = level_a_models[active_model_name]
+
+        level_a_df["%F_abs Dự đoán (%)"] = np.round(level_a_reg["y_pred"], 2)
+        level_a_df["Phần dư (Residual %)"] = np.round(level_a_reg["residuals"], 3)
+    else:
+        lin_default = linear_regression_with_ci(np.array([0.0, 100.0]), np.array([0.0, 100.0]))
+        level_a_models = {m: dict(lin_default, model_name=m) for m in LEVEL_A_MODEL_NAMES}
+        level_a_models_df = _create_models_comparison_df(level_a_models)
+        best_model_name = LEVEL_A_MODEL_NAMES[0]
+        active_model_name = LEVEL_A_MODEL_NAMES[0]
+        level_a_reg = level_a_models[active_model_name]
+
+    mean_f_bio = float(np.mean(f_bio_list)) if f_bio_list else 0.85
+
+    return {
+        "levy_df": levy_df,
+        "levy_reg": levy_reg,
+        "levy_models": levy_models,
+        "levy_summary_df": levy_summary_df,
+        "selected_levy_model": active_levy_name,
+        "levy_a": a_shift,
+        "levy_b": b_scale,
+        "levy_raw_a": float(lin_levy["intercept"]),
+        "levy_raw_b": float(lin_levy["slope"]),
+        "use_levy_scaling": use_levy_scaling,
+        "level_a_df": level_a_df,
+        "level_a_reg": level_a_reg,
+        "level_a_models": level_a_models,
+        "level_a_models_df": level_a_models_df,
+        "selected_level_a_model": active_model_name,
+        "best_level_a_model": best_model_name,
+        "level_a_slope": float(level_a_reg["slope"]),
+        "level_a_intercept": float(level_a_reg["intercept"]),
+        "mean_F_bioavail": mean_f_bio,
+    }
+
+
+def build_level_b_correlation(
+    selected_formulations: List[str],
+    diss_stage_by_form: Dict[str, Dict[str, Any]],
+    oral_nca_by_form: Dict[str, Dict[str, Any]],
+    mrt_iv: float,
+    selected_level_b_model: str = LEVEL_BC_MODEL_NAMES[0],
+) -> Dict[str, Any]:
+    """
+    Thiết lập Tương quan Mức B (Level B Correlation):
+    Hồi quy Thời gian Lưu Trung bình Đường uống (MRT_oral) và Thời gian Hấp thu Trung bình (MAT = MRT_oral - MRT_IV)
+    theo Thời gian Hòa tan Trung bình In Vitro (MDT_vitro) với đầy đủ các dạng phương trình Tuyến tính & Phi tuyến.
+    """
+    rows = []
+    for form_name in selected_formulations:
+        mdt_vitro = diss_stage_by_form.get(form_name, {}).get("mdt_info", {}).get("MDT_vitro", np.nan)
+        mrt_oral = oral_nca_by_form.get(form_name, {}).get("MRT", np.nan)
+        mat_vivo = max(float(mrt_oral) - float(mrt_iv), 0.1) if np.isfinite(mrt_oral) else np.nan
+        if np.isfinite(mdt_vitro) and np.isfinite(mrt_oral):
+            rows.append(
+                {
+                    "Công thức": form_name,
+                    "MDT_vitro (h)": round(float(mdt_vitro), 3),
+                    "MRT_IV (h)": round(float(mrt_iv), 3),
+                    "MRT_oral (h)": round(float(mrt_oral), 3),
+                    "MAT_vivo = MRT_oral - MRT_IV (h)": round(float(mat_vivo), 3),
+                    "Tỷ số MAT_vivo / MDT_vitro": round(float(mat_vivo) / max(float(mdt_vitro), 1e-3), 3),
+                }
+            )
+
+    df_b = pd.DataFrame(rows)
+    if not df_b.empty and len(df_b) >= 2:
+        x_mdt = df_b["MDT_vitro (h)"].to_numpy(dtype=float)
+        y_mrt = df_b["MRT_oral (h)"].to_numpy(dtype=float)
+        y_mat = df_b["MAT_vivo = MRT_oral - MRT_IV (h)"].to_numpy(dtype=float)
+
+        suite_mrt = fit_level_bc_models(x_mdt, y_mrt, x_symbol="MDT_vitro", y_symbol="MRT_oral")
+        suite_mat = fit_level_bc_models(x_mdt, y_mat, x_symbol="MDT_vitro", y_symbol="MAT_vivo")
+
+        active_b = selected_level_b_model if selected_level_b_model in suite_mrt["models"] else LEVEL_BC_MODEL_NAMES[0]
+        reg_mrt = suite_mrt["models"][active_b]
+        reg_mat = suite_mat["models"][active_b]
+        models_mrt_df = suite_mrt["summary_df"]
+        models_mat_df = suite_mat["summary_df"]
+    else:
+        reg_mrt = linear_regression_with_ci(np.array([1.0, 5.0]), np.array([1.0, 5.0]))
+        reg_mat = linear_regression_with_ci(np.array([1.0, 5.0]), np.array([1.0, 5.0]))
+        models_mrt_df = pd.DataFrame()
+        models_mat_df = pd.DataFrame()
+        active_b = LEVEL_BC_MODEL_NAMES[0]
+
+    return {
+        "df_level_b": df_b,
+        "reg_mrt": reg_mrt,
+        "reg_mat": reg_mat,
+        "models_mrt_df": models_mrt_df,
+        "models_mat_df": models_mat_df,
+        "selected_level_b_model": active_b,
+    }
+
+
+def build_level_c_correlations(
+    selected_formulations: List[str],
+    diss_models_by_form: Dict[str, Dict[str, Any]],
+    oral_nca_by_form: Dict[str, Dict[str, Any]],
+    single_time_h: float = 4.0,
+    single_pk_metric: str = "Cmax",
+    multi_times_h: Optional[List[float]] = None,
+    selected_level_c_model: str = LEVEL_BC_MODEL_NAMES[0],
+) -> Dict[str, Any]:
+    """
+    Thiết lập Tương quan Mức C Đơn điểm (Single Level C) và Đa điểm (Multiple Level C)
+    với bộ phương trình Tuyến tính và Phi tuyến (Lũy thừa, Lôgarit, Hàm Mũ, Michaelis-Menten, Đa thức Bậc 2).
+    """
+    if multi_times_h is None or len(multi_times_h) == 0:
+        multi_times_h = [2.0, 6.0, 12.0]
+
+    pk_col_map = {
+        "Cmax": ("Cmax", "Cmax (mg/L)"),
+        "AUC_0-t": ("AUC_0_t", "AUC_0-t (mg·h/L)"),
+        "AUC_0-∞": ("AUC_0_inf", "AUC_0-∞ (mg·h/L)"),
+    }
+    nca_key, pk_label = pk_col_map.get(single_pk_metric, ("Cmax", "Cmax (mg/L)"))
+
+    # 1. Single Level C
+    single_rows = []
+    for form_name in selected_formulations:
+        if form_name not in diss_models_by_form or form_name not in oral_nca_by_form:
+            continue
+        diss_m = diss_models_by_form[form_name]
+        f_diss_t = float(evaluate_dissolution_model(diss_m, np.array([single_time_h]))[0])
+        nca = oral_nca_by_form[form_name]
+        pk_val = float(nca.get(nca_key, np.nan))
+        single_rows.append(
+            {
+                "Công thức": form_name,
+                f"% Hòa tan tại {single_time_h:g}h (%)": round(f_diss_t, 2),
+                pk_label: round(pk_val, 4),
+                "Cmax (mg/L)": round(float(nca.get("Cmax", np.nan)), 4),
+                "AUC_0-t (mg·h/L)": round(float(nca.get("AUC_0_t", np.nan)), 3),
+                "AUC_0-∞ (mg·h/L)": round(float(nca.get("AUC_0_inf", np.nan)), 3),
+            }
+        )
+
+    df_single = pd.DataFrame(single_rows)
+    col_x = f"% Hòa tan tại {single_time_h:g}h (%)"
+    col_y = pk_label
+    if not df_single.empty and len(df_single) >= 2:
+        suite_single = fit_level_bc_models(
+            df_single[col_x].to_numpy(dtype=float),
+            df_single[col_y].to_numpy(dtype=float),
+            x_symbol=f"%Fdiss({single_time_h:g}h)",
+            y_symbol=single_pk_metric,
+        )
+        single_models = suite_single["models"]
+        single_models_df = suite_single["summary_df"]
+        active_c = selected_level_c_model if selected_level_c_model in single_models else LEVEL_BC_MODEL_NAMES[0]
+        single_reg = single_models[active_c]
+    else:
+        single_reg = linear_regression_with_ci(np.array([20.0, 80.0]), np.array([1.0, 4.0]))
+        single_models = {m: dict(single_reg, model_name=m) for m in LEVEL_BC_MODEL_NAMES}
+        single_models_df = _create_models_comparison_df(single_models)
+        active_c = LEVEL_BC_MODEL_NAMES[0]
+
+    # 2. Multiple Level C (Ma trận tại tất cả các thời điểm chọn trước theo phương trình đang chọn)
+    multi_matrix_rows = []
+    multi_detail_points = []
+    multi_curves_by_time: Dict[str, Dict[str, Any]] = {}
+
+    for t_pt in multi_times_h:
+        x_vals, cmax_vals, auct_vals, aucinf_vals = [], [], [], []
+        for form_name in selected_formulations:
+            if form_name not in diss_models_by_form or form_name not in oral_nca_by_form:
+                continue
+            fd_val = float(evaluate_dissolution_model(diss_models_by_form[form_name], np.array([t_pt]))[0])
+            nca = oral_nca_by_form[form_name]
+            x_vals.append(fd_val)
+            cmax_vals.append(float(nca.get("Cmax", np.nan)))
+            auct_vals.append(float(nca.get("AUC_0_t", np.nan)))
+            aucinf_vals.append(float(nca.get("AUC_0_inf", np.nan)))
+            multi_detail_points.append(
+                {
+                    "Thời điểm Hòa tan": f"t = {t_pt:g} h",
+                    "Công thức": form_name,
+                    "% Hòa tan": fd_val,
+                    "Cmax (mg/L)": float(nca.get("Cmax", np.nan)),
+                    "AUC_0-t (mg·h/L)": float(nca.get("AUC_0_t", np.nan)),
+                }
+            )
+
+        suite_cmax = fit_level_bc_models(np.array(x_vals), np.array(cmax_vals), x_symbol="%Fdiss", y_symbol="Cmax")
+        suite_auct = fit_level_bc_models(np.array(x_vals), np.array(auct_vals), x_symbol="%Fdiss", y_symbol="AUC_0-t")
+        suite_aucinf = fit_level_bc_models(np.array(x_vals), np.array(aucinf_vals), x_symbol="%Fdiss", y_symbol="AUC_0-∞")
+
+        reg_cmax = suite_cmax["models"].get(active_c, suite_cmax["models"][LEVEL_BC_MODEL_NAMES[0]])
+        reg_auct = suite_auct["models"].get(active_c, suite_auct["models"][LEVEL_BC_MODEL_NAMES[0]])
+        reg_aucinf = suite_aucinf["models"].get(active_c, suite_aucinf["models"][LEVEL_BC_MODEL_NAMES[0]])
+        multi_curves_by_time[f"t = {t_pt:g} h"] = reg_cmax
+
+        mean_diss = float(np.mean(x_vals)) if len(x_vals) > 0 else 0.0
+        stage_label = "Giai đoạn đầu (~25%)" if mean_diss < 40 else ("Giai đoạn giữa (~50%)" if mean_diss < 72 else "Giai đoạn cuối (≥80%)")
+        multi_matrix_rows.append(
+            {
+                "Mốc Thời gian t (h)": f"{t_pt:g} h",
+                "Giai đoạn Giải phóng": stage_label,
+                "% Hòa tan TB": round(mean_diss, 1),
+                "Phương trình với Cmax": reg_cmax["formula_text"],
+                "R² (Cmax)": round(reg_cmax["R2"], 4),
+                "Phương trình với AUC_0-t": reg_auct["formula_text"],
+                "R² (AUC_0-t)": round(reg_auct["R2"], 4),
+                "R² (AUC_0-∞)": round(reg_aucinf["R2"], 4),
+                "Đánh giá Tương quan": "ĐẠT (R² ≥ 0.90)" if (reg_cmax["R2"] >= 0.90 and reg_auct["R2"] >= 0.90) else "YẾU (R² < 0.90)",
+            }
+        )
+
+    return {
+        "df_single": df_single,
+        "single_col_x": col_x,
+        "single_col_y": col_y,
+        "single_reg": single_reg,
+        "single_models": single_models,
+        "single_models_df": single_models_df,
+        "selected_level_c_model": active_c,
+        "df_multi_matrix": pd.DataFrame(multi_matrix_rows),
+        "df_multi_points": pd.DataFrame(multi_detail_points),
+        "multi_curves_by_time": multi_curves_by_time,
+    }
+
+
+def build_level_d_correlation(
+    selected_formulations: List[str],
+    diss_stage_by_form: Dict[str, Dict[str, Any]],
+    diss_models_by_form: Dict[str, Dict[str, Any]],
+    oral_nca_by_form: Dict[str, Dict[str, Any]],
+) -> Dict[str, Any]:
+    """
+    Thiết lập Tương quan Mức D (Level D Correlation - Tương quan Thứ bậc / Bán định lượng):
+    Xếp hạng tốc độ hòa tan In Vitro và tốc độ hấp thu In Vivo, tính hệ số tương quan hạng Spearman & Kendall.
+    """
+    rows = []
+    for form_name in selected_formulations:
+        mdt_vitro = diss_stage_by_form.get(form_name, {}).get("mdt_info", {}).get("MDT_vitro", np.nan)
+        diss_m = diss_models_by_form.get(form_name, {})
+        f_diss_4h = float(evaluate_dissolution_model(diss_m, np.array([4.0]))[0])
+        t50_vitro = invert_dissolution_model(diss_m, 50.0)
+        nca = oral_nca_by_form.get(form_name, {})
+        cmax = float(nca.get("Cmax", np.nan))
+        tmax = float(nca.get("Tmax", np.nan))
+        mrt_oral = float(nca.get("MRT", np.nan))
+
+        rows.append(
+            {
+                "Công thức": form_name,
+                "% Hòa tan tại 4h (%)": round(f_diss_4h, 2),
+                "t_50% In Vitro (h)": round(t50_vitro, 2) if np.isfinite(t50_vitro) else np.nan,
+                "MDT_vitro (h)": round(mdt_vitro, 2) if np.isfinite(mdt_vitro) else np.nan,
+                "Cmax In Vivo (mg/L)": round(cmax, 4),
+                "Tmax In Vivo (h)": round(tmax, 2),
+                "MRT_oral In Vivo (h)": round(mrt_oral, 2),
+            }
+        )
+
+    df_d = pd.DataFrame(rows)
+    if not df_d.empty and len(df_d) >= 2:
+        # Xếp hạng tốc độ giải phóng In Vitro (1 = Chậm nhất -> N = Nhanh nhất theo % Hòa tan tại 4h)
+        df_d["Hạng Tốc độ In Vitro"] = df_d["% Hòa tan tại 4h (%)"].rank(ascending=True, method="min").astype(int)
+        df_d["Hạng Tốc độ In Vivo (Cmax)"] = df_d["Cmax In Vivo (mg/L)"].rank(ascending=True, method="min").astype(int)
+        df_d["Khớp Thứ bậc (Rank Match)"] = np.where(
+            df_d["Hạng Tốc độ In Vitro"] == df_d["Hạng Tốc độ In Vivo (Cmax)"],
+            "Đúng thứ tự (✓)",
+            "Lệch thứ tự (✗)",
+        )
+        rho_s, p_spearman = stats.spearmanr(df_d["% Hòa tan tại 4h (%)"], df_d["Cmax In Vivo (mg/L)"])
+        tau_k, p_kendall = stats.kendalltau(df_d["% Hòa tan tại 4h (%)"], df_d["Cmax In Vivo (mg/L)"])
+    else:
+        rho_s, p_spearman, tau_k, p_kendall = np.nan, np.nan, np.nan, np.nan
+
+    return {
+        "df_level_d": df_d,
+        "spearman_rho": float(rho_s) if np.isfinite(rho_s) else np.nan,
+        "spearman_p": float(p_spearman) if np.isfinite(p_spearman) else np.nan,
+        "kendall_tau": float(tau_k) if np.isfinite(tau_k) else np.nan,
+        "kendall_p": float(p_kendall) if np.isfinite(p_kendall) else np.nan,
+    }
