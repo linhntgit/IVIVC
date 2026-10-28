@@ -13,7 +13,14 @@ from typing import Dict, Any
 import pandas as pd
 import streamlit as st
 
-from components.word_report_generator import generate_word_report_bytes
+def generate_word_report_bytes() -> bytes:
+    """Tạo tệp Word (.docx) báo cáo khoa học tổng hợp, hỗ trợ lazy import để tránh crash khi thiếu thư viện."""
+    try:
+        from components.word_report_generator import generate_word_report_bytes as _gen
+        return _gen()
+    except ImportError as e:
+        st.error(f"Lỗi: Chưa cài đặt thư viện phụ thuộc ({e}). Hãy đảm bảo đã thêm python-docx vào requirements.txt.")
+        return b""
 
 
 def generate_html_report() -> str:
