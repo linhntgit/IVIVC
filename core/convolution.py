@@ -83,11 +83,22 @@ def predict_plasma_from_dissolution(
         f_abs_pct = slope * f_diss_grid + intercept
         val_at_0 = intercept
 
-    if a > 0:
-        mask_pre = t_vivo_grid < a
-        if np.any(mask_pre):
-            val_at_a = max(val_at_0, 0.0)
-            f_abs_pct[mask_pre] = val_at_a * ((t_vivo_grid[mask_pre] / a) ** 2)
+    # Khử triệt để xung gián đoạn tại t = 0 (Eliminate Dirac Spike Artifact at t=0):
+    # Dù có dùng Co giãn Levy (a > 0) hay không (a <= 0), một viên thuốc ER luôn có thời gian trễ sinh học tự nhiên
+    # (làm ướt, hydrat hóa tá dược polymer, thấm dịch vị). Nếu phương trình Level A có intercept > 0, việc gán f_abs_pct[0] = 0
+    # trong khi f_abs_pct[1] >= intercept sẽ tạo bước nhảy gián đoạn bậc 1 khiến đạo hàm dA_abs/dt tại t=0 vọt lên >300 mg/h.
+    # Áp dụng hàm chuyển tiếp bậc 3 Hermite Smoothstep C^1 liên tục trên khoảng chuyển tiếp t_trans:
+    t_trans = max(a, 0.20) if (use_levy and a > 0) else 0.20
+    idx_trans = int(np.searchsorted(t_vivo_grid, t_trans))
+    idx_trans = max(min(idx_trans, len(t_vivo_grid) - 1), 1)
+    val_at_trans = max(float(f_abs_pct[idx_trans]), 0.0)
+
+    mask_pre = t_vivo_grid <= t_trans
+    if np.any(mask_pre) and val_at_trans > 0:
+        u = t_vivo_grid[mask_pre] / max(t_trans, 1e-4)
+        smooth_hermite = 3.0 * (u ** 2) - 2.0 * (u ** 3)
+        f_abs_pct[mask_pre] = val_at_trans * smooth_hermite
+
     f_abs_pct[0] = 0.0
     f_abs_pct = np.clip(f_abs_pct, 0.0, 100.0)
     f_abs_pct = np.maximum.accumulate(f_abs_pct)
@@ -96,6 +107,7 @@ def predict_plasma_from_dissolution(
     a_abs_pred = float(dose_oral) * f_bio * (f_abs_pct / 100.0)
     r_in_pred = np.gradient(a_abs_pred, dt_fine)
     r_in_pred = np.maximum(r_in_pred, 0.0)
+    r_in_pred[0] = 0.0  # Điều kiện biên sinh thái: tốc độ hấp thu tại t=0 bắt buộc bằng 0
 
     # Bước 5: Tích phân chập số học với hàm đáp ứng xung đơn vị c_delta(t)
     uir_grid = evaluate_uir_from_locked_model(locked_uir_model, t_vivo_grid)
@@ -185,11 +197,14 @@ def run_internal_validation(
         cmax_obs = float(nca_obs["Cmax"])
         cmax_pred = float(pred_res["Cmax_pred"])
         pe_cmax = compute_percent_pe(cmax_obs, cmax_pred)
+        signed_pe_cmax = float((cmax_pred - cmax_obs) / cmax_obs * 100.0) if cmax_obs > 0 else np.nan
 
         auct_obs = float(nca_obs["AUC_0_t"])
         auct_pred = float(pred_res["AUC_0_t_pred"])
         pe_auct = compute_percent_pe(auct_obs, auct_pred)
+        signed_pe_auct = float((auct_pred - auct_obs) / auct_obs * 100.0) if auct_obs > 0 else np.nan
 
+        mean_pe_form = float((pe_cmax + pe_auct) / 2.0)
         indiv_pass = (pe_cmax <= 15.0) and (pe_auct <= 15.0)
 
         pred_res["t_obs"] = t_obs
@@ -198,6 +213,9 @@ def run_internal_validation(
         pred_res["AUC_0_t_obs"] = auct_obs
         pred_res["PE_Cmax"] = pe_cmax
         pred_res["PE_AUC"] = pe_auct
+        pred_res["signed_PE_Cmax"] = signed_pe_cmax
+        pred_res["signed_PE_AUC"] = signed_pe_auct
+        pred_res["mean_PE_form"] = mean_pe_form
         by_form[form_name] = pred_res
 
         rows.append(
@@ -209,6 +227,7 @@ def run_internal_validation(
                 "AUC_0-t Quan sát (mg·h/L)": round(auct_obs, 3),
                 "AUC_0-t Dự đoán (mg·h/L)": round(auct_pred, 3),
                 "%PE (AUC_0-t) [≤15%]": round(pe_auct, 2),
+                "Sai số TB Công thức (%)": round(mean_pe_form, 2),
                 "Tiêu chuẩn Đơn lẻ (≤15%)": "ĐẠT (PASS)" if indiv_pass else "KHÔNG ĐẠT (FAIL)",
             }
         )
@@ -219,13 +238,36 @@ def run_internal_validation(
         max_pe_cmax = float(summary_df["%PE (Cmax) [≤15%]"].max())
         mean_pe_auc = float(summary_df["%PE (AUC_0-t) [≤15%]"].mean())
         max_pe_auc = float(summary_df["%PE (AUC_0-t) [≤15%]"].max())
+        overall_mean_pe = float((mean_pe_cmax + mean_pe_auc) / 2.0)
+
+        signed_cmax_vals = [r["signed_PE_Cmax"] for r in by_form.values() if np.isfinite(r.get("signed_PE_Cmax", np.nan))]
+        signed_auc_vals = [r["signed_PE_AUC"] for r in by_form.values() if np.isfinite(r.get("signed_PE_AUC", np.nan))]
+        mean_signed_pe_cmax = float(np.mean(signed_cmax_vals)) if signed_cmax_vals else 0.0
+        mean_signed_pe_auc = float(np.mean(signed_auc_vals)) if signed_auc_vals else 0.0
+        overall_mean_signed_pe = float((mean_signed_pe_cmax + mean_signed_pe_auc) / 2.0)
 
         pass_cmax = (mean_pe_cmax <= 10.0) and (max_pe_cmax <= 15.0)
         pass_auc = (mean_pe_auc <= 10.0) and (max_pe_auc <= 15.0)
-        overall_pass = pass_cmax and pass_auc
+        pass_overall_mean = (overall_mean_pe <= 10.0)
+        overall_pass = pass_cmax and pass_auc and pass_overall_mean
+
+        # Bổ sung dòng tổng kết trực tiếp vào DataFrame summary_df theo hướng dẫn FDA (1997)
+        avg_row = {
+            "Công thức": "🎯 TRUNG BÌNH (%MAPE / Mean %PE)",
+            "Cmax Quan sát (mg/L)": "-",
+            "Cmax Dự đoán (mg/L)": "-",
+            "%PE (Cmax) [≤15%]": round(mean_pe_cmax, 2),
+            "AUC_0-t Quan sát (mg·h/L)": "-",
+            "AUC_0-t Dự đoán (mg·h/L)": "-",
+            "%PE (AUC_0-t) [≤15%]": round(mean_pe_auc, 2),
+            "Sai số TB Công thức (%)": round(overall_mean_pe, 2),
+            "Tiêu chuẩn Đơn lẻ (≤15%)": "ĐẠT (PASS ≤10%)" if (pass_overall_mean and pass_cmax and pass_auc) else "KHÔNG ĐẠT (FAIL)",
+        }
+        summary_df = pd.concat([summary_df, pd.DataFrame([avg_row])], ignore_index=True)
     else:
-        mean_pe_cmax, max_pe_cmax, mean_pe_auc, max_pe_auc = np.nan, np.nan, np.nan, np.nan
-        pass_cmax = pass_auc = overall_pass = False
+        mean_pe_cmax, max_pe_cmax, mean_pe_auc, max_pe_auc, overall_mean_pe = np.nan, np.nan, np.nan, np.nan, np.nan
+        mean_signed_pe_cmax = mean_signed_pe_auc = overall_mean_signed_pe = 0.0
+        pass_cmax = pass_auc = pass_overall_mean = overall_pass = False
 
     return {
         "by_formulation": by_form,
@@ -234,8 +276,13 @@ def run_internal_validation(
         "max_PE_Cmax": max_pe_cmax,
         "mean_PE_AUC": mean_pe_auc,
         "max_PE_AUC": max_pe_auc,
+        "overall_mean_PE": overall_mean_pe,
+        "mean_signed_PE_Cmax": mean_signed_pe_cmax,
+        "mean_signed_PE_AUC": mean_signed_pe_auc,
+        "overall_mean_signed_PE": overall_mean_signed_pe,
         "pass_Cmax": pass_cmax,
         "pass_AUC": pass_auc,
+        "pass_overall_mean": pass_overall_mean,
         "overall_pass": overall_pass,
     }
 
@@ -314,18 +361,21 @@ def run_external_validation(
         cmax_obs = float(nca_obs["Cmax"])
         cmax_pred = float(pred_res["Cmax_pred"])
         pe_cmax = compute_percent_pe(cmax_obs, cmax_pred)
+        signed_pe_cmax = float((cmax_pred - cmax_obs) / cmax_obs * 100.0) if cmax_obs > 0 else np.nan
 
         auct_obs = float(nca_obs["AUC_0_t"])
         auct_pred = float(pred_res["AUC_0_t_pred"])
         pe_auct = compute_percent_pe(auct_obs, auct_pred)
+        signed_pe_auct = float((auct_pred - auct_obs) / auct_obs * 100.0) if auct_obs > 0 else np.nan
 
+        mean_pe_form = float((pe_cmax + pe_auct) / 2.0)
         max_pe_form = max(pe_cmax, pe_auct)
         if max_pe_form <= 10.0:
             f_code = "PASS"
             f_status = "ĐẠT (PASS ≤10%)"
         elif max_pe_form <= 20.0:
             f_code = "INCONCLUSIVE"
-            f_status = "NGHI NGỜ (10-20%)"
+            f_status = "CHƯA KẾT LUẬN (10–20%)"
         else:
             f_code = "FAIL"
             f_status = "KHÔNG ĐẠT (>20%)"
@@ -341,6 +391,9 @@ def run_external_validation(
         pred_res["AUC_0_t_obs"] = auct_obs
         pred_res["AUC_0_t_pred"] = auct_pred
         pred_res["PE_AUC"] = pe_auct
+        pred_res["signed_PE_Cmax"] = signed_pe_cmax
+        pred_res["signed_PE_AUC"] = signed_pe_auct
+        pred_res["mean_PE_form"] = mean_pe_form
         pred_res["status_code"] = f_code
         pred_res["status_label"] = f_status
         by_form[f_name] = pred_res
@@ -355,6 +408,7 @@ def run_external_validation(
                 "AUC_0-t Quan sát (mg·h/L)": round(auct_obs, 3),
                 "AUC_0-t Dự đoán (mg·h/L)": round(auct_pred, 3),
                 "%PE (AUC_0-t) [≤10%]": round(pe_auct, 2),
+                "Sai số TB Công thức (%)": round(mean_pe_form, 2),
                 "Kết luận FDA (≤10%)": f_status,
             }
         )
@@ -366,33 +420,57 @@ def run_external_validation(
         max_pe_cmax = float(summary_df["%PE (Cmax) [≤10%]"].max())
         mean_pe_auc = float(summary_df["%PE (AUC_0-t) [≤10%]"].mean())
         max_pe_auc = float(summary_df["%PE (AUC_0-t) [≤10%]"].max())
+        overall_mean_pe = float((mean_pe_cmax + mean_pe_auc) / 2.0)
         overall_max_pe = max(max_pe_cmax, max_pe_auc)
 
-        if overall_max_pe <= 10.0:
+        signed_cmax_vals = [r["signed_PE_Cmax"] for r in by_form.values() if np.isfinite(r.get("signed_PE_Cmax", np.nan))]
+        signed_auc_vals = [r["signed_PE_AUC"] for r in by_form.values() if np.isfinite(r.get("signed_PE_AUC", np.nan))]
+        mean_signed_pe_cmax = float(np.mean(signed_cmax_vals)) if signed_cmax_vals else 0.0
+        mean_signed_pe_auc = float(np.mean(signed_auc_vals)) if signed_auc_vals else 0.0
+        overall_mean_signed_pe = float((mean_signed_pe_cmax + mean_signed_pe_auc) / 2.0)
+
+        if overall_mean_pe <= 10.0 and mean_pe_cmax <= 10.0 and mean_pe_auc <= 10.0 and overall_max_pe <= 10.0:
             status_code = "PASS"
             conclusion_vi = (
                 f"ĐẠT (PASS) — Toàn bộ {len(rows)} công thức kiểm định ngoại đều có %PE ≤ 10% "
-                f"(Mean %PE Cmax = {mean_pe_cmax:.2f}%, Mean %PE AUC = {mean_pe_auc:.2f}%, Max %PE = {overall_max_pe:.2f}%): "
+                f"(Sai số TB chung = {overall_mean_pe:.2f}%, Mean %PE Cmax = {mean_pe_cmax:.2f}%, Mean %PE AUC = {mean_pe_auc:.2f}%, Max %PE = {overall_max_pe:.2f}%): "
                 f"Xác lập thành công khả năng dự đoán ngoại theo tiêu chuẩn FDA (1997)."
             )
-        elif overall_max_pe <= 20.0:
+        elif overall_mean_pe <= 10.0 and overall_max_pe <= 20.0:
             status_code = "INCONCLUSIVE"
             conclusion_vi = (
-                f"KHÔNG KẾT LUẬN ĐƯỢC (INCONCLUSIVE) — 10% < Max %PE ({overall_max_pe:.2f}%) ≤ 20% "
+                f"CHƯA KẾT LUẬN ĐƯỢC (INCONCLUSIVE) — Sai số TB chung = {overall_mean_pe:.2f}% (≤ 10%), nhưng có công thức có 10% < %PE cá biệt ({overall_max_pe:.2f}%) ≤ 20% "
                 f"(Mean %PE Cmax = {mean_pe_cmax:.2f}%, Mean %PE AUC = {mean_pe_auc:.2f}%): "
-                f"Cần bổ sung dữ liệu thẩm định thêm theo hướng dẫn FDA (1997)."
+                f"Cần bổ sung thêm dữ liệu kiểm định ngoại theo hướng dẫn FDA (1997)."
             )
         else:
             status_code = "FAIL"
             conclusion_vi = (
-                f"KHÔNG ĐẠT (FAIL) — Max %PE = {overall_max_pe:.2f}% > 20%: "
-                f"Mô hình IVIVC không đạt khả năng dự đoán ngoại theo tiêu chuẩn FDA (1997)."
+                f"KHÔNG ĐẠT (FAIL) — Sai số dự đoán ngoại vượt ngưỡng cho phép của FDA (1997) "
+                f"(Sai số TB chung = {overall_mean_pe:.2f}%, Max %PE = {overall_max_pe:.2f}%): "
+                f"Mô hình IVIVC không đạt yêu cầu thẩm định ngoại."
             )
+
+        # Bổ sung dòng tổng kết trực tiếp vào DataFrame summary_df theo hướng dẫn FDA (1997)
+        avg_row = {
+            "Công thức Kiểm định Ngoại": "🎯 TRUNG BÌNH (%MAPE / Mean %PE)",
+            "Liều (mg)": "-",
+            "Cmax Quan sát (mg/L)": "-",
+            "Cmax Dự đoán (mg/L)": "-",
+            "%PE (Cmax) [≤10%]": round(mean_pe_cmax, 2),
+            "AUC_0-t Quan sát (mg·h/L)": "-",
+            "AUC_0-t Dự đoán (mg·h/L)": "-",
+            "%PE (AUC_0-t) [≤10%]": round(mean_pe_auc, 2),
+            "Sai số TB Công thức (%)": round(overall_mean_pe, 2),
+            "Kết luận FDA (≤10%)": "ĐẠT (PASS ≤10%)" if (overall_mean_pe <= 10.0 and overall_max_pe <= 10.0) else ("CHƯA KẾT LUẬN (10–20%)" if (overall_mean_pe <= 10.0 and overall_max_pe <= 20.0) else "KHÔNG ĐẠT (>20%)"),
+        }
+        summary_df = pd.concat([summary_df, pd.DataFrame([avg_row])], ignore_index=True)
 
         first_key = eval_keys[0]
         first_res = by_form[first_key]
     else:
-        mean_pe_cmax = max_pe_cmax = mean_pe_auc = max_pe_auc = overall_max_pe = np.nan
+        mean_pe_cmax = max_pe_cmax = mean_pe_auc = max_pe_auc = overall_mean_pe = overall_max_pe = np.nan
+        mean_signed_pe_cmax = mean_signed_pe_auc = overall_mean_signed_pe = 0.0
         status_code = "FAIL"
         conclusion_vi = "Chưa có dữ liệu công thức kiểm định ngoại."
         first_key = batch_name
@@ -419,7 +497,11 @@ def run_external_validation(
         "max_PE_Cmax": max_pe_cmax,
         "mean_PE_AUC": mean_pe_auc,
         "max_PE_AUC": max_pe_auc,
+        "overall_mean_PE": overall_mean_pe,
         "overall_max_PE": overall_max_pe,
+        "mean_signed_PE_Cmax": mean_signed_pe_cmax,
+        "mean_signed_PE_AUC": mean_signed_pe_auc,
+        "overall_mean_signed_PE": overall_mean_signed_pe,
         "status_code": status_code,
         "conclusion_vi": conclusion_vi,
         # Khóa tương thích ngược cho trường hợp truy cập công thức đầu tiên

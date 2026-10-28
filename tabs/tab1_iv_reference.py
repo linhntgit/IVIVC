@@ -62,7 +62,7 @@ def render_tab1() -> None:
     st.markdown("## 💉 Phân hệ 1: Dược động học Tĩnh mạch / Tham chiếu & Thiết lập Hàm UIR(t)")
     st.caption(
         "Khớp đồng thời mô hình 1 ngăn, 2 ngăn và 3 ngăn để xác định thông số phân bố/thải trừ hệ thống "
-        "và khóa hàm đáp ứng xung đơn vị $c_{\\delta}(t)$ làm cơ sở cho Giải chập (Tab 2) và Phép chập (Tab 5, 6)."
+        "và khóa hàm đáp ứng xung đơn vị $c_{\\delta}(t)$ làm cơ sở cho Giải chập (Tab 2) và Tích chập (Tab 5, 6, 7)."
     )
 
     # Hàng cấu hình đường dùng, liều và trọng số
@@ -120,7 +120,7 @@ def render_tab1() -> None:
         st.markdown("#### 📋 Bảng dữ liệu Nồng độ Tham chiếu")
         b_col1, b_col2 = st.columns(2)
         with b_col1:
-            if st.button("🔄 Nạp Demo", key="btn_demo_tab1", use_container_width=True):
+            if st.button("🔄 Nạp dữ liệu mẫu", key="btn_demo_tab1", use_container_width=True):
                 if "Infusion" in sel_route:
                     st.session_state["df_iv"] = get_demo_iv_dataframe("IV Infusion")
                 elif "Oral" in sel_route:
@@ -156,7 +156,7 @@ def render_tab1() -> None:
                     bump_editor_version("editor_tab1_iv")
                     st.success("Đã nạp dữ liệu từ file tải lên!")
             except Exception as e:
-                st.error(f"Không thể đọc file: {e}")
+                st.error(f"Không thể đọc tệp dữ liệu: {e}")
 
         render_persistent_editor(
             state_df_key="df_iv",
@@ -178,7 +178,7 @@ def render_tab1() -> None:
         chart_tab1, chart_tab2 = st.tabs(
             [
                 "📊 1. Đường cong Khớp (Thang Tuyến tính & Bán Lôgarit)",
-                "🔬 2. Phần dư Trọng số (WRES) & Hàm Xung Đơn vị UIR(t)",
+                "🔬 2. Phần dư có Trọng số (WRES) & Hàm Đáp ứng Xung Đơn vị UIR(t)",
             ]
         )
 
@@ -255,7 +255,7 @@ def render_tab1() -> None:
             fig2 = make_subplots(
                 rows=1,
                 cols=2,
-                subplot_titles=("Phần dư Trọng số (WRES vs. Thời gian)", "Hàm Đáp ứng Xung Đơn vị c_δ(t) [1 mg]"),
+                subplot_titles=("Phần dư có Trọng số (WRES theo Thời gian)", "Hàm Đáp ứng Xung Đơn vị c_δ(t) [1 mg]"),
                 horizontal_spacing=0.14,
             )
             for n_c in (1, 2, 3):

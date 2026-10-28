@@ -16,6 +16,7 @@ import numpy as np
 import pandas as pd
 from scipy import stats
 from scipy.optimize import least_squares
+from scipy.integrate import quad
 
 from core.ivivc import evaluate_ivivc_correlation, invert_levy_scaling
 
@@ -1658,14 +1659,17 @@ def compute_single_profile_nca(
         else:
             auc_0_t += 0.5 * (c1 + c2) * dt
 
-    # Ước lượng lambda_z từ các điểm dương sau Tmax
+    # Ước lượng lambda_z thông minh (Smart lambda_z Selection: Tối đa hóa R^2_adj và Tối thiểu hóa AIC)
     term_candidates = np.where((t_arr > tmax) & (c_arr > 1e-7))[0]
     lambda_z = np.nan
     r2_adj_best = -np.inf
+    aic_best = np.inf
+    points_best = 0
 
     if len(term_candidates) >= min_terminal_points:
-        # Chọn số điểm pha cuối (từ min_terminal_points đến tối đa 6 điểm cuối) tối ưu hóa R^2_adj trên ln(C)
-        max_k = min(len(term_candidates), 6)
+        # Lựa chọn số thời điểm cuối thông minh (Smart lambda_z Selection theo chuẩn EMA / Phoenix WinNonlin)
+        # Duyệt từ min_terminal_points (k >= 3) đến toàn bộ các điểm khả dĩ sau Tmax
+        max_k = len(term_candidates)
         for k_pts in range(min_terminal_points, max_k + 1):
             sub_idx = term_candidates[-k_pts:]
             t_sub = t_arr[sub_idx]
@@ -1680,9 +1684,19 @@ def compute_single_profile_nca(
             sst = float(np.sum((lnc_sub - np.mean(lnc_sub)) ** 2))
             r2 = 1.0 - ssr / max(sst, 1e-12)
             r2_adj = 1.0 - (1.0 - r2) * (k_pts - 1.0) / max(k_pts - 2.0, 1.0)
-            if r2_adj >= r2_adj_best - 0.005:
+            aic = float(k_pts * np.log(max(ssr / k_pts, 1e-12)) + 4.0)
+
+            is_better = False
+            if r2_adj > r2_adj_best + 0.0001:
+                is_better = True
+            elif abs(r2_adj - r2_adj_best) <= 0.0001 and aic < aic_best:
+                is_better = True
+
+            if is_better:
                 r2_adj_best = r2_adj
+                aic_best = aic
                 lambda_z = float(-slope)
+                points_best = k_pts
 
     c_last = float(c_arr[last_pos_idx])
     if np.isfinite(lambda_z) and lambda_z > 1e-5:
@@ -1706,6 +1720,9 @@ def compute_single_profile_nca(
         "AUC0_t": float(auc_0_t),
         "AUC0_inf": auc_0_inf,
         "lambda_z": lambda_z,
+        "lambda_z_r2_adj": r2_adj_best if np.isfinite(lambda_z) else np.nan,
+        "lambda_z_aic": aic_best if np.isfinite(lambda_z) else np.nan,
+        "lambda_z_points": points_best if np.isfinite(lambda_z) else 0,
         "t_half": t_half,
         "pct_extrap": pct_extrap,
         "NCA_status": status,
@@ -1761,6 +1778,8 @@ def compute_vbe_individual_nca(
                 "AUC0-t": round(res["AUC0_t"], 3) if np.isfinite(res["AUC0_t"]) else np.nan,
                 "AUC0-inf": round(res["AUC0_inf"], 3) if np.isfinite(res["AUC0_inf"]) else np.nan,
                 "lambda_z": round(res["lambda_z"], 4) if np.isfinite(res["lambda_z"]) else np.nan,
+                "R2_adj_λz": round(res["lambda_z_r2_adj"], 4) if np.isfinite(res.get("lambda_z_r2_adj", np.nan)) else np.nan,
+                "Điểm pha cuối": res.get("lambda_z_points", 0),
                 "t1/2": round(res["t_half"], 2) if np.isfinite(res["t_half"]) else np.nan,
                 "%AUC_extrap": round(res["pct_extrap"], 2) if np.isfinite(res["pct_extrap"]) else np.nan,
                 "NCA status": res["NCA_status"],
@@ -1774,6 +1793,568 @@ def compute_vbe_individual_nca(
 # BƯỚC 7: PHÂN TÍCH THỐNG KÊ TƯƠNG ĐƯƠNG SINH HỌC (FDA / EMA / ICH M13A) & P(BE)
 # ==============================================================================
 
+def compute_power_tost(
+    n_subjects: int,
+    cv_intra_pct: float,
+    gmr_pct: float = 95.0,
+    theta_low: float = 80.0,
+    theta_high: float = 125.0,
+    alpha: float = 0.05,
+    study_design: str = "2x2 Crossover (TR / RT)",
+) -> Dict[str, Any]:
+    """
+    Tính toán Lực Thống kê (Statistical Power) cho Hai Kiểm định Một Phía (TOST) theo Schuirmann (1987) & Phillips (1990).
+    Áp dụng tích phân số chính xác trên phân phối t và hàm mật độ chi-bình phương (Owen's Q / Phillips 1990).
+    """
+    nu = max(int(n_subjects) - 2, 1)
+    s2 = np.log(1.0 + (max(float(cv_intra_pct), 0.1) / 100.0) ** 2)
+    s = np.sqrt(s2)
+    des_str = str(study_design)
+    if "Parallel" in des_str:
+        se_factor = np.sqrt(4.0 / max(int(n_subjects), 2))
+    elif "Replicate" in des_str:
+        se_factor = np.sqrt(1.0 / max(int(n_subjects), 2))
+    else:
+        se_factor = np.sqrt(2.0 / max(int(n_subjects), 2))
+
+    se = s * se_factor
+    delta = np.log(max(float(gmr_pct), 0.1) / 100.0)
+    th1 = np.log(max(float(theta_low), 0.1) / 100.0)
+    th2 = np.log(max(float(theta_high), 0.1) / 100.0)
+    t_crit = float(stats.t.ppf(1.0 - alpha, nu))
+
+    def integrand(chi_norm: float) -> float:
+        z = np.sqrt(max(float(chi_norm), 1e-12))
+        arg1 = (delta - th1) / se - t_crit * z
+        arg2 = (delta - th2) / se + t_crit * z
+        p = float(stats.norm.cdf(arg1) - stats.norm.cdf(arg2))
+        return max(p, 0.0) * float(stats.chi2.pdf(chi_norm * nu, nu)) * float(nu)
+
+    try:
+        val, _ = quad(integrand, 0.0, 10.0, limit=100)
+        p_pct = float(val * 100.0)
+    except Exception:
+        p1 = float(stats.t.cdf((delta - th1) / se - t_crit, nu))
+        p2 = float(stats.t.cdf((delta - th2) / se + t_crit, nu))
+        p_pct = float(max(0.0, p1 - p2) * 100.0)
+
+    p_pct = float(np.clip(p_pct, 0.0, 100.0))
+    return {
+        "power_pct": round(p_pct, 2),
+        "n_subjects": int(n_subjects),
+        "cv_intra_pct": round(float(cv_intra_pct), 2),
+        "gmr_pct": round(float(gmr_pct), 2),
+        "theta_low": round(float(theta_low), 2),
+        "theta_high": round(float(theta_high), 2),
+        "alpha": float(alpha),
+        "is_adequate": bool(p_pct >= 80.0),
+    }
+
+
+def compute_crossover_anova(
+    df_trial_nca: pd.DataFrame,
+    endpoint_col: str,
+    study_design: str = "2x2 Crossover (TR / RT)",
+) -> Dict[str, Any]:
+    """
+    Phân tích Phương sai ANOVA Đầy đủ (Full ANOVA Table) cho Thiết kế Thử nghiệm BE:
+    - 2x2 Crossover: Phân tách trực giao chuẩn FDA/EMA thành Sequence (kiểm định qua Subject(Seq)),
+      Subject(Sequence), Period (kiểm định qua Residual Error), Treatment (kiểm định qua Residual Error),
+      và Residual Error.
+    - Replicate & Parallel: Phân tích mô hình tuyến tính tổng quát GLM / Type III SS tương ứng.
+    - Ước lượng Hệ số Biến thiên Nội cá thể CV_intra (%) và Liên cá thể CV_inter (%).
+    """
+    sub = df_trial_nca.dropna(subset=[endpoint_col]).copy()
+    sub = sub[sub[endpoint_col] > 0.0]
+
+    if len(sub) < 4:
+        return {
+            "is_valid": False,
+            "anova_table": pd.DataFrame(),
+            "cv_intra_pct": np.nan,
+            "cv_inter_pct": np.nan,
+            "ms_res": np.nan,
+            "ms_subj_seq": np.nan,
+        }
+
+    sub["ln_val"] = np.log(sub[endpoint_col].to_numpy(dtype=float))
+    des_str = str(study_design)
+
+    if "Parallel" in des_str:
+        sub_t = sub[sub["Treatment"] == "T"]["ln_val"].to_numpy(dtype=float)
+        sub_r = sub[sub["Treatment"] == "R"]["ln_val"].to_numpy(dtype=float)
+        n_t, n_r = len(sub_t), len(sub_r)
+        if n_t < 2 or n_r < 2:
+            return {
+                "is_valid": False,
+                "anova_table": pd.DataFrame(),
+                "cv_intra_pct": np.nan,
+                "cv_inter_pct": np.nan,
+                "ms_res": np.nan,
+                "ms_subj_seq": np.nan,
+            }
+        df_trt = 1
+        df_res = max(n_t + n_r - 2, 1)
+        df_tot = n_t + n_r - 1
+        mean_all = float(sub["ln_val"].mean())
+        ss_trt = float(n_t * (np.mean(sub_t) - mean_all) ** 2 + n_r * (np.mean(sub_r) - mean_all) ** 2)
+        ss_res = float(np.sum((sub_t - np.mean(sub_t)) ** 2) + np.sum((sub_r - np.mean(sub_r)) ** 2))
+        ss_tot = ss_trt + ss_res
+        ms_trt = ss_trt / df_trt
+        ms_res = ss_res / df_res
+        f_trt = ms_trt / max(ms_res, 1e-12)
+        p_trt = float(stats.f.sf(f_trt, df_trt, df_res))
+
+        cv_intra = np.nan
+        cv_inter = float(100.0 * np.sqrt(max(np.exp(ms_res) - 1.0, 0.0)))
+
+        rows = [
+            {"Nguồn Biến thiên": "Chế phẩm (Treatment)", "Tổng Bình phương (SS)": round(ss_trt, 5), "Bậc Tự do (DF)": df_trt, "Trung bình Bình phương (MS)": round(ms_trt, 5), "F-thống kê": round(f_trt, 3), "p-value": round(p_trt, 4)},
+            {"Nguồn Biến thiên": "Sai số Dư (Residual Error)", "Tổng Bình phương (SS)": round(ss_res, 5), "Bậc Tự do (DF)": df_res, "Trung bình Bình phương (MS)": round(ms_res, 5), "F-thống kê": np.nan, "p-value": np.nan},
+            {"Nguồn Biến thiên": "Tổng cộng (Total)", "Tổng Bình phương (SS)": round(ss_tot, 5), "Bậc Tự do (DF)": df_tot, "Trung bình Bình phương (MS)": np.nan, "F-thống kê": np.nan, "p-value": np.nan},
+        ]
+        return {
+            "is_valid": True,
+            "anova_table": pd.DataFrame(rows),
+            "cv_intra_pct": cv_intra,
+            "cv_inter_pct": cv_inter,
+            "ms_res": ms_res,
+            "ms_subj_seq": np.nan,
+        }
+
+    # Crossover or Replicate
+    subj_trt = sub.groupby("Subject")["Treatment"].nunique()
+    paired_subjs = subj_trt[subj_trt >= 2].index.tolist()
+    sub_paired = sub[sub["Subject"].isin(paired_subjs)].copy()
+
+    if len(paired_subjs) < 3:
+        return {
+            "is_valid": False,
+            "anova_table": pd.DataFrame(),
+            "cv_intra_pct": np.nan,
+            "cv_inter_pct": np.nan,
+            "ms_res": np.nan,
+            "ms_subj_seq": np.nan,
+        }
+
+    pers = sorted(sub_paired["Period"].unique())
+    seqs = sorted(sub_paired["Sequence"].unique()) if "Sequence" in sub_paired.columns else []
+
+    y_vec = sub_paired["ln_val"].to_numpy(dtype=float)
+    n_obs = len(y_vec)
+    n_sub = len(paired_subjs)
+    n_per = len(pers)
+
+    if len(seqs) >= 2:
+        subj_means_df = sub_paired.groupby(["Subject", "Sequence"])["ln_val"].mean().reset_index()
+        mean_all = float(sub_paired["ln_val"].mean())
+        ss_seq = 0.0
+        ss_subj_seq = 0.0
+        for sq_code, grp_sq in subj_means_df.groupby("Sequence"):
+            n_sq = len(grp_sq)
+            sq_mean = float(grp_sq["ln_val"].mean())
+            obs_per_subj = len(sub_paired[sub_paired["Sequence"] == sq_code]) / max(n_sq, 1)
+            ss_seq += obs_per_subj * n_sq * ((sq_mean - mean_all) ** 2)
+            ss_subj_seq += obs_per_subj * float(np.sum((grp_sq["ln_val"] - sq_mean) ** 2))
+        df_seq = len(seqs) - 1
+        df_subj_seq = max(n_sub - len(seqs), 1)
+    else:
+        ss_seq = 0.0
+        df_seq = 0
+        mean_all = float(sub_paired["ln_val"].mean())
+        subj_means_df = sub_paired.groupby("Subject")["ln_val"].mean()
+        obs_per_subj = n_obs / max(n_sub, 1)
+        ss_subj_seq = obs_per_subj * float(np.sum((subj_means_df - mean_all) ** 2))
+        df_subj_seq = max(n_sub - 1, 1)
+
+    ms_seq = ss_seq / max(df_seq, 1) if df_seq > 0 else 0.0
+    ms_subj_seq = ss_subj_seq / df_subj_seq
+    f_seq = ms_seq / max(ms_subj_seq, 1e-12) if df_seq > 0 else np.nan
+    p_seq = float(stats.f.sf(f_seq, df_seq, df_subj_seq)) if (df_seq > 0 and np.isfinite(f_seq)) else np.nan
+
+    subj_dummies = pd.get_dummies(sub_paired["Subject"], drop_first=True, dtype=float).to_numpy()
+    per_dummies = pd.get_dummies(sub_paired["Period"], drop_first=True, dtype=float).to_numpy()
+    trt_col = (sub_paired["Treatment"] == "T").astype(float).to_numpy()
+
+    X_full = np.column_stack([np.ones(n_obs), subj_dummies, per_dummies, trt_col])
+    beta_f, _, rank_f, _ = np.linalg.lstsq(X_full, y_vec, rcond=None)
+    res_f = y_vec - X_full @ beta_f
+    df_res = max(n_obs - rank_f, 1)
+    ss_res = float(np.sum(res_f ** 2))
+    ms_res = ss_res / df_res
+
+    X_notrt = np.column_stack([np.ones(n_obs), subj_dummies, per_dummies])
+    beta_nt, _, rank_nt, _ = np.linalg.lstsq(X_notrt, y_vec, rcond=None)
+    res_nt = y_vec - X_notrt @ beta_nt
+    ss_trt = max(float(np.sum(res_nt ** 2)) - ss_res, 0.0)
+    df_trt = 1
+    ms_trt = ss_trt / df_trt
+    f_trt = ms_trt / max(ms_res, 1e-12)
+    p_trt = float(stats.f.sf(f_trt, df_trt, df_res))
+
+    X_noper = np.column_stack([np.ones(n_obs), subj_dummies, trt_col])
+    beta_np, _, rank_np, _ = np.linalg.lstsq(X_noper, y_vec, rcond=None)
+    res_np = y_vec - X_noper @ beta_np
+    ss_per = max(float(np.sum(res_np ** 2)) - ss_res, 0.0)
+    df_per = max(len(pers) - 1, 1)
+    ms_per = ss_per / df_per
+    f_per = ms_per / max(ms_res, 1e-12)
+    p_per = float(stats.f.sf(f_per, df_per, df_res))
+
+    ss_tot = float(np.sum((y_vec - np.mean(y_vec)) ** 2))
+    df_tot = n_obs - 1
+
+    cv_intra = float(100.0 * np.sqrt(max(np.exp(ms_res) - 1.0, 0.0)))
+    var_between = max((ms_subj_seq - ms_res) / max(n_per, 1), 0.0)
+    cv_inter = float(100.0 * np.sqrt(max(np.exp(var_between) - 1.0, 0.0)))
+
+    rows = []
+    if df_seq > 0:
+        rows.append({"Nguồn Biến thiên": "Trình tự (Sequence)", "Tổng Bình phương (SS)": round(ss_seq, 5), "Bậc Tự do (DF)": df_seq, "Trung bình Bình phương (MS)": round(ms_seq, 5), "F-thống kê": round(f_seq, 3), "p-value": round(p_seq, 4)})
+    rows.append({"Nguồn Biến thiên": "Cá thể lồng trong Trình tự [Subject(Sequence)]", "Tổng Bình phương (SS)": round(ss_subj_seq, 5), "Bậc Tự do (DF)": df_subj_seq, "Trung bình Bình phương (MS)": round(ms_subj_seq, 5), "F-thống kê": np.nan, "p-value": np.nan})
+    rows.append({"Nguồn Biến thiên": "Thời kỳ (Period)", "Tổng Bình phương (SS)": round(ss_per, 5), "Bậc Tự do (DF)": df_per, "Trung bình Bình phương (MS)": round(ms_per, 5), "F-thống kê": round(f_per, 3), "p-value": round(p_per, 4)})
+    rows.append({"Nguồn Biến thiên": "Chế phẩm (Treatment)", "Tổng Bình phương (SS)": round(ss_trt, 5), "Bậc Tự do (DF)": df_trt, "Trung bình Bình phương (MS)": round(ms_trt, 5), "F-thống kê": round(f_trt, 3), "p-value": round(p_trt, 4)})
+    rows.append({"Nguồn Biến thiên": "Sai số Dư Nội cá thể (Residual Error)", "Tổng Bình phương (SS)": round(ss_res, 5), "Bậc Tự do (DF)": df_res, "Trung bình Bình phương (MS)": round(ms_res, 5), "F-thống kê": np.nan, "p-value": np.nan})
+    rows.append({"Nguồn Biến thiên": "Tổng cộng (Total)", "Tổng Bình phương (SS)": round(ss_tot, 5), "Bậc Tự do (DF)": df_tot, "Trung bình Bình phương (MS)": np.nan, "F-thống kê": np.nan, "p-value": np.nan})
+
+    return {
+        "is_valid": True,
+        "anova_table": pd.DataFrame(rows),
+        "cv_intra_pct": cv_intra,
+        "cv_inter_pct": cv_inter,
+        "ms_res": ms_res,
+        "ms_subj_seq": ms_subj_seq,
+    }
+
+
+def analyze_tmax_nonparametric(
+    df_trial_nca: pd.DataFrame,
+    confidence_level: float = 0.90,
+    study_design: str = "2x2 Crossover (TR / RT)",
+) -> Dict[str, Any]:
+    """
+    Phân tích Thống kê Phi tham số cho Tmax theo Hướng dẫn EMA (Section 4.1.8) & US FDA:
+    - Báo cáo Trung vị (Median) và Khoảng giá trị [Min – Max] của Tmax cho T và R.
+    - Kiểm định Dấu xếp hạng Wilcoxon (Wilcoxon Signed-Rank Test cho cặp ghép) hoặc Mann-Whitney U.
+    - Ước lượng Điểm Hodges-Lehmann (HL Point Estimate) cho độ dịch chuyển trung vị.
+    - Khoảng Tin cậy Phi tham số 90% Hodges-Lehmann / Tukey.
+    """
+    sub = df_trial_nca.dropna(subset=["Tmax"]).copy()
+    if len(sub) < 4:
+        return {"is_valid": False, "summary_df": pd.DataFrame()}
+
+    sub_t = sub[sub["Treatment"] == "T"]
+    sub_r = sub[sub["Treatment"] == "R"]
+
+    if len(sub_t) < 2 or len(sub_r) < 2:
+        return {"is_valid": False, "summary_df": pd.DataFrame()}
+
+    des_str = str(study_design)
+    med_t = float(sub_t["Tmax"].median())
+    min_t, max_t = float(sub_t["Tmax"].min()), float(sub_t["Tmax"].max())
+    med_r = float(sub_r["Tmax"].median())
+    min_r, max_r = float(sub_r["Tmax"].min()), float(sub_r["Tmax"].max())
+
+    if "Parallel" in des_str:
+        vals_t = sub_t["Tmax"].to_numpy(dtype=float)
+        vals_r = sub_r["Tmax"].to_numpy(dtype=float)
+        diffs = (vals_t[:, None] - vals_r[None, :]).ravel()
+        diffs_sorted = np.sort(diffs)
+        m = len(diffs_sorted)
+        hl_est = float(np.median(diffs_sorted))
+
+        u_stat, p_val = stats.mannwhitneyu(vals_t, vals_r, alternative="two-sided")
+        n1, n2 = len(vals_t), len(vals_r)
+        alpha = 1.0 - confidence_level
+        z = float(stats.norm.ppf(1.0 - alpha / 2.0))
+        mean_u = n1 * n2 / 2.0
+        var_u = n1 * n2 * (n1 + n2 + 1) / 12.0
+        sd_u = np.sqrt(var_u)
+        k = int(np.floor(mean_u - z * sd_u))
+        k = max(0, min(k, m - 1))
+        ci_low = float(diffs_sorted[k])
+        ci_high = float(diffs_sorted[m - 1 - k])
+        test_name = "Mann-Whitney U Test (Hai mẫu độc lập)"
+        stat_name = "U-thống kê"
+        w_stat = float(u_stat)
+    else:
+        t_by_s = sub_t.groupby("Subject")["Tmax"].first()
+        r_by_s = sub_r.groupby("Subject")["Tmax"].first()
+        common = t_by_s.index.intersection(r_by_s.index)
+
+        if len(common) < 3:
+            return {"is_valid": False, "summary_df": pd.DataFrame()}
+
+        t_arr = t_by_s.loc[common].to_numpy(dtype=float)
+        r_arr = r_by_s.loc[common].to_numpy(dtype=float)
+        diff_arr = t_arr - r_arr
+        n = len(diff_arr)
+
+        walsh = []
+        for i in range(n):
+            for j in range(i, n):
+                walsh.append((diff_arr[i] + diff_arr[j]) / 2.0)
+        walsh = np.sort(np.asarray(walsh))
+        m = len(walsh)
+        hl_est = float(np.median(walsh))
+
+        try:
+            nonzero_diffs = diff_arr[diff_arr != 0.0]
+            if len(nonzero_diffs) == 0:
+                w_stat, p_val = 0.0, 1.0
+            else:
+                w_res = stats.wilcoxon(t_arr, r_arr, zero_method="wilcox", alternative="two-sided")
+                w_stat, p_val = float(w_res.statistic), float(w_res.pvalue)
+        except Exception:
+            w_stat, p_val = np.nan, np.nan
+
+        alpha = 1.0 - confidence_level
+        z = float(stats.norm.ppf(1.0 - alpha / 2.0))
+        mean_w = n * (n + 1) / 4.0
+        var_w = n * (n + 1) * (2 * n + 1) / 24.0
+        sd_w = np.sqrt(var_w)
+        k = int(np.floor(mean_w - z * sd_w))
+        k = max(0, min(k, m - 1))
+        ci_low = float(walsh[k])
+        ci_high = float(walsh[m - 1 - k])
+        test_name = "Wilcoxon Signed-Rank Test (Cặp ghép)"
+        stat_name = "W-thống kê"
+
+    p_str = f"p = {p_val:.4f}" if np.isfinite(p_val) else "N/A"
+    concl_str = "Có khác biệt ý nghĩa thống kê (p < 0.05)" if (np.isfinite(p_val) and p_val < 0.05) else "Không có khác biệt ý nghĩa thống kê (p ≥ 0.05)"
+
+    summary_rows = [
+        {"Chỉ tiêu Thống kê Phi tham số": "Trung vị Tmax Thuốc Thử (T) [Khoảng Min - Max]", "Giá trị": f"{med_t:.2f} h [{min_t:.2f} – {max_t:.2f} h]"},
+        {"Chỉ tiêu Thống kê Phi tham số": "Trung vị Tmax Thuốc Đối chiếu (R) [Khoảng Min - Max]", "Giá trị": f"{med_r:.2f} h [{min_r:.2f} – {max_r:.2f} h]"},
+        {"Chỉ tiêu Thống kê Phi tham số": "Hiệu số Trung vị Trực tiếp (Median difference)", "Giá trị": f"{med_t - med_r:+.2f} h"},
+        {"Chỉ tiêu Thống kê Phi tham số": "Ước lượng Điểm Hodges-Lehmann (HL Point Estimate)", "Giá trị": f"{hl_est:+.2f} h"},
+        {"Chỉ tiêu Thống kê Phi tham số": f"Khoảng Tin cậy Phi tham số {int(confidence_level * 100)}% Hodges-Lehmann", "Giá trị": f"[{ci_low:+.2f} h, {ci_high:+.2f} h]"},
+        {"Chỉ tiêu Thống kê Phi tham số": f"Kiểm định Ý nghĩa ({test_name})", "Giá trị": f"{stat_name} = {w_stat:.1f}, {p_str}"},
+        {"Chỉ tiêu Thống kê Phi tham số": "Kết luận Khác biệt Tmax (Mức ý nghĩa alpha = 0.05)", "Giá trị": concl_str},
+    ]
+
+    return {
+        "is_valid": True,
+        "summary_df": pd.DataFrame(summary_rows),
+        "median_t": med_t,
+        "range_t": (min_t, max_t),
+        "median_r": med_r,
+        "range_r": (min_r, max_r),
+        "hl_est": hl_est,
+        "ci90": (ci_low, ci_high),
+        "w_stat": w_stat,
+        "p_val": p_val,
+        "test_name": test_name,
+    }
+
+
+def detect_pk_outliers(
+    df_trial_nca: pd.DataFrame,
+    endpoint_col: str,
+    studentized_threshold: float = 3.0,
+    study_design: str = "2x2 Crossover (TR / RT)",
+    regulatory_mode: str = "US FDA (ICH M13A / FDA Guidance)",
+) -> Dict[str, Any]:
+    """
+    Nhận diện Sai số Thô & Phân tích Độ nhạy (Outlier Detection & Sensitivity Analysis) theo EMA (Section 4.1.10) & US FDA:
+    - Tính Phần dư Chuẩn hóa Ngoại hóa (Studentized Residuals r) từ mô hình tuyến tính OLS.
+    - Tiêu chí Hàng rào Khoảng Tứ phân vị Tukey (Tukey's IQR Fences: 1.5xIQR và 3.0xIQR) trên hiệu số nội cá thể.
+    - Cảnh báo đối tượng nghi ngờ ngoại lai (|r| > 3.0 hoặc vi phạm Tukey 3.0xIQR).
+    - Lập Bảng Chẩn đoán Ngoại lai và Bảng Phân tích Độ nhạy.
+    """
+    sub = df_trial_nca.dropna(subset=[endpoint_col]).copy()
+    sub = sub[sub[endpoint_col] > 0.0]
+
+    if len(sub) < 6:
+        return {
+            "has_outliers": False,
+            "n_outliers": 0,
+            "outlier_subjects": [],
+            "diagnostics_df": pd.DataFrame(),
+            "sensitivity_df": pd.DataFrame(),
+        }
+
+    sub["ln_val"] = np.log(sub[endpoint_col].to_numpy(dtype=float))
+    des_str = str(study_design)
+
+    if "Parallel" in des_str:
+        n_obs = len(sub)
+        y_vec = sub["ln_val"].to_numpy(dtype=float)
+        trt_col = (sub["Treatment"] == "T").astype(float).to_numpy()
+        X = np.column_stack([np.ones(n_obs), trt_col])
+        rank = 2
+        beta, _, _, _ = np.linalg.lstsq(X, y_vec, rcond=None)
+        y_hat = X @ beta
+        residuals = y_vec - y_hat
+        df_e = max(n_obs - rank, 1)
+        s2 = np.sum(residuals ** 2) / df_e
+        s = np.sqrt(s2)
+        try:
+            xtx_inv = np.linalg.pinv(X.T @ X)
+            h = np.sum((X @ xtx_inv) * X, axis=1)
+        except Exception:
+            h = np.full(n_obs, rank / max(n_obs, 1))
+        h = np.clip(h, 0.0, 0.999)
+        denom = np.maximum(s * np.sqrt(np.maximum(1.0 - h, 1e-12)), 1e-12)
+        std_residuals = residuals / denom
+
+        flag_col = [
+            "Suspected Outlier (|r| > 3.0)" if abs(r) > studentized_threshold
+            else ("Potential Outlier (|r| > 2.5)" if abs(r) > 2.5 else "Normal")
+            for r in std_residuals
+        ]
+        sub["y_hat"] = y_hat
+        sub["residual"] = residuals
+        sub["std_residual"] = std_residuals
+        sub["Flag_Studentized"] = flag_col
+        sub["Flag_Tukey_IQR"] = "N/A (Parallel)"
+
+        outlier_rows = sub[sub["Flag_Studentized"] == "Suspected Outlier (|r| > 3.0)"]
+        outlier_subjects = sorted(outlier_rows["Subject"].unique().tolist())
+    else:
+        subj_trt = sub.groupby("Subject")["Treatment"].nunique()
+        paired_subjs = subj_trt[subj_trt >= 2].index.tolist()
+        sub_paired = sub[sub["Subject"].isin(paired_subjs)].copy()
+
+        if len(paired_subjs) < 3:
+            return {
+                "has_outliers": False,
+                "n_outliers": 0,
+                "outlier_subjects": [],
+                "diagnostics_df": pd.DataFrame(),
+                "sensitivity_df": pd.DataFrame(),
+            }
+
+        n_obs = len(sub_paired)
+        y_vec = sub_paired["ln_val"].to_numpy(dtype=float)
+        trt_col = (sub_paired["Treatment"] == "T").astype(float).to_numpy()
+        per_dummies = pd.get_dummies(sub_paired["Period"], drop_first=True, dtype=float).to_numpy()
+        subj_dummies = pd.get_dummies(sub_paired["Subject"], drop_first=True, dtype=float).to_numpy()
+
+        X = np.column_stack([np.ones(n_obs), trt_col, per_dummies, subj_dummies])
+        p = X.shape[1]
+
+        beta, _, rank, _ = np.linalg.lstsq(X, y_vec, rcond=None)
+        y_hat = X @ beta
+        residuals = y_vec - y_hat
+        df_e = max(n_obs - rank, 1)
+        s2 = np.sum(residuals ** 2) / df_e
+        s = np.sqrt(s2)
+
+        try:
+            xtx_inv = np.linalg.pinv(X.T @ X)
+            h = np.sum((X @ xtx_inv) * X, axis=1)
+        except Exception:
+            h = np.full(n_obs, rank / max(n_obs, 1))
+
+        h = np.clip(h, 0.0, 0.999)
+        denom = np.maximum(s * np.sqrt(np.maximum(1.0 - h, 1e-12)), 1e-12)
+        std_residuals = residuals / denom
+
+        flag_col = [
+            "Suspected Outlier (|r| > 3.0)" if abs(r) > studentized_threshold
+            else ("Potential Outlier (|r| > 2.5)" if abs(r) > 2.5 else "Normal")
+            for r in std_residuals
+        ]
+        sub_paired["y_hat"] = y_hat
+        sub_paired["residual"] = residuals
+        sub_paired["std_residual"] = std_residuals
+        sub_paired["Flag_Studentized"] = flag_col
+
+        wide_t = sub_paired[sub_paired["Treatment"] == "T"].groupby("Subject")["ln_val"].first()
+        wide_r = sub_paired[sub_paired["Treatment"] == "R"].groupby("Subject")["ln_val"].first()
+        common_sub = wide_t.index.intersection(wide_r.index)
+        diff_s = wide_t.loc[common_sub] - wide_r.loc[common_sub]
+
+        q1 = float(diff_s.quantile(0.25))
+        q3 = float(diff_s.quantile(0.75))
+        iqr = q3 - q1
+        tukey_low = q1 - 1.5 * iqr
+        tukey_high = q3 + 1.5 * iqr
+        tukey_severe_low = q1 - 3.0 * iqr
+        tukey_severe_high = q3 + 3.0 * iqr
+
+        tukey_flag_map = {}
+        for s_id, d_val in diff_s.items():
+            if d_val < tukey_severe_low or d_val > tukey_severe_high:
+                tukey_flag_map[s_id] = "Extreme Outlier (3.0×IQR)"
+            elif d_val < tukey_low or d_val > tukey_high:
+                tukey_flag_map[s_id] = "Mild Outlier (1.5×IQR)"
+            else:
+                tukey_flag_map[s_id] = "Normal"
+
+        sub_paired["Flag_Tukey_IQR"] = sub_paired["Subject"].map(tukey_flag_map).fillna("Normal")
+        sub = sub_paired
+
+        outlier_rows = sub[
+            (sub["Flag_Studentized"] == "Suspected Outlier (|r| > 3.0)")
+            | (sub["Flag_Tukey_IQR"] == "Extreme Outlier (3.0×IQR)")
+        ]
+        outlier_subjects = sorted(outlier_rows["Subject"].unique().tolist())
+
+    has_outliers = len(outlier_subjects) > 0
+
+    diag_df = pd.DataFrame({
+        "Cá thể (Subject)": sub["Subject"],
+        "Trình tự (Sequence)": sub["Sequence"] if "Sequence" in sub.columns else "N/A",
+        "Thời kỳ (Period)": sub["Period"],
+        "Chế phẩm (Treatment)": sub["Treatment"],
+        f"Giá trị Quan sát {endpoint_col}": sub[endpoint_col].round(3),
+        "Giá trị Dự đoán": np.exp(sub["y_hat"]).round(3),
+        "Phần dư (Residual)": sub["residual"].round(4),
+        "Phần dư Chuẩn hóa (Studentized r)": sub["std_residual"].round(3),
+        "Cảnh báo Studentized (|r| > 3.0)": sub["Flag_Studentized"],
+        "Cảnh báo Tukey IQR (Hiệu số T-R)": sub["Flag_Tukey_IQR"],
+    })
+
+    # Phân tích Độ nhạy (Sensitivity Analysis): BE khi có vs khi loại trừ Outliers
+    sens_rows = []
+    # 1. Toàn bộ mẫu
+    res_all = _analyze_endpoint_single_trial(
+        df_trial_nca=df_trial_nca,
+        endpoint_col=endpoint_col,
+        study_design=study_design,
+        regulatory_mode=regulatory_mode,
+        skip_outlier_recurse=True,
+    )
+    sens_rows.append({
+        "Kịch bản Đánh giá": "1. Toàn bộ Dữ liệu (All Subjects - Khuyến cáo chuẩn EMA/FDA)",
+        "Cỡ mẫu (N)": len(sub["Subject"].unique()),
+        "GMR T/R (%)": round(res_all["GMR_pct"], 2) if np.isfinite(res_all["GMR_pct"]) else np.nan,
+        "90% CI (%)": f"[{res_all['CI90_lower_pct']:.2f}%, {res_all['CI90_upper_pct']:.2f}%]" if res_all["evaluable"] else "N/A",
+        "CV_intra (%)": round(res_all["CV_intra_pct"], 2) if np.isfinite(res_all["CV_intra_pct"]) else np.nan,
+        "Kết luận BE": "PASS (ĐẠT)" if res_all["pass_be"] else "FAIL (KHÔNG ĐẠT)",
+        "Ghi chú Pháp quy": "Bao gồm toàn bộ đối tượng theo EMA Section 4.1.10",
+    })
+
+    if has_outliers:
+        clean_df = df_trial_nca[~df_trial_nca["Subject"].isin(outlier_subjects)].copy()
+        res_no = _analyze_endpoint_single_trial(
+            df_trial_nca=clean_df,
+            endpoint_col=endpoint_col,
+            study_design=study_design,
+            regulatory_mode=regulatory_mode,
+            skip_outlier_recurse=True,
+        )
+        sens_rows.append({
+            "Kịch bản Đánh giá": f"2. Loại trừ Cá thể Ngoại lai ({', '.join(outlier_subjects)})",
+            "Cỡ mẫu (N)": len(clean_df["Subject"].unique()),
+            "GMR T/R (%)": round(res_no["GMR_pct"], 2) if np.isfinite(res_no["GMR_pct"]) else np.nan,
+            "90% CI (%)": f"[{res_no['CI90_lower_pct']:.2f}%, {res_no['CI90_upper_pct']:.2f}%]" if res_no["evaluable"] else "N/A",
+            "CV_intra (%)": round(res_no["CV_intra_pct"], 2) if np.isfinite(res_no["CV_intra_pct"]) else np.nan,
+            "Kết luận BE": "PASS (ĐẠT)" if res_no["pass_be"] else "FAIL (KHÔNG ĐẠT)",
+            "Ghi chú Pháp quy": "Đánh giá mức độ nhạy cảm của kết luận BE",
+        })
+
+    return {
+        "has_outliers": has_outliers,
+        "n_outliers": len(outlier_subjects),
+        "outlier_subjects": outlier_subjects,
+        "diagnostics_df": diag_df,
+        "sensitivity_df": pd.DataFrame(sens_rows),
+    }
+
+
 def _analyze_endpoint_single_trial(
     df_trial_nca: pd.DataFrame,
     endpoint_col: str,
@@ -1781,6 +2362,7 @@ def _analyze_endpoint_single_trial(
     regulatory_mode: str = "US FDA (ICH M13A / FDA Guidance)",
     enable_rsabe_hvd: bool = False,
     is_nti_drug: bool = False,
+    skip_outlier_recurse: bool = False,
 ) -> Dict[str, Any]:
     """
     Phân tích thống kê BE cho 1 thông số PK (Cmax, AUC0-t, hoặc AUC0-inf) trong 1 thử nghiệm ảo:
@@ -1977,6 +2559,31 @@ def _analyze_endpoint_single_trial(
     else:
         pass_be = (ci_low_pct >= lower_lim) and (ci_up_pct <= upper_lim)
 
+    # Phân tích ANOVA, Power TOST và Nhận diện Ngoại lai
+    anova_res = compute_crossover_anova(df_trial_nca=sub, endpoint_col=endpoint_col, study_design=study_design)
+    n_subjs_count = len(sub["Subject"].unique()) if "Subject" in sub.columns else len(sub)
+    cv_for_power = cv_intra_est if np.isfinite(cv_intra_est) else (cv_inter_est if np.isfinite(cv_inter_est) else 15.0)
+    gmr_for_power = gmr_pct if (np.isfinite(gmr_pct) and gmr_pct > 0.0) else 95.0
+    power_res = compute_power_tost(
+        n_subjects=n_subjs_count,
+        cv_intra_pct=cv_for_power,
+        gmr_pct=gmr_for_power,
+        theta_low=lower_lim,
+        theta_high=upper_lim,
+        alpha=0.05,
+        study_design=study_design,
+    )
+    if not skip_outlier_recurse:
+        outlier_res = detect_pk_outliers(
+            df_trial_nca=sub,
+            endpoint_col=endpoint_col,
+            studentized_threshold=3.0,
+            study_design=study_design,
+            regulatory_mode=regulatory_mode,
+        )
+    else:
+        outlier_res = {}
+
     return {
         "evaluable": True,
         "endpoint": endpoint_col,
@@ -1992,6 +2599,9 @@ def _analyze_endpoint_single_trial(
         "upper_limit_pct": upper_lim,
         "method_used": method_label,
         "pass_be": bool(pass_be),
+        "anova": anova_res,
+        "power_tost": power_res,
+        "outliers": outlier_res,
     }
 
 
@@ -2037,6 +2647,7 @@ def evaluate_regulatory_be_statistics(
 
     trial_rows: List[Dict[str, Any]] = []
     endpoint_rows: List[Dict[str, Any]] = []
+    trial1_ep_res_map: Dict[str, Dict[str, Any]] = {}
 
     for tr_id in completed_trials:
         sub_tr = nca_df[nca_df["Trial"] == tr_id]
@@ -2085,6 +2696,9 @@ def evaluate_regulatory_be_statistics(
                 n_failing += 1
                 overall_status = "FAIL"
 
+        if tr_id == completed_trials[0]:
+            trial1_ep_res_map = ep_res_map
+
         c_res = ep_res_map["Cmax"]
         a_res = ep_res_map["AUC0-t"]
         ai_res = ep_res_map["AUC0-inf"]
@@ -2120,6 +2734,21 @@ def evaluate_regulatory_be_statistics(
     ep_df = pd.DataFrame(endpoint_rows)
     tr1_df = ep_df[ep_df["Trial"] == completed_trials[0]].copy() if completed_trials else pd.DataFrame()
 
+    # Phân tích phi tham số Tmax cho Thử nghiệm #1
+    trial1_id = completed_trials[0] if completed_trials else None
+    tmax_nonpar_res: Dict[str, Any] = {}
+    if trial1_id is not None:
+        sub_tr1 = nca_df[nca_df["Trial"] == trial1_id]
+        tmax_nonpar_res = analyze_tmax_nonparametric(
+            df_trial_nca=sub_tr1,
+            confidence_level=0.90,
+            study_design=study_design,
+        )
+
+    trial1_anova = {ep: trial1_ep_res_map[ep].get("anova", {}) for ep in primary_endpoints if ep in trial1_ep_res_map}
+    trial1_power = {ep: trial1_ep_res_map[ep].get("power_tost", {}) for ep in primary_endpoints if ep in trial1_ep_res_map}
+    trial1_outliers = {ep: trial1_ep_res_map[ep].get("outliers", {}) for ep in primary_endpoints if ep in trial1_ep_res_map}
+
     return {
         "regulatory_mode": regulatory_mode,
         "dosage_form_type": dosage_form_type,
@@ -2136,6 +2765,10 @@ def evaluate_regulatory_be_statistics(
         "trial_summary_df": pd.DataFrame(trial_rows),
         "endpoint_details_df": ep_df,
         "trial1_endpoint_df": tr1_df,
+        "trial1_anova": trial1_anova,
+        "trial1_power_tost": trial1_power,
+        "trial1_outliers": trial1_outliers,
+        "trial1_tmax_nonpar": tmax_nonpar_res,
     }
 
 

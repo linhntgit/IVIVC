@@ -108,17 +108,34 @@ def generate_html_report() -> str:
     if int_val is not None:
         int_html = int_val["summary_df"].to_html(index=False, classes="report-table")
         int_status = "ĐẠT (PASS)" if int_val["overall_pass"] else "KHÔNG ĐẠT (FAIL)"
+        int_overall_pe = float(int_val.get("overall_mean_PE", (int_val["mean_PE_Cmax"] + int_val["mean_PE_AUC"]) / 2.0))
+        int_bias = float(int_val.get("overall_mean_signed_PE", 0.0))
+
         ext_html = ext_val["summary_df"].to_html(index=False, classes="report-table") if ext_val is not None else ""
         ext_conc = ext_val["conclusion_vi"] if ext_val is not None else ""
+        ext_info = ""
+        if ext_val is not None:
+            ext_overall_pe = float(ext_val.get("overall_mean_PE", (ext_val["mean_PE_Cmax"] + ext_val["mean_PE_AUC"]) / 2.0))
+            ext_bias = float(ext_val.get("overall_mean_signed_PE", 0.0))
+            ext_info = (
+                f"<p><strong>Sai số dự đoán tuyệt đối trung bình chung ngoại (Overall Mean %PE):</strong> {ext_overall_pe:.2f}% (Tiêu chuẩn FDA ≤ 10%) | "
+                f"<strong>Độ chệch trung bình ngoại (Bias / MPE):</strong> {ext_bias:+.2f}% | "
+                f"Mean %PE Cmax = {ext_val['mean_PE_Cmax']:.2f}% | Mean %PE AUC = {ext_val['mean_PE_AUC']:.2f}%</p>"
+            )
+
         sections_html.append(
             f"""
             <div class="section">
                 <h2>5. Phân hệ 5: Thẩm định Nội &amp; Ngoại Mô hình IVIVC theo Tiêu chuẩn FDA (1997)</h2>
                 <h3>5.1. Thẩm định Nội (Internal Predictability): Kết luận chung = {int_status}</h3>
-                <p>Mean %PE (Cmax) = {int_val['mean_PE_Cmax']:.2f}% (≤ 10%) | Mean %PE (AUC) = {int_val['mean_PE_AUC']:.2f}% (≤ 10%)</p>
+                <p><strong>Sai số dự đoán tuyệt đối trung bình chung (Overall Mean %PE):</strong> {int_overall_pe:.2f}% (Tiêu chuẩn FDA ≤ 10%) | "
+                f"<strong>Độ chệch trung bình (Bias / MPE):</strong> {int_bias:+.2f}%</p>
+                <p>• %MAPE / Mean %PE (Cmax) = {int_val['mean_PE_Cmax']:.2f}% (Tiêu chuẩn ≤ 10%) — Max cá biệt = {int_val['max_PE_Cmax']:.2f}% (≤ 15%)<br>
+                • %MAPE / Mean %PE (AUC_0-t) = {int_val['mean_PE_AUC']:.2f}% (Tiêu chuẩn ≤ 10%) — Max cá biệt = {int_val['max_PE_AUC']:.2f}% (≤ 15%)</p>
                 {int_html}
                 <h3>5.2. Thẩm định Ngoại (External Predictability):</h3>
                 <p><strong>{ext_conc}</strong></p>
+                {ext_info}
                 {ext_html}
             </div>
             """
@@ -156,6 +173,10 @@ def generate_html_report() -> str:
         diag_html = diag_df.to_html(index=False, classes="report-table") if isinstance(diag_df, pd.DataFrame) and not diag_df.empty else ""
         be_table_html = be_res.get("trial1_endpoint_df", pd.DataFrame()).to_html(index=False, classes="report-table", float_format=lambda x: f"{x:.3f}") if isinstance(be_res.get("trial1_endpoint_df"), pd.DataFrame) else ""
         mt_summary_html = be_res.get("trial_summary_df", pd.DataFrame()).to_html(index=False, classes="report-table", float_format=lambda x: f"{x:.2f}") if isinstance(be_res.get("trial_summary_df"), pd.DataFrame) else ""
+        tmax_info = be_res.get("trial1_tmax_nonpar", {})
+        tmax_html = ""
+        if tmax_info.get("is_valid", False) and not tmax_info.get("summary_df", pd.DataFrame()).empty:
+            tmax_html = "<h4>7.4.2. Phân tích Thống kê Phi tham số cho Tmax (EMA Section 4.1.8 & US FDA):</h4>" + tmax_info["summary_df"].to_html(index=False, classes="report-table")
         var_info = sim_res.get("variance_segregation_info", {})
         sections_html.append(
             f"""
@@ -167,7 +188,7 @@ def generate_html_report() -> str:
                 <strong>f2 = {f12_res.get('f2', float('nan')):.2f}</strong> |
                 <strong>Trạng thái f2:</strong> {f12_res.get('status_label', '')}</p>
                 {diss_html}
-                <h3>7.2. Ước lượng Tham số Khớp Mô hình Động học Hòa tan (Fitted Parameter Estimates — Weibull &amp; Hill):</h3>
+                <h3>7.2. Ước lượng Tham số Khớp Mô hình Động học Hòa tan (Fitted Parameter Estimates — 6 Mô hình Động học):</h3>
                 <p><strong>Mô hình hòa tan chọn cho R:</strong> {vbe_stage.get('selected_model_R_name', '')} |
                 <strong>Mô hình hòa tan chọn cho T:</strong> {vbe_stage.get('selected_model_T_name', '')}</p>
                 {diag_html}
@@ -180,8 +201,10 @@ def generate_html_report() -> str:
                 <h3>7.4. Kết luận Thống kê Tương đương Sinh học Pháp quy (Regulatory Statistical Conclusions):</h3>
                 <p><strong>Xác suất Thành công Đa thử nghiệm P(BE):</strong> {be_res.get('P_BE_pct', 0.0):.1f}%
                 (Đạt {be_res.get('n_passing', 0)}/{be_res.get('n_evaluable', 0)} thử nghiệm; 95% CI: {be_res.get('P_BE_ci95_low', 0.0):.1f}% – {be_res.get('P_BE_ci95_high', 0.0):.1f}%)</p>
+                <h4>7.4.1. Kết quả Hai Kiểm định Một Phía (TOST 90% CI) Thử nghiệm #1:</h4>
                 {be_table_html}
-                <h4>Tóm tắt Phân bố GMR &amp; Tỷ lệ Đạt BE qua M Thử nghiệm:</h4>
+                {tmax_html}
+                <h4>7.4.3. Tóm tắt Phân bố GMR &amp; Tỷ lệ Đạt BE qua M Thử nghiệm:</h4>
                 {mt_summary_html}
             </div>
             """
@@ -289,6 +312,8 @@ def generate_excel_report_bytes() -> bytes:
                     be_res["trial1_endpoint_df"].to_excel(writer, sheet_name="7_VBE_Ket_Qua_BE", index=False)
                 if "trial_summary_df" in be_res and isinstance(be_res["trial_summary_df"], pd.DataFrame):
                     be_res["trial_summary_df"].to_excel(writer, sheet_name="7_VBE_Da_Thu_Nghiem", index=False)
+                if "trial1_tmax_nonpar" in be_res and be_res["trial1_tmax_nonpar"].get("is_valid", False):
+                    be_res["trial1_tmax_nonpar"]["summary_df"].to_excel(writer, sheet_name="7_VBE_Tmax_Nonpar", index=False)
             if "step6_nca_df" in vbe_stage and isinstance(vbe_stage["step6_nca_df"], pd.DataFrame):
                 vbe_stage["step6_nca_df"].head(5000).to_excel(writer, sheet_name="7_VBE_NCA_Ca_The", index=False)
 

@@ -156,7 +156,7 @@ def init_session_state() -> None:
         "vbe_dose_mg": 100.0,
         "vbe_pk_sampling_str": "0, 0.5, 1, 1.5, 2, 3, 4, 6, 8, 10, 12, 16, 20, 24, 30, 36",
         "vbe_washout_days": 7.0,
-        "vbe_fasted_fed": "Nhịn ăn qua đêm (Fasted)",
+        "vbe_fasted_fed": "Uống lúc đói (Fasted State)",
         "vbe_deduct_diss_var": False,
         "vbe_use_separate_intra_cv": False,
         "vbe_cv_intra_R_pct": 14.5,

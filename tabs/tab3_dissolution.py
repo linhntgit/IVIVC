@@ -83,7 +83,7 @@ def render_tab3() -> None:
         st.markdown("#### 📋 Bảng dữ liệu Hòa tan In Vitro (% Hòa tan)")
         btn_c1, btn_c2 = st.columns(2)
         with btn_c1:
-            if st.button("🔄 Nạp Demo Hòa tan", key="btn_demo_tab3", use_container_width=True):
+            if st.button("🔄 Nạp dữ liệu mẫu hòa tan", key="btn_demo_tab3", use_container_width=True):
                 st.session_state["df_diss_dict"] = get_demo_dissolution_dict()
                 for fk in st.session_state["df_diss_dict"]:
                     bump_editor_version(f"editor_tab3_diss_{fk}")
@@ -152,7 +152,7 @@ def render_tab3() -> None:
 
     c_f2, c_mdt = st.columns([0.55, 0.45], gap="medium")
     with c_f2:
-        st.markdown("#### 📏 1. Đánh giá Khác biệt Hòa tan (f1 & f2) theo Hướng dẫn FDA")
+        st.markdown("#### 📏 1. Đánh giá Độ tương đồng và Khác biệt Hòa tan (f1 & f2) theo Hướng dẫn FDA")
         st.caption("Tiêu chuẩn FDA xây dựng IVIVC: Các công thức cần có tốc độ giải phóng khác biệt rõ rệt (**$f_2 < 50$** hoặc chênh lệch trung bình $\\ge 10\\%$).")
         st.dataframe(diss_stage["pair_df"], use_container_width=True, hide_index=True)
 

@@ -254,7 +254,7 @@ def render_tab6() -> None:
                     key="ui_tab6_w_fmax",
                 )
                 w_tlag = st.slider(
-                    "Thời gian tiềm tàng hòa tan T_lag (h):",
+                    "Thời gian trễ hòa tan T_lag (h):",
                     min_value=0.0,
                     max_value=2.0,
                     value=float(st.session_state.get("tab6_weibull_tlag", 0.0)),
@@ -274,7 +274,7 @@ def render_tab6() -> None:
                         bump_editor_version("editor_tab6_pred_diss")
                         st.rerun()
                 with b2:
-                    st.button("🚀 Chạy Phép chập Dự đoán", key="btn_run_tab6_pred", type="primary", use_container_width=True)
+                    st.button("🚀 Chạy Tích chập Dự đoán", key="btn_run_tab6_pred", type="primary", use_container_width=True)
 
                 render_persistent_editor(
                     state_df_key="df_pred_diss",
@@ -300,7 +300,7 @@ def render_tab6() -> None:
                 cols=2,
                 subplot_titles=(
                     "1. Hòa tan In Vitro (%)",
-                    "2. C_plasma Dự đoán qua Phép chập (mg/L)",
+                    "2. C_plasma Dự đoán qua Tích chập (mg/L)",
                 ),
                 horizontal_spacing=0.18,
             )
@@ -360,7 +360,7 @@ def render_tab6() -> None:
         st.markdown("**📊 Bảng Tổng hợp Thông số Dược động học Dự đoán Đơn liều:**")
         st.dataframe(sd["pk_summary_df"], use_container_width=True, hide_index=True)
 
-        with st.expander("🔍 Xem Bảng Chi tiết Từng Mốc Phép chập Dự đoán Ngược (White-Box Convolution Table)", expanded=False):
+        with st.expander("🔍 Xem Bảng Chi tiết Từng Thời điểm Tích chập Dự đoán (White-Box Convolution Table)", expanded=False):
             st.dataframe(pred_t["step_df"], use_container_width=True, hide_index=True)
 
     # --- CHỨC NĂNG 6.2: MÔ PHỎNG ĐA LIỀU (SUPERPOSITION) ---
@@ -477,7 +477,7 @@ def render_tab6() -> None:
             st.write("")
             if st.button("🚀 Đánh giá Biên Tiêu chuẩn", key="btn_eval_safe_space", type="primary", use_container_width=True):
                 _compute_tab6_safe_space()
-                st.toast("Đã chạy phép chập đánh giá biên tiêu chuẩn hòa tan!", icon="🛡️")
+                st.toast("Đã chạy tích chập đánh giá giới hạn tiêu chuẩn hòa tan!", icon="🛡️")
 
         sp_left, sp_right = st.columns([0.40, 0.60], gap="medium")
         with sp_left:

@@ -227,7 +227,7 @@ def render_tab4() -> None:
         with eq_col3:
             st.markdown("<div style='height: 22px;'></div>", unsafe_allow_html=True)
             show_all_la_curves = st.checkbox(
-                "Vẽ so sánh cả 7 đường cong",
+                "Hiển thị đối chiếu cả 7 mô hình",
                 value=bool(st.session_state.get("tab4_show_all_la_curves", False)),
                 key="ui_tab4_show_all_la",
             )
@@ -443,7 +443,7 @@ def render_tab4() -> None:
             "⚠️ **Lưu ý Pháp quy của FDA (1997) về Mức B:** Tương quan Mức B sử dụng lý thuyết mô-men thống kê để so sánh "
             "**Thời gian Hòa tan Trung bình ($MDT_{vitro}$)** với **Thời gian Lưu Trung bình ($MRT_{oral}$)** hoặc "
             "**Thời gian Hấp thu Trung bình ($MAT_{vivo} = MRT_{oral} - MRT_{IV}$)**. Do nhiều đường cong nồng độ máu có hình dạng khác nhau "
-            "vẫn có thể cho cùng một giá trị $MRT$, Mức B không phản ánh duy nhất đường cong *in vivo* và không được dùng để xin miễn thử BE (Biowaiver). "
+            "vẫn có thể cho cùng một giá trị $MRT$, tương quan Mức B không xác định duy nhất dạng đường cong nồng độ *in vivo* và không được dùng để xin miễn thử tương đương sinh học (Biowaiver). "
             "Ngoài hồi quy tuyến tính, có thể đánh giá các phương trình **Lũy thừa (Power), Lôgarit, Hàm Mũ, Michaelis-Menten và Đa thức Bậc 2**."
         )
 

@@ -102,6 +102,7 @@ def compute_nca_parameters(
     auc_inf_iv: float = None,
     dose_iv: float = None,
     n_terminal_points: int = 4,
+    auto_lambda_z: bool = True,
 ) -> Dict[str, Any]:
     """
     Tính toán đầy đủ các thông số Phân tích Không ngăn (Non-Compartmental Analysis - NCA)
@@ -137,24 +138,89 @@ def compute_nca_parameters(
     auc_0_t = float(cum_auc[-1])
     aumc_0_t = float(cum_aumc[-1])
 
-    # Ước lượng hằng số tốc độ thải trừ pha cuối lambda_z từ các điểm sau Tmax có C > 0
+    # Ước lượng hằng số tốc độ thải trừ pha cuối lambda_z thông minh (Smart lambda_z Selection theo R2_adj & AIC)
     pos_after_tmax = np.where((t_calc > t_max) & (c_calc > 0))[0]
-    if len(pos_after_tmax) < 2:
+    if len(pos_after_tmax) < 3:
         pos_after_tmax = np.where(c_calc > 0)[0]
 
-    if len(pos_after_tmax) >= 2:
+    lambda_z = 0.1
+    r2_lz = np.nan
+    r2_adj_lz = np.nan
+    aic_lz = np.nan
+    n_pts_used = 0
+    t_term = np.array([])
+
+    if len(pos_after_tmax) >= 3 and auto_lambda_z:
+        best_cand = None
+        for k_cand in range(3, len(pos_after_tmax) + 1):
+            sub_idx = pos_after_tmax[-k_cand:]
+            t_cand = t_calc[sub_idx]
+            ln_c_cand = np.log(c_calc[sub_idx])
+            if np.max(t_cand) - np.min(t_cand) < 1e-4:
+                continue
+            slope, intercept = np.polyfit(t_cand, ln_c_cand, 1)
+            lz_cand = -float(slope)
+            if lz_cand <= 1e-5:
+                continue
+            res_cand = ln_c_cand - (slope * t_cand + intercept)
+            ss_res = float(np.sum(res_cand ** 2))
+            ss_tot = float(np.sum((ln_c_cand - np.mean(ln_c_cand)) ** 2))
+            r2_c = float(1.0 - ss_res / ss_tot) if ss_tot > 1e-12 else 1.0
+            r2_adj_c = float(1.0 - ((1.0 - r2_c) * (k_cand - 1) / (k_cand - 2)))
+            mse_c = max(ss_res / k_cand, 1e-12)
+            aic_c = float(k_cand * np.log(mse_c) + 2.0 * 2)
+            cand_dict = {
+                "k": k_cand,
+                "lambda_z": float(lz_cand),
+                "R2": r2_c,
+                "R2_adj": r2_adj_c,
+                "AIC": aic_c,
+                "t_term": t_cand,
+            }
+            if best_cand is None:
+                best_cand = cand_dict
+            else:
+                if cand_dict["R2_adj"] > best_cand["R2_adj"] + 1e-4:
+                    best_cand = cand_dict
+                elif abs(cand_dict["R2_adj"] - best_cand["R2_adj"]) <= 1e-4 and cand_dict["AIC"] < best_cand["AIC"]:
+                    best_cand = cand_dict
+
+        if best_cand is not None:
+            lambda_z = best_cand["lambda_z"]
+            r2_lz = best_cand["R2"]
+            r2_adj_lz = best_cand["R2_adj"]
+            aic_lz = best_cand["AIC"]
+            n_pts_used = best_cand["k"]
+            t_term = best_cand["t_term"]
+        else:
+            k_pts = min(max(n_terminal_points, 3), len(pos_after_tmax))
+            sub_idx = pos_after_tmax[-k_pts:]
+            t_term = t_calc[sub_idx]
+            ln_c_term = np.log(c_calc[sub_idx])
+            slope, intercept = np.polyfit(t_term, ln_c_term, 1)
+            lambda_z = float(max(-slope, 1e-4))
+            ss_res = np.sum((ln_c_term - (slope * t_term + intercept)) ** 2)
+            ss_tot = np.sum((ln_c_term - np.mean(ln_c_term)) ** 2)
+            r2_lz = float(1.0 - ss_res / ss_tot) if ss_tot > 1e-12 else 1.0
+            r2_adj_lz = float(1.0 - ((1.0 - r2_lz) * (k_pts - 1) / max(k_pts - 2, 1)))
+            n_pts_used = k_pts
+    elif len(pos_after_tmax) >= 2:
         k_pts = min(max(n_terminal_points, 3), len(pos_after_tmax))
-        term_idx = pos_after_tmax[-k_pts:]
-        t_term = t_calc[term_idx]
-        ln_c_term = np.log(c_calc[term_idx])
+        sub_idx = pos_after_tmax[-k_pts:]
+        t_term = t_calc[sub_idx]
+        ln_c_term = np.log(c_calc[sub_idx])
         slope, intercept = np.polyfit(t_term, ln_c_term, 1)
         lambda_z = float(max(-slope, 1e-4))
         ss_res = np.sum((ln_c_term - (slope * t_term + intercept)) ** 2)
         ss_tot = np.sum((ln_c_term - np.mean(ln_c_term)) ** 2)
         r2_lz = float(1.0 - ss_res / ss_tot) if ss_tot > 1e-12 else 1.0
+        r2_adj_lz = float(1.0 - ((1.0 - r2_lz) * (k_pts - 1) / max(k_pts - 2, 1)))
+        n_pts_used = k_pts
     else:
         lambda_z = 0.1
         r2_lz = np.nan
+        r2_adj_lz = np.nan
+        n_pts_used = 0
 
     t_half = float(np.log(2.0) / lambda_z)
     t_last = float(t_calc[-1])
@@ -197,6 +263,10 @@ def compute_nca_parameters(
         "Tmax": t_max,
         "lambda_z": lambda_z,
         "R2_lambda_z": r2_lz,
+        "R2_adj_lambda_z": r2_adj_lz,
+        "AIC_lambda_z": aic_lz,
+        "n_points_lambda_z": n_pts_used,
+        "lambda_z_points": t_term.tolist() if len(t_term) > 0 else [],
         "t_half": t_half,
         "AUC_0_t": auc_0_t,
         "AUC_0_inf": auc_0_inf,

@@ -320,7 +320,7 @@ def render_tab7() -> None:
                 run_full_vbe_pipeline(show_progress=True)
                 st.toast("Đã cập nhật dữ liệu hòa tan và chạy lại toàn bộ chuỗi mô phỏng VBE!", icon="✅")
 
-        with st.expander("🧪 Thông tin Điều kiện Thử nghiệm Hòa tan & Nập File CSV/Excel hoặc Dữ liệu Từng viên (Tùy chọn)", expanded=False):
+        with st.expander("🧪 Thông tin Điều kiện Thử nghiệm Hòa tan & Nạp Tệp CSV/Excel hoặc Dữ liệu Từng viên (Tùy chọn)", expanded=False):
             meta1, meta2, meta3, meta4 = st.columns(4)
             with meta1:
                 st.session_state["vbe_meta_medium"] = st.text_input(
@@ -598,7 +598,7 @@ def render_tab7() -> None:
         with s3_c4:
             st.markdown("<div style='height: 22px;'></div>", unsafe_allow_html=True)
             chk_lag = st.checkbox(
-                "Cho phép Thời gian tiềm tàng (tlag ≥ 0)",
+                "Cho phép Thời gian trễ hòa tan (T_lag ≥ 0)",
                 value=bool(st.session_state.get("vbe_fit_allow_lag", False)),
                 key="ui_vbe_fit_lag",
             )
@@ -831,7 +831,7 @@ def render_tab7() -> None:
             st.session_state["vbe_pk_sampling_str"] = samp_in
         with d_r3c2:
             wash_in = st.number_input(
-                "Thời gian Rửa thuốc — Washout (ngày):",
+                "Thời gian nghỉ rửa thuốc — Washout (ngày):",
                 min_value=0.5,
                 max_value=60.0,
                 value=float(st.session_state.get("vbe_washout_days", 7.0)),
@@ -840,10 +840,10 @@ def render_tab7() -> None:
             )
             st.session_state["vbe_washout_days"] = float(wash_in)
         with d_r3c3:
-            fast_opts = ["Đói (Fasted State)", "No (Fed State)"]
+            fast_opts = ["Uống lúc đói (Fasted State)", "Uống lúc no (Fed State)"]
             cur_ff = st.session_state.get("vbe_fasted_fed", fast_opts[0])
             sel_ff = st.selectbox(
-                "Điều kiện Sinh lý Dùng thuốc:",
+                "Chế độ dùng thuốc (Fasted / Fed):",
                 options=fast_opts,
                 index=fast_opts.index(cur_ff) if cur_ff in fast_opts else 0,
                 key="ui_vbe_ff",
@@ -894,7 +894,7 @@ def render_tab7() -> None:
                 )
                 st.session_state["vbe_dropout_pct"] = float(drop_in)
                 res_in = st.number_input(
-                    "Sai số phân tích tồn dư — Assay Error CV (%):",
+                    "Sai số dư / Phân tích sinh học — Residual Assay CV (%):",
                     min_value=0.0,
                     max_value=15.0,
                     value=float(st.session_state.get("vbe_residual_error_cv", 2.0)),
@@ -923,7 +923,7 @@ def render_tab7() -> None:
     # BƯỚC 5: MÔ PHỎNG ĐƯỜNG CONG CPLASMA CÁ THỂ QUA MÔ HÌNH LEVEL A IVIVC
     # ==========================================================================
     with sub_tabs[4]:
-        st.markdown("#### 🧪 Bước 5: Mô phỏng Nồng độ Huyết tương Cá thể C_plasma(t) qua Chuỗi Phép chập Level A IVIVC")
+        st.markdown("#### 🧪 Bước 5: Mô phỏng Nồng độ Huyết tương Cá thể C_plasma(t) qua Chuỗi Tích chập IVIVC Mức A")
         if vbe.get("is_ready", False):
             app_chk = vbe["step5_applicability"]
             locked_ivivc = st.session_state["locked_ivivc_model"]
@@ -1078,7 +1078,7 @@ def render_tab7() -> None:
             )
         with nca_c2:
             lloq_in = st.number_input(
-                "Ngưỡng Định lượng Dưới — LLOQ (mg/L, 0 = Không lọc BLQ):",
+                "Giới hạn định lượng dưới — LLOQ (mg/L, 0 = Không lọc BLQ):",
                 min_value=0.0,
                 max_value=5.0,
                 value=float(st.session_state.get("vbe_lloq", 0.0)),
@@ -1100,6 +1100,11 @@ def render_tab7() -> None:
             st.caption(
                 f"Đã tính toán độc lập **{n_tot_prof}** hồ sơ cá thể (`Trial × Subject × Period × Treatment`). "
                 f"Số hồ sơ đạt đầy đủ tiêu chuẩn pha thải trừ cuối (`VALID`): **{n_valid}/{n_tot_prof}**."
+            )
+            st.info(
+                "🧠 **Thuật toán Chọn Số Thời điểm Cuối Tính λz Thông minh (Smart λz Selection — Phoenix WinNonlin & EMA/FDA):** "
+                "Hệ thống tự động rà soát mọi tổ hợp thời điểm $k \\ge 3$ sau $T_{max}$, lựa chọn khoảng thời gian tối đa hóa hệ số xác định hiệu chỉnh $R^2_{adj}$ "
+                "và tối thiểu hóa tiêu chuẩn thông tin Akaike ($AIC = k \\ln(SSR/k) + 2p$) nhằm phản ánh chính xác nhất tốc độ thải trừ thực tế."
             )
 
             fig_nca = make_subplots(
@@ -1232,7 +1237,7 @@ def render_tab7() -> None:
                     f"Chỉ đạt **{be_st['n_passing']}/{be_st['n_evaluable']}** thử nghiệm hợp lệ."
                 )
 
-            st.markdown("**1. Bảng Kết quả Thống kê TOST 90% CI Chi tiết (Hiển thị Thử nghiệm #1 & Toàn bộ Chỉ tiêu):**")
+            st.markdown("**1. Bảng Kết quả Hai Kiểm định Một Phía (TOST — Khoảng tin cậy 90%) Chi tiết (Thử nghiệm #1 & Toàn bộ Chỉ tiêu):**")
             st.dataframe(be_st["trial1_endpoint_df"], use_container_width=True, hide_index=True)
 
             # Biểu đồ Forest Plot của GMR & 90% CI qua các thử nghiệm ảo
@@ -1286,8 +1291,164 @@ def render_tab7() -> None:
             st.markdown("**2. Bảng Tổng hợp Kết quả Từng Thử nghiệm Ảo (Trial-Level Summary Table):**")
             st.dataframe(be_st["trial_summary_df"], use_container_width=True, hide_index=True, height=240)
 
-            # Phân tích độ nhạy (Sensitivity Analysis)
-            with st.expander("🔬 Phân tích Độ nhạy (Sensitivity Analysis: Biến thiên Hòa tan, CV Nội cá thể, CV Liên cá thể)", expanded=False):
+            # ==================================================================
+            # 3. BẢNG PHÂN TÍCH PHƯƠNG SAI ANOVA, CV VÀ LỰC THỐNG KÊ TOST (POWER %)
+            # ==================================================================
+            with st.expander("📊 3. Bảng Phân tích Phương sai ANOVA, Hệ số Biến thiên (CV_intra, CV_inter) & Lực Thống kê TOST (Power %)", expanded=True):
+                st.markdown(
+                    "Theo hướng dẫn **EMA (CPMP/EWP/QWP/1401/98 Rev. 1)** và **US FDA Guidance on Bioequivalence Studies**, "
+                    "mô hình phân tích phương sai ANOVA cho thiết kế chéo $2 \\times 2$ (hoặc mô hình tuyến tính tổng quát) phân tách các thành phần biến thiên: "
+                    "**Sequence** (kiểm định qua biến thiên giữa các cá thể), **Period**, **Treatment** và **Sai số Dư (Residual Error)**. "
+                    "Từ phương sai dư thang log, hệ số biến thiên nội cá thể $CV_{intra}$ và liên cá thể $CV_{inter}$ được ước lượng cùng Lực thống kê (Power TOST)."
+                )
+
+                sel_anova_ep = st.radio(
+                    "Chọn Chỉ tiêu Dược động học để xem Bảng ANOVA & Power TOST:",
+                    options=["Cmax", "AUC0-t", "AUC0-inf"],
+                    horizontal=True,
+                    key="rb_vbe_anova_ep",
+                )
+
+                t1_anova_map = be_st.get("trial1_anova", {})
+                t1_power_map = be_st.get("trial1_power_tost", {})
+
+                ep_anova = t1_anova_map.get(sel_anova_ep, {})
+                ep_power = t1_power_map.get(sel_anova_ep, {})
+
+                ap1, ap2, ap3, ap4 = st.columns(4)
+                cv_in_val = ep_anova.get("cv_intra_pct", np.nan)
+                cv_bet_val = ep_anova.get("cv_inter_pct", np.nan)
+                pow_val = ep_power.get("power_pct", np.nan)
+                pow_ok = ep_power.get("is_adequate", False)
+
+                with ap1:
+                    st.metric(
+                        f"CV Nội cá thể (CV_intra) — {sel_anova_ep}",
+                        f"{cv_in_val:.2f}%" if np.isfinite(cv_in_val) else "N/A",
+                        help="CV_intra = sqrt(exp(MS_res) - 1) * 100% từ phương sai dư của mô hình ANOVA."
+                    )
+                with ap2:
+                    st.metric(
+                        f"CV Liên cá thể (CV_inter) — {sel_anova_ep}",
+                        f"{cv_bet_val:.2f}%" if np.isfinite(cv_bet_val) else "N/A",
+                        help="CV_inter = sqrt(exp(s_b^2) - 1) * 100% từ thành phần phương sai giữa các cá thể."
+                    )
+                with ap3:
+                    st.metric(
+                        f"Lực Thống kê TOST (Power) — {sel_anova_ep}",
+                        f"{pow_val:.1f}%" if np.isfinite(pow_val) else "N/A",
+                        f"Chuẩn: ≥ 80.0% ({'ĐẠT' if pow_ok else 'CẢNH BÁO'})",
+                        help="Lực thống kê tính theo thuật toán tích phân số Phillips (1990) cho Hai kiểm định một phía (TOST)."
+                    )
+                with ap4:
+                    if np.isfinite(pow_val) and pow_val >= 80.0:
+                        st.success(f"✅ **Cỡ mẫu Đủ lực:** Power = {pow_val:.1f}% ≥ 80% (Nguy cơ Type II β ≤ 20%).")
+                    elif np.isfinite(pow_val):
+                        st.warning(f"⚠️ **Cỡ mẫu Thiếu lực:** Power = {pow_val:.1f}% < 80%. Nguy cơ âm tính giả cao.")
+                    else:
+                        st.info("ℹ️ Đang cập nhật lực thống kê...")
+
+                if ep_anova.get("is_valid", False):
+                    st.markdown(f"**Bảng Phân tích Phương sai ANOVA (Mô hình Log-Linear Model — {sel_anova_ep}):**")
+                    st.dataframe(ep_anova["anova_table"], use_container_width=True, hide_index=True)
+                else:
+                    st.info(f"Không có dữ liệu ANOVA hợp lệ cho chỉ tiêu {sel_anova_ep}.")
+
+            # ==================================================================
+            # 4. PHÂN TÍCH PHI THAM SỐ CHO TMAX (EMA SECTION 4.1.8 & US FDA)
+            # ==================================================================
+            with st.expander("⏱️ 4. Phân tích Thống kê Phi tham số cho Tmax (Non-parametric Tmax — EMA / FDA)", expanded=True):
+                st.markdown(
+                    "📌 **Cơ sở Khoa học & Hướng dẫn Pháp quy (EMA Section 4.1.8 & US FDA):** "
+                    "Thời gian đạt nồng độ đỉnh ($T_{max}$) là đại lượng động học rời rạc phụ thuộc vào lịch lấy mẫu, "
+                    "không tuân theo phân phối chuẩn và không thích hợp để phân tích bằng ANOVA trên thang log. "
+                    "Cơ quan quản lý yêu cầu đánh giá $T_{max}$ qua thống kê phi tham số: **Trung vị**, khoảng giá trị [Min – Max], "
+                    "**Kiểm định Dấu xếp hạng Wilcoxon** (Wilcoxon Signed-Rank Test) và **Ước lượng điểm Hodges-Lehmann** kèm **Khoảng tin cậy phi tham số 90%**."
+                )
+                tmax_st = be_st.get("trial1_tmax_nonpar", {})
+                if tmax_st.get("is_valid", False):
+                    st.dataframe(tmax_st["summary_df"], use_container_width=True, hide_index=True)
+                    hl_val = tmax_st.get("hl_est", np.nan)
+                    ci90_v = tmax_st.get("ci90", (np.nan, np.nan))
+                    p_val = tmax_st.get("p_val", np.nan)
+                    if np.isfinite(p_val) and p_val >= 0.05:
+                        st.success(
+                            f"✅ **Đánh giá Tmax:** Không có sự khác biệt có ý nghĩa thống kê về thời gian đạt nồng độ đỉnh giữa Chế phẩm Thử và Chế phẩm Đối chiếu "
+                            f"(Kiểm định Wilcoxon: $p = {p_val:.4f} \\ge 0.05$; Ước lượng điểm Hodges-Lehmann: $\\hat{{\\Delta}}_{{HL}} = {hl_val:+.2f}$ h, "
+                            f"90% CI: $[{ci90_v[0]:+.2f}, {ci90_v[1]:+.2f}]$ h)."
+                        )
+                    elif np.isfinite(p_val):
+                        st.warning(
+                            f"⚠️ **Cảnh báo Khác biệt Tmax:** Phát hiện sự khác biệt có ý nghĩa thống kê về tốc độ đạt nồng độ đỉnh ($p = {p_val:.4f} < 0.05$). "
+                            f"Ước lượng Hodges-Lehmann cho thấy chế phẩm Thử dịch chuyển {hl_val:+.2f} h so với Đối chiếu. "
+                            f"Cần biện luận lâm sàng nếu thuốc yêu cầu khởi phát tác dụng nhanh."
+                        )
+                else:
+                    st.info("Chưa có đủ dữ liệu để thực hiện phân tích phi tham số Tmax.")
+
+            # ==================================================================
+            # 5. CHẨN ĐOÁN SAI SỐ THÔ & PHÂN TÍCH ĐỘ NHẠY (OUTLIER & SENSITIVITY - EMA SECTION 4.1.10)
+            # ==================================================================
+            with st.expander("⚠️ 5. Chẩn đoán Sai số Thô & Phân tích Độ nhạy (Outlier Diagnostics & Sensitivity Analysis — EMA / FDA)", expanded=True):
+                st.markdown(
+                    "📌 **Quy định Nghiêm ngặt của EMA (Section 4.1.10) & FDA về Xử lý Điểm Ngoại lai (Outliers):**\n"
+                    "Cơ quan quản lý **nghiêm cấm loại bỏ điểm ngoại lai** khỏi đánh giá tương đương sinh học chính thức trừ khi có nguyên nhân kỹ thuật hoặc lâm sàng được lập tài liệu trước. "
+                    "Phương pháp chuẩn tắc được EMA và FDA chấp thuận là: (1) Nhận diện điểm nghi ngờ ngoại lai qua **Phần dư chuẩn hóa ngoại hóa (Studentized Residuals $|r| > 3.0$)** "
+                    "và **Khoảng tứ phân vị Tukey ($3.0 \\times IQR$)**, (2) Thực hiện **Phân tích Độ nhạy (Sensitivity Analysis)** so sánh kết quả BE khi có và khi loại bỏ ngoại lai "
+                    "để chứng minh kết luận nghiên cứu hoàn toàn vững chắc (robust)."
+                )
+
+                sel_out_ep = st.selectbox(
+                    "Chọn Chỉ tiêu Dược động học để Kiểm tra Sai số Thô:",
+                    options=["Cmax", "AUC0-t", "AUC0-inf"],
+                    key="sb_vbe_outlier_ep",
+                )
+                t1_out_map = be_st.get("trial1_outliers", {})
+                ep_out = t1_out_map.get(sel_out_ep, {})
+
+                if ep_out and ep_out.get("diagnostics_df") is not None and not ep_out["diagnostics_df"].empty:
+                    has_out = ep_out.get("has_outliers", False)
+                    n_out = ep_out.get("n_outliers", 0)
+                    out_subjs = ep_out.get("outlier_subjects", [])
+
+                    if has_out:
+                        st.warning(
+                            f"⚠️ **Phát hiện {n_out} cá thể có giá trị nghi ngờ ngoại lai vi phạm tiêu chuẩn Studentized $|r| > 3.0$ hoặc Tukey $3.0 \\times IQR$:** "
+                            f"**{', '.join(out_subjs)}**. Dưới đây là bảng phân tích độ nhạy đối chiếu ảnh hưởng của việc loại trừ cá thể này."
+                        )
+                    else:
+                        st.success(
+                            f"✅ **Không phát hiện sai số thô nghiêm trọng:** Toàn bộ quan sát của chỉ tiêu {sel_out_ep} đều nằm trong giới hạn phần dư chuẩn hóa an toàn ($|r| \\le 3.0$)."
+                        )
+
+                    # Bảng Phân tích độ nhạy
+                    if not ep_out.get("sensitivity_df", pd.DataFrame()).empty:
+                        st.markdown(f"**Bảng Phân tích Độ nhạy Đánh giá Tương đương Sinh học (Sensitivity Analysis — {sel_out_ep}):**")
+                        st.dataframe(ep_out["sensitivity_df"], use_container_width=True, hide_index=True)
+
+                    # Bảng chẩn đoán phần dư chi tiết
+                    with st.expander(f"📋 Xem Bảng Chẩn đoán Phần dư Chi tiết từng Quan sát ({sel_out_ep})", expanded=False):
+                        diag_df = ep_out["diagnostics_df"]
+                        only_flagged = st.checkbox(
+                            f"Chỉ hiển thị các quan sát có cảnh báo bất thường (|r| > 2.5 hoặc Tukey)",
+                            value=has_out,
+                            key=f"chk_only_flagged_{sel_out_ep}",
+                        )
+                        if only_flagged:
+                            filtered_diag = diag_df[
+                                (diag_df["Cảnh báo Studentized (|r| > 3.0)"] != "Normal")
+                                | (diag_df["Cảnh báo Tukey IQR (Hiệu số T-R)"] != "Normal")
+                            ]
+                            st.dataframe(filtered_diag, use_container_width=True, hide_index=True)
+                        else:
+                            st.dataframe(diag_df, use_container_width=True, hide_index=True)
+                else:
+                    st.info(f"Chưa có dữ liệu chẩn đoán sai số thô cho chỉ tiêu {sel_out_ep}.")
+
+            # ==================================================================
+            # 6. PHÂN TÍCH ĐỘ NHẠY ĐA KỊCH BẢN (MULTI-SCENARIO SENSITIVITY GRID)
+            # ==================================================================
+            with st.expander("🔬 6. Phân tích Độ nhạy Đa kịch bản (Multi-Scenario: Biến thiên Hòa tan, CV Nội, CV Liên)", expanded=False):
                 if st.button("▶️ Chạy Phân tích Độ nhạy Đa kịch bản", key="btn_vbe_sens"):
                     with st.spinner("Đang chạy 6 kịch bản phân tích độ nhạy..."):
                         st.session_state["vbe_sensitivity_df"] = run_vbe_sensitivity_grid(
@@ -1334,6 +1495,8 @@ def render_tab7() -> None:
                     vbe["step6_nca_df"].to_excel(writer, sheet_name="6_Subject_NCA", index=False)
                     be_st["endpoint_details_df"].to_excel(writer, sheet_name="7_BE_Statistics", index=False)
                     be_st["trial_summary_df"].to_excel(writer, sheet_name="7_Trial_Summary_PBE", index=False)
+                    if be_st.get("trial1_tmax_nonpar", {}).get("is_valid", False):
+                        be_st["trial1_tmax_nonpar"]["summary_df"].to_excel(writer, sheet_name="7_Tmax_Nonparametric", index=False)
                 st.download_button(
                     "📊 Xuất Toàn bộ Kết quả VBE (.xlsx)",
                     data=buf_xlsx.getvalue(),

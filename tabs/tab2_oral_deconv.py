@@ -138,7 +138,7 @@ def render_tab2() -> None:
         with m_col3:
             st.write("")
             st.write("")
-            if st.button("🔄 Nạp lại 3 Công thức Demo", key="btn_reset_tab2", use_container_width=True):
+            if st.button("🔄 Nạp lại 3 công thức mẫu", key="btn_reset_tab2", use_container_width=True):
                 st.session_state["df_oral_dict"] = get_demo_oral_dict()
                 st.session_state["df_diss_dict"] = get_demo_dissolution_dict()
                 st.session_state["oral_doses_dict"] = {k: 100.0 for k in st.session_state["df_oral_dict"]}
@@ -260,7 +260,7 @@ def render_tab2() -> None:
         with oc2:
             sel_n_comp_oral = st.selectbox("Số ngăn phân bố:", options=[1, 2, 3], index=1, format_func=lambda x: f"Mô hình {x} ngăn hấp thu bậc 1", key="ui_tab2_oral_ncomp")
         with oc3:
-            use_tlag_oral = st.checkbox("Có thời gian tiềm tàng T_lag", value=True, key="ui_tab2_oral_tlag")
+            use_tlag_oral = st.checkbox("Có thời gian trễ hấp thu (T_lag)", value=True, key="ui_tab2_oral_tlag")
         with oc4:
             st.write("")
             run_oral_fit = st.button("Khớp Mô hình Ngăn", key="btn_fit_oral_comp", type="secondary", use_container_width=True)
@@ -279,7 +279,7 @@ def render_tab2() -> None:
         og = o_fit["gof"]
         m1, m2, m3, m4, m5 = st.columns(5)
         m1.metric("Hằng số hấp thu k_a", f"{o_fit['ka']:.4f} h⁻¹")
-        m2.metric("Thời gian tiềm tàng T_lag", f"{o_fit['Tlag']:.3f} h")
+        m2.metric("Thời gian trễ hấp thu T_lag", f"{o_fit['Tlag']:.3f} h")
         m3.metric("Hệ số xác định R²", f"{og['R2']:.4f}")
         m4.metric("R² hiệu chỉnh (R²_adj)", f"{og['R2_adj']:.4f}")
         m5.metric("Tiêu chuẩn AIC", f"{og['AIC']:.2f}")

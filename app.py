@@ -234,8 +234,8 @@ with st.sidebar:
             key="ui_institution_name",
         )
         dept_name = st.text_input(
-            "Khoa:",
-            value=st.session_state.get("department_name", "Bào chế và Công nghệ dược phẩm"),
+            "Khoa / Bộ môn:",
+            value=st.session_state.get("department_name", "Bào chế và Công nghệ Dược phẩm"),
             key="ui_department_name",
         )
         instr_name = st.text_input(
@@ -276,7 +276,7 @@ with st.sidebar:
         st.caption(u_info["explanation_vi"])
 
     st.divider()
-    st.markdown("### 💾 Lưu / Mở Phiên Làm Việc (.json / .vbeproject.zip)")
+    st.markdown("### 💾 Lưu / Mở phiên làm việc (.json / .vbeproject.zip)")
     json_payload = export_project_json()
     zip_payload = export_project_zip_bytes()
     st.download_button(
@@ -295,35 +295,35 @@ with st.sidebar:
     )
 
     uploaded_proj = st.file_uploader(
-        "📂 Mở dự án đã lưu (.json / .zip):",
+        "📂 Mở tệp dự án đã lưu (.json / .zip):",
         type=["json", "zip"],
         key="ui_load_project_json",
     )
     if uploaded_proj is not None:
-        if st.button("📥 Khôi phục Dự án Đã Lưu", key="btn_restore_json", use_container_width=True):
+        if st.button("📥 Khôi phục dự án đã lưu", key="btn_restore_json", use_container_width=True):
             try:
                 raw_bytes = uploaded_proj.read()
                 import_project_zip_bytes(raw_bytes)
-                st.success("Đã khôi phục toàn bộ dữ liệu, mô hình đã khóa và kết quả tính toán!")
+                st.success("Đã khôi phục toàn bộ dữ liệu, mô hình đã khóa và kết quả tính toán.")
                 st.rerun()
             except Exception as e:
-                st.error(f"File dự án không hợp lệ: {e}")
+                st.error(f"Tệp dự án không hợp lệ: {e}")
 
     st.divider()
-    st.markdown("### 📑 Xuất Báo cáo Thực hành (Tab 1 → 7)")
+    st.markdown("### 📑 Xuất báo cáo thực hành (Tab 1 → 7)")
     ensure_tab5_validated()
     html_report_str = generate_html_report()
     excel_bytes = generate_excel_report_bytes()
 
     st.download_button(
-        label="📄 Xuất Báo cáo Thực hành (.html)",
+        label="📄 Xuất báo cáo thực hành (.html)",
         data=html_report_str.encode("utf-8"),
         file_name="Bao_Cao_Thuc_Hanh_PK_BE_IVIVC.html",
         mime="text/html",
         use_container_width=True,
     )
     st.download_button(
-        label="📊 Xuất Bảng tính Đa Sheet (.xlsx)",
+        label="📊 Xuất sổ tay dữ liệu Excel (.xlsx)",
         data=excel_bytes,
         file_name="Ket_Qua_Thuc_Hanh_PK_BE_IVIVC.xlsx",
         mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -331,7 +331,7 @@ with st.sidebar:
     )
 
     st.divider()
-    if st.button("🔄 Khôi phục Dữ liệu Demo Chuẩn (Tab 1 → 7)", key="btn_reset_all_demo", use_container_width=True):
+    if st.button("🔄 Khôi phục dữ liệu mẫu chuẩn (Tab 1 → 7)", key="btn_reset_all_demo", use_container_width=True):
         reset_all_to_demo()
         for stage_k in [
             "iv_fit_stage",

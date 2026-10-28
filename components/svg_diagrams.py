@@ -142,7 +142,7 @@ def get_ivivc_pipeline_svg() -> str:
 <text x="392" y="58" text-anchor="middle" font-size="10" fill="#b45309">R_in,pred(t) = dA/dt</text>
 <line x1="392" y1="74" x2="392" y2="108" stroke="#4338ca" stroke-width="2" marker-end="url(#arr-ivivc)"/>
 <rect x="245" y="112" width="203" height="60" rx="8" fill="#dcfce7" stroke="#15803d" stroke-width="2"/>
-<text x="346" y="135" text-anchor="middle" font-size="11" font-weight="bold" fill="#14532d">4. Phép chập (Convolution)</text>
+<text x="346" y="135" text-anchor="middle" font-size="11" font-weight="bold" fill="#14532d">4. Tích chập (Convolution)</text>
 <text x="346" y="152" text-anchor="middle" font-size="10" fill="#166534">C_pred(t) = R_in,pred(t) * c_δ(t)</text>
 <text x="346" y="165" text-anchor="middle" font-size="9.5" fill="#15803d">Dự đoán C_max,pred &amp; AUC_pred</text>
 <line x1="245" y1="142" x2="205" y2="142" stroke="#4338ca" stroke-width="2" marker-end="url(#arr-ivivc)"/>
