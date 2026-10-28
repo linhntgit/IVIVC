@@ -217,30 +217,15 @@ st.markdown(
 )
 
 
-def _on_sidebar_help_change() -> None:
-    val = bool(st.session_state.get("ui_sidebar_help_toggle", True))
-    st.session_state["show_help_pane"] = val
-    st.session_state["ui_top_help_toggle"] = val
-
-
 def _on_top_help_change() -> None:
     val = bool(st.session_state.get("ui_top_help_toggle", True))
     st.session_state["show_help_pane"] = val
-    st.session_state["ui_sidebar_help_toggle"] = val
 
 
 # --- SIDEBAR: ĐIỀU KHIỂN CHUNG, ĐƠN VỊ, LƯU/MỞ DỰ ÁN JSON & XUẤT BÁO CÁO ---
 with st.sidebar:
     st.markdown("## 🧬 Hệ thống PK - BE - IVIVC")
     st.caption("Phần mềm Giảng dạy Đại học & Sau đại học")
-
-    st.toggle(
-        "📘 Hiển thị Bảng Trợ giúp Lý thuyết (Bên phải)",
-        value=bool(st.session_state.get("show_help_pane", True)),
-        key="ui_sidebar_help_toggle",
-        on_change=_on_sidebar_help_change,
-    )
-
     st.divider()
     with st.expander("🏫 Cơ sở Đào tạo & Giảng viên hướng dẫn", expanded=True):
         inst_name = st.text_input(
@@ -375,7 +360,7 @@ with top_c1:
     st.markdown("# 🎓 Phần mềm Mô phỏng & Thực hành Dược động học (PK) – Tương đương Sinh học (BE) – IVIVC")
 with top_c2:
     st.toggle(
-        "📘 Bảng Trợ giúp Lý thuyết",
+        "📘 Trợ giúp",
         value=bool(st.session_state.get("show_help_pane", True)),
         key="ui_top_help_toggle",
         on_change=_on_top_help_change,

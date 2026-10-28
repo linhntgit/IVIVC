@@ -193,9 +193,24 @@ def reset_all_to_demo() -> None:
     st.session_state["institution_name"] = "Trường Đại học Dược Hà Nội"
     st.session_state["department_name"] = "Bào chế và Công nghệ dược phẩm"
     st.session_state["instructor_name"] = "Nguyễn Trần Linh"
-    st.session_state["ui_institution_name"] = "Trường Đại học Dược Hà Nội"
-    st.session_state["ui_department_name"] = "Bào chế và Công nghệ dược phẩm"
-    st.session_state["ui_instructor_name"] = "Nguyễn Trần Linh"
+    st.session_state["student_name"] = "Học viên Cao học Dược"
+    st.session_state["student_id"] = "HV-2026-01"
+    st.session_state["project_title"] = "Nghiên cứu Thiết lập & Thẩm định Tương quan IVIVC Viên nén Giải phóng Kéo dài"
+
+    # Xóa các widget keys đã khởi tạo để tránh StreamlitAPIException; khi rerun các widget sẽ tự lấy lại base state
+    for ui_key in (
+        "ui_institution_name",
+        "ui_department_name",
+        "ui_instructor_name",
+        "ui_student_name",
+        "ui_student_id",
+        "ui_proj_title",
+        "ui_du",
+        "ui_cu",
+        "ui_tu",
+    ):
+        st.session_state.pop(ui_key, None)
+
     st.session_state["iv_route"] = "Tiêm tĩnh mạch nhanh (IV Bolus)"
     st.session_state["iv_dose"] = 100.0
     st.session_state["iv_t_inf"] = 1.0
@@ -422,8 +437,7 @@ def import_project_json(json_str: str) -> bool:
             val = _deserialize_item(v)
             st.session_state[k] = val
             ui_key = f"ui_{k}"
-            if ui_key in st.session_state:
-                st.session_state[ui_key] = val
+            st.session_state.pop(ui_key, None)
 
     stages_dict = data.get("stages", {})
     if isinstance(stages_dict, dict) and len(stages_dict) > 0:
