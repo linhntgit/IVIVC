@@ -93,16 +93,16 @@ def _render_tab1_help() -> None:
 
         st.markdown(
             """
-| Ký hiệu | Thuật ngữ Quốc tế (*English Term*) | Đơn vị | Công thức & Ý nghĩa Sinh dược học |
-| :--- | :--- | :--- | :--- |
-| $c_{\\delta}(t)$ | *Unit Impulse Response (UIR)* | $\\text{L}^{-1}$ | Đáp ứng nồng độ của cơ thể với $1$ đơn vị liều nhập vào tức thời (hạt nhân của phép tích chập/giải chập) |
-| $A_i, \\lambda_i$ | *Macro-constants (Intercepts & Slopes)* | $\\text{mg/L}, \\text{h}^{-1}$ | Hệ số biên độ và hằng số tốc độ lai (*hybrid rate constants*) của từng pha mũ ($i = 1..n$) |
-| $k_{10}$ | *Elimination Micro-constant* | $\\text{h}^{-1}$ | Hằng số tốc độ thải trừ bậc 1 không thuận nghịch khỏi ngăn trung tâm ($k_{10} = CL / V_c$) |
-| $k_{12}, k_{21}$ | *Distribution Micro-constants* | $\\text{h}^{-1}$ | Hằng số tốc độ vận chuyển thuận nghịch giữa ngăn trung tâm và ngăn ngoại vi |
-| $V_c$ | *Central Volume of Distribution* | $\\text{L}$ | Thể tích phân bố biểu kiến của ngăn trung tâm ($V_c = D_{IV} / \\sum A_i$) |
-| $V_{dss}$ | *Volume of Distribution at Steady State* | $\\text{L}$ | Thể tích phân bố ở trạng thái cân bằng ($V_{dss} = CL \\times MRT_{IV} = V_c [1 + k_{12}/k_{21} + \\dots]$) |
-| $CL$ | *Total Systemic Clearance* | $\\text{L/h}$ | Độ thanh thải toàn phần của cơ thể ($CL = D_{IV} / AUC_{0-\\infty}$), phản ánh năng lực thải trừ của gan/thận |
-| $t_{1/2,\\lambda_z}$ | *Terminal Elimination Half-life* | $\\text{h}$ | Thời gian bán thải pha cuối ($t_{1/2,\\lambda_z} = \\ln(2) / \\lambda_z \\approx 0.693 / \\lambda_n$) |
+| Thông số & Thuật ngữ (*Parameter*) | Đơn vị | Công thức & Ý nghĩa Sinh dược học |
+| :--- | :--- | :--- |
+| $c_{\\delta}(t)$ — *Unit Impulse Response (UIR)* | $\\text{L}^{-1}$ | Đáp ứng nồng độ của cơ thể với $1$ đơn vị liều nhập vào tức thời (hạt nhân của phép tích chập/giải chập) |
+| $A_i, \\lambda_i$ — *Macro-constants (Slopes & Intercepts)* | $\\text{mg/L}, \\text{h}^{-1}$ | Hệ số biên độ và hằng số tốc độ lai (*hybrid rate constants*) của từng pha mũ ($i = 1..n$) |
+| $k_{10}$ — *Elimination Micro-constant* | $\\text{h}^{-1}$ | Hằng số tốc độ thải trừ bậc 1 không thuận nghịch khỏi ngăn trung tâm ($k_{10} = CL / V_c$) |
+| $k_{12}, k_{21}$ — *Distribution Micro-constants* | $\\text{h}^{-1}$ | Hằng số tốc độ vận chuyển thuận nghịch giữa ngăn trung tâm và ngăn ngoại vi |
+| $V_c$ — *Central Volume of Distribution* | $\\text{L}$ | Thể tích phân bố biểu kiến của ngăn trung tâm ($V_c = D_{IV} / \\sum A_i$) |
+| $V_{dss}$ — *Steady-State Distribution Volume* | $\\text{L}$ | Thể tích phân bố ở trạng thái cân bằng ($V_{dss} = CL \\times MRT_{IV} = V_c [1 + k_{12}/k_{21} + \\dots]$) |
+| $CL$ — *Total Systemic Clearance* | $\\text{L/h}$ | Độ thanh thải toàn phần của cơ thể ($CL = D_{IV} / AUC_{0-\\infty}$), phản ánh năng lực thải trừ của gan/thận |
+| $t_{1/2,\\lambda_z}$ — *Terminal Half-life* | $\\text{h}$ | Thời gian bán thải pha cuối ($t_{1/2,\\lambda_z} = \\ln(2) / \\lambda_z \\approx 0.693 / \\lambda_n$) |
 """
         )
 
@@ -167,14 +167,14 @@ def _render_tab2_help() -> None:
 
         st.markdown(
             """
-| Ký hiệu | Thuật ngữ Quốc tế (*English Term*) | Đơn vị | Ý nghĩa & Cách Phân biệt Cốt lõi |
-| :--- | :--- | :--- | :--- |
-| $F$ | *Absolute Bioavailability* | Tỷ lệ ($0-1$) hoặc $\%$ | **Sinh khả dụng tuyệt đối:** Tỷ lệ tổng lượng thuốc uống vào được tuần hoàn chung so với tiêm tĩnh mạch |
-| $\\%F(t)$ | *Percent of Dose Absorbed* | $\%$ liều uống | **Phần trăm liều uống đã hấp thu tại thời điểm $t$:** $\\%F(t) = \\frac{A_{abs}(t)}{D_{oral}} \\times 100\\%$ (tiệm cận về $F \\times 100\\%$) |
-| $\\%F_{abs}(t)$ | *Fraction of Absorbed Dose* | $\%$ ($0 - 100\\%$) | **Phân suất hấp thu chuẩn hóa:** $\\%F_{abs}(t) = \\frac{A_{abs}(t)}{A_{abs,\\infty}} \\times 100\\%$ (**luôn tiệm cận về $100\\%$**, dùng lập tương quan IVIVC) |
-| $R_{in}(t)$ | *In Vivo Input / Absorption Rate* | $\\text{mg/h}$ | Tốc độ thuốc đi vào tuần hoàn chung tại thời điểm $t$ ($R_{in}(t) = dA_{abs}(t)/dt$) |
-| $X_p(t)/V_c$ | *Peripheral Concentration Equivalent* | $\\text{mg/L}$ | Lượng thuốc đang nằm trong ngăn ngoại vi quy đổi theo thể tích ngăn trung tâm $V_c$ |
-| $\\lambda$ | *Tikhonov Regularization Parameter* | Không thứ nguyên | Hệ số điều chuẩn làm mượt đường cong tốc độ hấp thu $R_{in}(t)$, chống khuếch đại nhiễu đo lường |
+| Thông số & Thuật ngữ (*Parameter*) | Đơn vị | Ý nghĩa & Cách Phân biệt Cốt lõi |
+| :--- | :--- | :--- |
+| $F$ — *Absolute Bioavailability* | Tỷ lệ ($0-1$) / $\%$ | **Sinh khả dụng tuyệt đối:** Tỷ lệ tổng lượng thuốc uống vào được tuần hoàn chung so với tiêm tĩnh mạch |
+| $\\%F(t)$ — *Percent of Dose Absorbed* | $\%$ liều uống | **Phần trăm liều uống đã hấp thu tại thời điểm $t$:** $\\%F(t) = \\frac{A_{abs}(t)}{D_{oral}} \\times 100\\%$ (tiệm cận về $F \\times 100\\%$) |
+| $\\%F_{abs}(t)$ — *Fraction of Absorbed Dose* | $\%$ ($0 - 100\\%$) | **Phân suất hấp thu chuẩn hóa:** $\\%F_{abs}(t) = \\frac{A_{abs}(t)}{A_{abs,\\infty}} \\times 100\\%$ (**luôn tiệm cận về $100\\%$**, dùng lập tương quan IVIVC) |
+| $R_{in}(t)$ — *In Vivo Input Rate* | $\\text{mg/h}$ | Tốc độ thuốc đi vào tuần hoàn chung tại thời điểm $t$ ($R_{in}(t) = dA_{abs}(t)/dt$) |
+| $X_p(t)/V_c$ — *Peripheral Conc. Equivalent* | $\\text{mg/L}$ | Lượng thuốc đang nằm trong ngăn ngoại vi quy đổi theo thể tích ngăn trung tâm $V_c$ |
+| $\\lambda$ — *Tikhonov Regularization Parameter* | — | Hệ số điều chuẩn làm mượt đường cong tốc độ hấp thu $R_{in}(t)$, chống khuếch đại nhiễu đo lường |
 """
         )
 
@@ -235,14 +235,14 @@ def _render_tab3_help() -> None:
 
         st.markdown(
             """
-| Ký hiệu | Thuật ngữ Quốc tế (*English Term*) | Đơn vị | Ý nghĩa Vật lý & Cơ chế Giải phóng Dược chất |
-| :--- | :--- | :--- | :--- |
-| $R_t, T_t$ | *Reference & Test Dissolution* | $\%$ | Phần trăm hòa tan trung bình của công thức Đối chiếu ($R$) và Thử nghiệm ($T$) tại mốc $t$ |
-| $MDT_{vitro}$ | *Mean Dissolution Time* | $\\text{h}$ | Thời gian trung bình một phân tử dược chất cần để giải phóng khỏi dạng bào chế *in vitro* |
-| $ABC$ | *Area Between Curves* | $\\%\\cdot\\text{h}$ | Diện tích phần bù nằm giữa đường tiệm cận ngang $F_{\\infty}$ và đường cong hòa tan $F_{diss}(t)$ |
-| $\\alpha, \\beta$ | *Weibull Scale & Shape Factors* | $\\text{h}^\\beta$, — | Tham số tỷ lệ thời gian ($\\alpha$) và tham số hình dạng đường cong giải phóng ($\\beta$) |
-| $t_{50}, \\gamma$ | *Half-Dissolution Time & Hill Slope* | $\\text{h}$, — | Thời điểm đạt $50\\%$ của $F_{max}$ và hệ số độ dốc Sigmoid (hệ số hợp tác Hill) |
-| $n$ | *Diffusional Release Exponent* | Không thứ nguyên | Số mũ khuếch tán Korsmeyer-Peppas, định danh cơ chế giải phóng thuốc khỏi khung polyme |
+| Thông số & Thuật ngữ (*Parameter*) | Đơn vị | Ý nghĩa Vật lý & Cơ chế Giải phóng Dược chất |
+| :--- | :--- | :--- |
+| $R_t, T_t$ — *Reference & Test Dissolution* | $\%$ | Phần trăm hòa tan trung bình của công thức Đối chiếu ($R$) và Thử nghiệm ($T$) tại mốc $t$ |
+| $MDT_{vitro}$ — *Mean Dissolution Time* | $\\text{h}$ | Thời gian trung bình một phân tử dược chất cần để giải phóng khỏi dạng bào chế *in vitro* |
+| $ABC$ — *Area Between Curves* | $\\%\\cdot\\text{h}$ | Diện tích phần bù nằm giữa đường tiệm cận ngang $F_{\\infty}$ và đường cong hòa tan $F_{diss}(t)$ |
+| $\\alpha, \\beta$ — *Weibull Scale & Shape Factors* | $\\text{h}^\\beta$, — | Tham số tỷ lệ thời gian ($\\alpha$) và tham số hình dạng đường cong giải phóng ($\\beta$) |
+| $t_{50}, \\gamma$ — *Half-Dissolution Time & Hill Slope* | $\\text{h}$, — | Thời điểm đạt $50\\%$ của $F_{max}$ và hệ số độ dốc Sigmoid (hệ số hợp tác Hill) |
+| $n$ — *Diffusional Release Exponent* | — | Số mũ khuếch tán Korsmeyer-Peppas, định danh cơ chế giải phóng thuốc khỏi khung polyme |
 """
         )
 
@@ -305,13 +305,13 @@ def _render_tab4_help() -> None:
 
         st.markdown(
             """
-| Ký hiệu | Thuật ngữ Quốc tế (*English Term*) | Đơn vị | Ý nghĩa Sinh dược học & Pháp quy |
-| :--- | :--- | :--- | :--- |
-| $t_{vitro}(p\\%)$ | *In Vitro Time for $p\\%$ Dissolved* | $\\text{h}$ | Thời gian cần thiết để thuốc hòa tan được $p\\%$ ($10\\% \\to 90\\%$) trong cốc thử *in vitro* |
-| $t_{vivo}(p\\%)$ | *In Vivo Time for $p\\%$ Absorbed* | $\\text{h}$ | Thời gian cần thiết để cơ thể hấp thu được cùng mức $p\\%$ trong đường tiêu hóa |
-| $a$ | *Time-Shift / Lag Parameter* | $\\text{h}$ | Độ lệch thời gian gốc (phản ánh thời gian tháo rỗng dạ dày *Gastric Emptying* hoặc pha trễ *in vivo*) |
-| $b$ | *Time-Scaling Factor* | Không thứ nguyên | Tỷ số tốc độ hòa tan *in vitro* so với *in vivo* ($b > 1$: *in vivo* chậm hơn *in vitro*; $b = 1$: đồng tốc 1:1) |
-| $\\beta_1$ | *Level A Slope* | Không thứ nguyên | Độ dốc tương quan Mức A (lý tưởng $\\beta_1 \\approx 1.0$ và hệ số chặn $\\beta_0 \\approx 0\\%$ sau khi đã hiệu chỉnh Levy) |
+| Thông số & Thuật ngữ (*Parameter*) | Đơn vị | Ý nghĩa Sinh dược học & Pháp quy |
+| :--- | :--- | :--- |
+| $t_{vitro}(p\\%)$ — *In Vitro Time for $p\\%$ Dissolved* | $\\text{h}$ | Thời gian cần thiết để thuốc hòa tan được $p\\%$ ($10\\% \\to 90\\%$) trong cốc thử *in vitro* |
+| $t_{vivo}(p\\%)$ — *In Vivo Time for $p\\%$ Absorbed* | $\\text{h}$ | Thời gian cần thiết để cơ thể hấp thu được cùng mức $p\\%$ trong đường tiêu hóa |
+| $a$ — *Time-Shift / Lag Parameter* | $\\text{h}$ | Độ lệch thời gian gốc (phản ánh thời gian tháo rỗng dạ dày *Gastric Emptying* hoặc pha trễ *in vivo*) |
+| $b$ — *Time-Scaling Factor* | — | Tỷ số tốc độ hòa tan *in vitro* so với *in vivo* ($b > 1$: *in vivo* chậm hơn; $b = 1$: đồng tốc 1:1) |
+| $\\beta_1$ — *Level A Slope* | — | Độ dốc tương quan Mức A (lý tưởng $\\beta_1 \\approx 1.0$ và hệ số chặn $\\beta_0 \\approx 0\\%$ sau hiệu chỉnh Levy) |
 """
         )
 
@@ -372,15 +372,15 @@ def _render_tab5_help() -> None:
 
         st.markdown(
             """
-| Ký hiệu | Thuật ngữ Quốc tế (*English Term*) | Đơn vị | Ý nghĩa Toán học & Pháp quy |
-| :--- | :--- | :--- | :--- |
-| $A_{abs,pred}(t)$ | *Predicted Cumulative Amount Absorbed* | $\\text{mg}$ | Tổng lượng dược chất dự đoán đã đi vào tuần hoàn chung tính đến thời điểm $t$ |
-| $R_{in,pred}(t)$ | *Predicted In Vivo Input Rate* | $\\text{mg/h}$ | Tốc độ hấp thu dự đoán tại thời điểm $t$ (đạo hàm bậc nhất theo thời gian của $A_{abs,pred}$) |
-| $C_{pred}(t)$ | *Convolved Predicted Plasma Profile* | $\\text{mg/L}$ | Đường cong nồng độ huyết tương dự đoán hoàn toàn từ dữ liệu hòa tan *in vitro* |
-| $\theta_{obs}, \theta_{pred}$ | *Observed & Predicted PK Metrics* | $\\text{mg/L}$ hoặc $\\text{mg}\\cdot\\text{h/L}$ | Giá trị $C_{max}$ và $AUC_{0-t}$ tính từ dữ liệu thực nghiệm ($obs$) và từ đường cong dự đoán ($pred$) |
-| $\\%PE_{\\theta}$ | *Absolute Percent Prediction Error* | $\%$ | Sai số phần trăm tuyệt đối giữa thông số dự đoán và thực nghiệm trên từng công thức đơn lẻ |
-| $\\text{Overall Mean } \\%PE$ | *Overall Average Percent Prediction Error* | $\%$ | Sai số dự đoán tuyệt đối trung bình chung qua cả 2 thông số $C_{max}$ và $AUC_{0-t}$ (tiêu chuẩn FDA $\\le 10.0\\%$) |
-| $\\text{Bias / Signed } \\%PE$ | *Mean Prediction Error (%MPE) / Directional Bias* | $\%$ | Sai số dự đoán có dấu: giá trị dương ($>0$) chỉ xu hướng dự đoán thừa (*over-prediction*), giá trị âm ($<0$) chỉ xu hướng dự đoán thiếu (*under-prediction*) |
+| Thông số & Thuật ngữ (*Parameter*) | Đơn vị | Ý nghĩa Toán học & Pháp quy |
+| :--- | :--- | :--- |
+| $A_{abs,pred}(t)$ — *Predicted Cumulative Absorbed* | $\\text{mg}$ | Tổng lượng dược chất dự đoán đã đi vào tuần hoàn chung tính đến thời điểm $t$ |
+| $R_{in,pred}(t)$ — *Predicted In Vivo Input Rate* | $\\text{mg/h}$ | Tốc độ hấp thu dự đoán tại thời điểm $t$ (đạo hàm bậc nhất theo thời gian của $A_{abs,pred}$) |
+| $C_{pred}(t)$ — *Convolved Predicted Plasma Profile* | $\\text{mg/L}$ | Đường cong nồng độ huyết tương dự đoán hoàn toàn từ dữ liệu hòa tan *in vitro* |
+| $\\theta_{obs}, \\theta_{pred}$ — *Observed & Predicted PK Metrics* | $\\text{mg/L}$ hoặc $\\text{mg}\\cdot\\text{h/L}$ | Giá trị $C_{max}$ và $AUC_{0-t}$ tính từ dữ liệu thực nghiệm ($obs$) và từ đường cong dự đoán ($pred$) |
+| $\\%PE_{\\theta}$ — *Absolute Percent Prediction Error* | $\%$ | Sai số phần trăm tuyệt đối giữa thông số dự đoán và thực nghiệm trên từng công thức đơn lẻ |
+| $\\text{Overall Mean } \\%PE$ — *Overall Average %PE* | $\%$ | Sai số dự đoán tuyệt đối trung bình chung qua cả 2 thông số $C_{max}$ và $AUC_{0-t}$ (tiêu chuẩn FDA $\\le 10.0\\%$) |
+| $\\text{Bias / Signed } \\%PE$ — *Mean Prediction Error (%MPE)* | $\%$ | Sai số dự đoán có dấu: giá trị dương ($>0$) chỉ xu hướng dự đoán thừa, giá trị âm ($<0$) chỉ xu hướng dự đoán thiếu |
 """
         )
 
@@ -444,15 +444,15 @@ def _render_tab6_help() -> None:
 
         st.markdown(
             """
-| Ký hiệu | Thuật ngữ Quốc tế (*English Term*) | Đơn vị | Ý nghĩa Lâm sàng & Kiểm soát Chất lượng |
-| :--- | :--- | :--- | :--- |
-| $\\tau$ | *Dosing Interval* | $\\text{h}$ | Khoảng cách giữa hai lần dùng thuốc liên tiếp (ví dụ $\\tau = 12\\text{ h}$ cho chế độ uống $2$ lần/ngày — BID) |
-| $D_{load}, D_{maint}$ | *Loading & Maintenance Dose* | $\\text{mg}$ | Liều tấn công ban đầu (giúp đạt nhanh nồng độ điều trị) và liều duy trì định kỳ |
-| $C_{max,ss}, C_{min,ss}$ | *Steady-State Peak & Trough* | $\\text{mg/L}$ | Nồng độ đỉnh và nồng độ đáy ngay trước liều kế tiếp ở trạng thái cân bằng |
-| $C_{avg,ss}$ | *Average Steady-State Conc.* | $\\text{mg/L}$ | Nồng độ huyết tương trung bình trong một khoảng cách liều $\\tau$ ở trạng thái cân bằng |
-| $\\%\\text{Fluctuation}$ | *Peak-to-Trough Fluctuation (PTF)* | $\%$ | Độ dao động nồng độ đỉnh – đáy (dạng bào chế giải phóng kéo dài tốt sẽ có $\\%\\text{Fluctuation}$ thấp) |
-| $R_{ac}$ | *Accumulation Ratio / Index* | Không thứ nguyên | Mức độ tích lũy thuốc trong máu khi dùng lặp lại so với liều đầu tiên ($R_{ac} \\ge 1$) |
-| $MEC, MTC$ | *Min. Effective / Toxic Conc.* | $\\text{mg/L}$ | Nồng độ tối thiểu có hiệu quả điều trị và nồng độ tối thiểu bắt đầu gây độc tính |
+| Thông số & Thuật ngữ (*Parameter*) | Đơn vị | Ý nghĩa Lâm sàng & Kiểm soát Chất lượng |
+| :--- | :--- | :--- |
+| $\\tau$ — *Dosing Interval* | $\\text{h}$ | Khoảng cách giữa hai lần dùng thuốc liên tiếp (ví dụ $\\tau = 12\\text{ h}$ cho chế độ uống $2$ lần/ngày — BID) |
+| $D_{load}, D_{maint}$ — *Loading & Maintenance Dose* | $\\text{mg}$ | Liều tấn công ban đầu (giúp đạt nhanh nồng độ điều trị) và liều duy trì định kỳ |
+| $C_{max,ss}, C_{min,ss}$ — *Steady-State Peak & Trough* | $\\text{mg/L}$ | Nồng độ đỉnh và nồng độ đáy ngay trước liều kế tiếp ở trạng thái cân bằng |
+| $C_{avg,ss}$ — *Average Steady-State Conc.* | $\\text{mg/L}$ | Nồng độ huyết tương trung bình trong một khoảng cách liều $\\tau$ ở trạng thái cân bằng |
+| $\\%\\text{Fluctuation}$ — *Peak-to-Trough Fluctuation (PTF)* | $\%$ | Độ dao động nồng độ đỉnh – đáy (dạng bào chế giải phóng kéo dài tốt sẽ có $\\%\\text{Fluctuation}$ thấp) |
+| $R_{ac}$ — *Accumulation Ratio / Index* | — | Mức độ tích lũy thuốc trong máu khi dùng lặp lại so với liều đầu tiên ($R_{ac} \\ge 1$) |
+| $MEC, MTC$ — *Min. Effective / Toxic Conc.* | $\\text{mg/L}$ | Nồng độ tối thiểu có hiệu quả điều trị và nồng độ tối thiểu bắt đầu gây độc tính |
 """
         )
 
@@ -527,19 +527,19 @@ def _render_tab7_help() -> None:
 
         st.markdown(
             """
-| Ký hiệu | Thuật ngữ Quốc tế (*English Term*) | Đơn vị | Ý nghĩa Thống kê Sinh học & Lâm sàng |
-| :--- | :--- | :--- | :--- |
-| $\\eta_i$ | *Between-Subject Variability (BSV)* | Thang $\\ln$ | Độ lệch ngẫu nhiên liên cá thể (bị triệt tiêu hoàn toàn trong thiết kế chéo *Crossover* khi so sánh nội cá thể) |
-| $\\kappa_{i,p}$ | *Within-Subject Variability (WSV / IOV)* | Thang $\\ln$ | Độ lệch ngẫu nhiên nội cá thể giữa các giai đoạn (quyết định trực tiếp sai số chuẩn $SE_{\\Delta}$ và độ rộng $90\\%\\text{ CI}$) |
-| $\\text{GMR}$ | *Geometric Mean Ratio (T/R)* | $\%$ | Tỷ số trung bình hình học giữa thuốc Thử nghiệm (T) và thuốc Đối chiếu (R) |
-| $s_{WR}, CV_{WR}$ | *Within-Subject Reference SD & CV* | Thang $\\ln$, $\%$ | Độ lệch chuẩn và hệ số biến thiên nội cá thể của riêng thuốc Đối chiếu (R), tính từ các cá thể dùng lặp lại R ($R_1, R_2$) |
-| $LLOQ / BLQ$ | *Lower Limit of Quantification* | $\\text{mg/L}$ | Giới hạn định lượng dưới của phương pháp phân tích sinh học (nồng độ $< LLOQ$ được gán $0$ theo quy tắc chuẩn) |
-| $P(\\text{BE})$ | *Probability of Bioequivalence* | $\%$ | Tỷ lệ phần trăm số thử nghiệm lâm sàng ảo đạt đồng thời tất cả các tiêu chí chính trên tổng số thử nghiệm hợp lệ |
-| $CV_{intra}$ | *Intra-Subject Variability* | $\%$ | Hệ số biến thiên nội cá thể tính từ phương sai sai số dư của mô hình ANOVA ($MS_{res}$) |
-| $CV_{inter}$ | *Inter-Subject Variability* | $\%$ | Hệ số biến thiên giữa các cá thể tính từ thành phần phương sai lồng $MS_{subj(seq)}$ |
-| $\\text{Power}_{TOST}$ | *Statistical Power of TOST* | $\%$ | Lực thống kê của phép thử hai kiểm định một phía (yêu cầu chuẩn $\\ge 80.0\\%$) |
-| $\\hat{\\Delta}_{HL}$ | *Hodges-Lehmann Estimator* | $\\text{h}$ | Ước lượng điểm phi tham số cho độ dịch chuyển trung vị thời gian đạt đỉnh $T_{max}$ |
-| $r_i$ | *Studentized Residual* | — | Phần dư chuẩn hóa ngoại hóa, dùng nhận diện sai số thô khi $|r_i| > 3.0$ |
+| Thông số & Thuật ngữ (*Parameter*) | Đơn vị | Ý nghĩa Thống kê Sinh học & Lâm sàng |
+| :--- | :--- | :--- |
+| $\\eta_i$ — *Between-Subject Variability (BSV)* | Thang $\\ln$ | Độ lệch ngẫu nhiên liên cá thể (bị triệt tiêu hoàn toàn trong thiết kế chéo *Crossover* khi so sánh nội cá thể) |
+| $\\kappa_{i,p}$ — *Within-Subject Variability (WSV / IOV)* | Thang $\\ln$ | Độ lệch ngẫu nhiên nội cá thể giữa các giai đoạn (quyết định trực tiếp sai số chuẩn $SE_{\\Delta}$ và độ rộng $90\\%\\text{ CI}$) |
+| $\\text{GMR}$ — *Geometric Mean Ratio (T/R)* | $\%$ | Tỷ số trung bình hình học giữa thuốc Thử nghiệm (T) và thuốc Đối chiếu (R) |
+| $s_{WR}, CV_{WR}$ — *Within-Subject Reference SD & CV* | Thang $\\ln$, $\%$ | Độ lệch chuẩn và hệ số biến thiên nội cá thể của riêng thuốc Đối chiếu (R), tính từ các cá thể dùng lặp lại R ($R_1, R_2$) |
+| $LLOQ / BLQ$ — *Lower Limit of Quantification* | $\\text{mg/L}$ | Giới hạn định lượng dưới của phương pháp phân tích sinh học (nồng độ $< LLOQ$ được gán $0$ theo quy tắc chuẩn) |
+| $P(\\text{BE})$ — *Probability of Bioequivalence* | $\%$ | Tỷ lệ phần trăm số thử nghiệm lâm sàng ảo đạt đồng thời tất cả các tiêu chí chính trên tổng số thử nghiệm hợp lệ |
+| $CV_{intra}$ — *Intra-Subject Variability* | $\%$ | Hệ số biến thiên nội cá thể tính từ phương sai sai số dư của mô hình ANOVA ($MS_{res}$) |
+| $CV_{inter}$ — *Inter-Subject Variability* | $\%$ | Hệ số biến thiên giữa các cá thể tính từ thành phần phương sai lồng $MS_{subj(seq)}$ |
+| $\\text{Power}_{TOST}$ — *Statistical Power of TOST* | $\%$ | Lực thống kê của phép thử hai kiểm định một phía (yêu cầu chuẩn $\\ge 80.0\\%$) |
+| $\\hat{\\Delta}_{HL}$ — *Hodges-Lehmann Estimator* | $\\text{h}$ | Ước lượng điểm phi tham số cho độ dịch chuyển trung vị thời gian đạt đỉnh $T_{max}$ |
+| $r_i$ — *Studentized Residual* | — | Phần dư chuẩn hóa ngoại hóa, dùng nhận diện sai số thô khi $|r_i| > 3.0$ |
 """
         )
 

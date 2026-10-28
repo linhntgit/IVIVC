@@ -120,12 +120,52 @@ st.markdown(
           color: #475569 !important;
       }
       div[data-testid="stMarkdownContainer"] table {
-          font-size: 0.81rem !important;
+          display: block !important;
           width: 100% !important;
+          max-width: 100% !important;
+          overflow-x: auto !important;
+          -webkit-overflow-scrolling: touch !important;
+          border-collapse: collapse !important;
+          margin: 0.5rem 0 0.8rem 0 !important;
+          border: 1px solid #e2e8f0 !important;
+          border-radius: 6px !important;
+          background-color: #ffffff !important;
+          box-sizing: border-box !important;
+          font-size: 0.80rem !important;
       }
-      div[data-testid="stMarkdownContainer"] th,
+      div[data-testid="stMarkdownContainer"] th {
+          background-color: #f1f5f9 !important;
+          color: #0f172a !important;
+          font-weight: 600 !important;
+          border: 1px solid #cbd5e1 !important;
+          padding: 6px 9px !important;
+          text-align: left !important;
+          font-size: 0.80rem !important;
+          white-space: nowrap !important;
+      }
       div[data-testid="stMarkdownContainer"] td {
-          padding: 5px 8px !important;
+          border: 1px solid #e2e8f0 !important;
+          padding: 6px 9px !important;
+          vertical-align: top !important;
+          line-height: 1.45 !important;
+          font-size: 0.79rem !important;
+          color: #334155 !important;
+      }
+      div[data-testid="stMarkdownContainer"] tr:nth-child(even) td {
+          background-color: #f8fafc !important;
+      }
+      div[data-testid="stMarkdownContainer"] tr:hover td {
+          background-color: #f1f5f9 !important;
+      }
+
+      /* Đảm bảo khung stExpander và container con không bị tràn lề hay viền cắt ngang bảng */
+      div[data-testid="stExpander"] {
+          overflow: hidden !important;
+          border-radius: 8px !important;
+      }
+      div[data-testid="stExpander"] [data-testid="stMarkdownContainer"] {
+          max-width: 100% !important;
+          overflow-x: clip !important;
       }
 
       /* Đồng bộ kích thước công thức toán học KaTeX không bị phình to làm vỡ dòng */
