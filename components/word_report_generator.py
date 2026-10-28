@@ -13,14 +13,16 @@ US FDA (1997/2024), EMA (2014) và ICH M13A (2024).
 """
 
 import io
+import re
 from datetime import datetime
-from typing import Dict, Any, Optional, List
+from typing import Dict, Any, Optional, List, Tuple
 
 import docx
 from docx import Document
 from docx.shared import Inches, Pt, RGBColor
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.enum.table import WD_TABLE_ALIGNMENT, WD_ALIGN_VERTICAL
+from docx.enum.section import WD_SECTION, WD_ORIENT
 from docx.oxml import parse_xml, OxmlElement
 from docx.oxml.ns import nsdecls, qn
 
@@ -53,6 +55,139 @@ RGB_DANGER = RGBColor(185, 28, 28)
 # HÀM TRỢ GIÚP ĐỊNH DẠNG TÀI LIỆU DOCX (XML & STYLING HELPERS)
 # ==============================================================================
 
+def _parse_scientific_tokens(text: str) -> List[Tuple[str, Dict[str, bool]]]:
+    """
+    Phân tích chuỗi văn bản thành danh sách token kèm thuộc tính hiển thị (in nghiêng, chỉ số dưới, chỉ số trên)
+    đáp ứng chuẩn ký hiệu toán học quốc tế và dược động học (FDA/EMA):
+    - Cmax, Cmin, Cavg, Cmax,ss, Cmin,ss, Cavg,ss
+    - AUC0-t, AUC0-inf, Tmax, t1/2, R2, R², R²_adj, f1, f2, lambda_z, Vc, Vdss, k10, k12, k21
+    - CV_intra, CV_wR, CV_inter, s_WR, CV_WR, P(BE), %PE_Cmax, %PE_AUC
+    - Ký hiệu dạng Word_sub hoặc Base^sup
+    """
+    token_pattern = re.compile(
+        r'([A-Za-z]+_[A-Za-z0-9\-\(\)\,\+]+|'
+        r'\b(?:Cmax,ss|Cmin,ss|Cavg,ss|Cmax|Cmin|Cavg|AUC0-t|AUC0-inf|Tmax|t1/2|R2|f1|f2|lambda_z|Vc|Vdss)\b|'
+        r'R²(?:_adj)?|h⁻¹|mg·h/L|%PE_[A-Za-z0-9]+|\S+|\s+)'
+    )
+    tokens: List[Tuple[str, Dict[str, bool]]] = []
+    for tok in token_pattern.findall(text):
+        if not tok:
+            continue
+        if tok == "Cmax,ss":
+            tokens.append(("C", {"italic": True}))
+            tokens.append(("max,ss", {"subscript": True}))
+        elif tok == "Cmin,ss":
+            tokens.append(("C", {"italic": True}))
+            tokens.append(("min,ss", {"subscript": True}))
+        elif tok == "Cavg,ss":
+            tokens.append(("C", {"italic": True}))
+            tokens.append(("avg,ss", {"subscript": True}))
+        elif tok == "Cmax":
+            tokens.append(("C", {"italic": True}))
+            tokens.append(("max", {"subscript": True}))
+        elif tok == "Cmin":
+            tokens.append(("C", {"italic": True}))
+            tokens.append(("min", {"subscript": True}))
+        elif tok == "Cavg":
+            tokens.append(("C", {"italic": True}))
+            tokens.append(("avg", {"subscript": True}))
+        elif tok == "AUC0-t":
+            tokens.append(("AUC", {"italic": True}))
+            tokens.append(("0-t", {"subscript": True}))
+        elif tok in ("AUC0-inf", "AUC0-inf"):
+            tokens.append(("AUC", {"italic": True}))
+            tokens.append(("0-∞", {"subscript": True}))
+        elif tok == "Tmax":
+            tokens.append(("T", {"italic": True}))
+            tokens.append(("max", {"subscript": True}))
+        elif tok == "t1/2":
+            tokens.append(("t", {"italic": True}))
+            tokens.append(("1/2", {"subscript": True}))
+        elif tok in ("R2", "R²"):
+            tokens.append(("R", {"italic": True}))
+            tokens.append(("2", {"superscript": True}))
+        elif tok == "R²_adj":
+            tokens.append(("R", {"italic": True}))
+            tokens.append(("2", {"superscript": True}))
+            tokens.append(("adj", {"subscript": True}))
+        elif tok in ("f1", "f2"):
+            tokens.append(("f", {"italic": True}))
+            tokens.append((tok[1], {"subscript": True}))
+        elif tok == "lambda_z":
+            tokens.append(("λ", {}))
+            tokens.append(("z", {"subscript": True}))
+        elif tok == "h⁻¹":
+            tokens.append(("h", {}))
+            tokens.append(("-1", {"superscript": True}))
+        elif tok == "mg·h/L":
+            tokens.append(("mg·h/L", {}))
+        elif tok.startswith("%PE_"):
+            parts = tok.split("_", 1)
+            tokens.append((parts[0], {}))
+            tokens.append((parts[1], {"subscript": True}))
+        elif "_" in tok and not tok.startswith("_") and not tok.endswith("_"):
+            parts = tok.split("_", 1)
+            tokens.append((parts[0], {}))
+            tokens.append((parts[1], {"subscript": True}))
+        else:
+            tokens.append((tok, {}))
+    return tokens
+
+
+def _add_formatted_math_text(
+    paragraph,
+    text: str,
+    font_name: str = "Times New Roman",
+    font_size_pt: float = 8.5,
+    bold: bool = False,
+    italic: bool = False,
+    color_rgb: Optional[RGBColor] = None,
+    align: Optional[int] = None,
+) -> None:
+    """Thêm văn bản vào đoạn với phân tích định dạng ký hiệu toán học tự động (subscript, superscript)."""
+    if align is not None:
+        paragraph.alignment = align
+    tokens = _parse_scientific_tokens(text)
+    for txt, props in tokens:
+        run = paragraph.add_run(txt)
+        run.font.name = font_name
+        run.font.size = Pt(font_size_pt)
+        run.font.bold = bold or props.get("bold", False)
+        run.font.italic = italic or props.get("italic", False)
+        if props.get("subscript", False):
+            run.font.subscript = True
+        if props.get("superscript", False):
+            run.font.superscript = True
+        if color_rgb is not None:
+            run.font.color.rgb = color_rgb
+
+
+def _switch_to_landscape(doc: Document) -> None:
+    """Chuyển hướng trang sang khổ giấy ngang (Landscape A4: 11.69 x 8.27 in) cho các phân hệ có bảng rộng."""
+    if doc.sections[-1].orientation != WD_ORIENT.LANDSCAPE:
+        sec = doc.add_section(WD_SECTION.NEW_PAGE)
+        sec.orientation = WD_ORIENT.LANDSCAPE
+        sec.page_width = Inches(11.69)
+        sec.page_height = Inches(8.27)
+        sec.top_margin = Inches(0.6)
+        sec.bottom_margin = Inches(0.6)
+        sec.left_margin = Inches(0.6)
+        sec.right_margin = Inches(0.6)
+
+
+def _switch_to_portrait(doc: Document) -> None:
+    """Chuyển hướng trang sang khổ giấy dọc (Portrait A4: 8.27 x 11.69 in)."""
+    if doc.sections[-1].orientation != WD_ORIENT.PORTRAIT:
+        sec = doc.add_section(WD_SECTION.NEW_PAGE)
+        sec.orientation = WD_ORIENT.PORTRAIT
+        sec.page_width = Inches(8.27)
+        sec.page_height = Inches(11.69)
+        sec.top_margin = Inches(0.8)
+        sec.bottom_margin = Inches(0.8)
+        sec.left_margin = Inches(0.8)
+        sec.right_margin = Inches(0.8)
+
+
 def _set_cell_background(cell, hex_color: str) -> None:
     """Thiết lập màu nền cho ô trong bảng docx."""
     shading_xml = f'<w:shd {nsdecls("w")} w:fill="{hex_color}"/>'
@@ -71,15 +206,32 @@ def _set_cell_margins(cell, top: int = 100, bottom: int = 100, left: int = 140, 
     tcPr.append(tcMar)
 
 
-def _format_table_structure(table, col_widths: Optional[List[float]] = None) -> None:
+def _format_table_structure(table, n_cols: int, col_widths: Optional[List[float]] = None) -> None:
     """
     Chuẩn hóa cấu trúc bảng:
     - w:tblHeader ở hàng đầu để tự động lặp lại header khi sang trang.
     - w:cantSplit ở tất cả các hàng để ngăn chặn gãy/vỡ hàng ngang trang.
-    - Căn lề giữa trang và đệm ô đồng nhất.
+    - Padding và cỡ chữ thích ứng linh hoạt theo số lượng cột để chống tràn và vỡ chữ.
     """
     table.alignment = WD_TABLE_ALIGNMENT.CENTER
     table.autofit = False
+
+    # Cấu hình đệm ô (padding) và cỡ chữ theo số lượng cột
+    if n_cols >= 12:
+        h_size = Pt(7.5)
+        d_size = Pt(7.0)
+        top_h, bot_h, left_h, right_h = 60, 60, 60, 60
+        top_d, bot_d, left_d, right_d = 50, 50, 50, 50
+    elif n_cols >= 8:
+        h_size = Pt(8.5)
+        d_size = Pt(8.0)
+        top_h, bot_h, left_h, right_h = 80, 80, 80, 80
+        top_d, bot_d, left_d, right_d = 60, 60, 70, 70
+    else:
+        h_size = Pt(9.5)
+        d_size = Pt(9.0)
+        top_h, bot_h, left_h, right_h = 100, 100, 120, 120
+        top_d, bot_d, left_d, right_d = 80, 80, 100, 100
 
     # Header Row
     if len(table.rows) > 0:
@@ -89,7 +241,7 @@ def _format_table_structure(table, col_widths: Optional[List[float]] = None) -> 
         trPr.append(parse_xml(f'<w:cantSplit {nsdecls("w")}/>'))
         for cell in h_row.cells:
             _set_cell_background(cell, COLOR_PRIMARY_HEX)
-            _set_cell_margins(cell, top=120, bottom=120, left=140, right=140)
+            _set_cell_margins(cell, top=top_h, bottom=bot_h, left=left_h, right=right_h)
             cell.vertical_alignment = WD_ALIGN_VERTICAL.CENTER
             for p in cell.paragraphs:
                 p.alignment = WD_ALIGN_PARAGRAPH.CENTER
@@ -99,7 +251,7 @@ def _format_table_structure(table, col_widths: Optional[List[float]] = None) -> 
                     run.font.name = "Times New Roman"
                     run.font.bold = True
                     run.font.color.rgb = RGBColor(255, 255, 255)
-                    run.font.size = Pt(9.5)
+                    run.font.size = h_size
 
     # Data Rows
     for i, row in enumerate(table.rows[1:]):
@@ -109,14 +261,14 @@ def _format_table_structure(table, col_widths: Optional[List[float]] = None) -> 
         for j, cell in enumerate(row.cells):
             if bg_hex != "FFFFFF":
                 _set_cell_background(cell, bg_hex)
-            _set_cell_margins(cell, top=80, bottom=80, left=120, right=120)
+            _set_cell_margins(cell, top=top_d, bottom=bot_d, left=left_d, right=right_d)
             cell.vertical_alignment = WD_ALIGN_VERTICAL.CENTER
             for p in cell.paragraphs:
                 p.paragraph_format.space_before = Pt(0)
                 p.paragraph_format.space_after = Pt(0)
                 for run in p.runs:
                     run.font.name = "Times New Roman"
-                    run.font.size = Pt(9.0)
+                    run.font.size = d_size
                     run.font.color.rgb = RGB_TEXT
 
     # Áp dụng độ rộng cột nếu được cung cấp
@@ -124,11 +276,16 @@ def _format_table_structure(table, col_widths: Optional[List[float]] = None) -> 
         for row in table.rows:
             for j, w in enumerate(col_widths):
                 if j < len(row.cells):
-                    row.cells[j].width = Inches(w)
+                    cell = row.cells[j]
+                    cell.width = Inches(w)
+                    tcW = OxmlElement('w:tcW')
+                    tcW.set(qn('w:w'), str(int(w * 1440)))
+                    tcW.set(qn('w:type'), 'dxa')
+                    cell._tc.get_or_add_tcPr().append(tcW)
 
 
 def _add_df_table(doc: Document, df: pd.DataFrame, caption: Optional[str] = None, col_widths: Optional[List[float]] = None) -> None:
-    """Chuyển đổi DataFrame sang bảng Word với đầy đủ định dạng chống vỡ bảng."""
+    """Chuyển đổi DataFrame sang bảng Word với đầy đủ định dạng chống vỡ bảng và ký hiệu toán học."""
     if df is None or not isinstance(df, pd.DataFrame) or df.empty:
         p = doc.add_paragraph()
         r = p.add_run("*(Không có bảng dữ liệu cho mục này)*")
@@ -136,61 +293,102 @@ def _add_df_table(doc: Document, df: pd.DataFrame, caption: Optional[str] = None
         r.font.color.rgb = RGB_MUTED
         return
 
+    n_cols = len(df.columns)
+
+    # Tự động chuyển trang Landscape nếu bảng có từ 9 cột trở lên mà trang hiện tại đang Portrait
+    if n_cols >= 9 and doc.sections[-1].orientation == WD_ORIENT.PORTRAIT:
+        _switch_to_landscape(doc)
+
+    # Tự động tính toán độ rộng cột tỷ lệ thông minh nếu chưa có col_widths
+    if col_widths is None:
+        curr_sec = doc.sections[-1]
+        avail_w = curr_sec.page_width.inches - curr_sec.left_margin.inches - curr_sec.right_margin.inches
+        raw_weights = []
+        for col in df.columns:
+            hdr_str = str(col)
+            val_lens = [len(str(v)) for v in df[col].dropna()]
+            max_val_len = max(val_lens) if val_lens else 1
+            # Cân đối giữa độ dài tiêu đề và độ dài dữ liệu
+            score = max(len(hdr_str) * 0.85, float(max_val_len))
+            score = max(score, 4.0)
+            raw_weights.append(score)
+        tot_s = sum(raw_weights) if sum(raw_weights) > 0 else 1.0
+        col_widths = [(s / tot_s) * avail_w for s in raw_weights]
+
     if caption:
         cap_p = doc.add_paragraph()
         cap_p.paragraph_format.space_before = Pt(8)
         cap_p.paragraph_format.space_after = Pt(3)
         cap_p.paragraph_format.keep_with_next = True
-        r_cap = cap_p.add_run(caption)
-        r_cap.font.name = "Times New Roman"
-        r_cap.font.bold = True
-        r_cap.font.size = Pt(10.0)
-        r_cap.font.color.rgb = RGB_PRIMARY
+        _add_formatted_math_text(cap_p, caption, font_size_pt=10.0, bold=True, color_rgb=RGB_PRIMARY)
+
+    # Xác định cỡ chữ theo số lượng cột
+    if n_cols >= 12:
+        h_font_size = 7.5
+        d_font_size = 7.0
+    elif n_cols >= 8:
+        h_font_size = 8.5
+        d_font_size = 8.0
+    else:
+        h_font_size = 9.5
+        d_font_size = 9.0
 
     # Tạo bảng
     n_rows = len(df) + 1
-    n_cols = len(df.columns)
     table = doc.add_table(rows=n_rows, cols=n_cols)
 
-    # Điền header
+    # Điền header với định dạng toán học
     for j, col_name in enumerate(df.columns):
-        table.cell(0, j).text = str(col_name)
+        p_hdr = table.cell(0, j).paragraphs[0]
+        p_hdr.text = ""
+        _add_formatted_math_text(p_hdr, str(col_name), font_size_pt=h_font_size, bold=True, color_rgb=RGBColor(255, 255, 255), align=WD_ALIGN_PARAGRAPH.CENTER)
 
-    # Điền dữ liệu
+    # Điền dữ liệu với định dạng toán học và căn lề phù hợp
     for i, (_, row_vals) in enumerate(df.iterrows()):
         for j, val in enumerate(row_vals):
             cell = table.cell(i + 1, j)
+            p_cell = cell.paragraphs[0]
+            p_cell.text = ""
+
             if pd.isna(val):
-                cell.text = "—"
+                txt = "—"
+                align = WD_ALIGN_PARAGRAPH.CENTER
             elif isinstance(val, (float, np.floating)):
                 if abs(val) >= 1e4 or (0 < abs(val) < 1e-3):
-                    cell.text = f"{val:.2e}"
+                    txt = f"{val:.2e}"
                 else:
-                    cell.text = f"{val:.3f}"
+                    txt = f"{val:.3f}"
+                align = WD_ALIGN_PARAGRAPH.RIGHT
             elif isinstance(val, (int, np.integer)):
-                cell.text = str(val)
+                txt = str(val)
+                align = WD_ALIGN_PARAGRAPH.RIGHT
             else:
-                cell.text = str(val)
+                txt = str(val)
+                align = WD_ALIGN_PARAGRAPH.LEFT
 
-            # Căn phải cho số, căn trái cho chuỗi
-            if cell.paragraphs:
-                p = cell.paragraphs[0]
-                if isinstance(val, (int, float, np.number)):
-                    p.alignment = WD_ALIGN_PARAGRAPH.RIGHT
-                else:
-                    p.alignment = WD_ALIGN_PARAGRAPH.LEFT
+            _add_formatted_math_text(p_cell, txt, font_size_pt=d_font_size, align=align)
 
-    _format_table_structure(table, col_widths=col_widths)
+    _format_table_structure(table, n_cols=n_cols, col_widths=col_widths)
+
     # Thêm khoảng trống nhỏ sau bảng
     sp_p = doc.add_paragraph()
     sp_p.paragraph_format.space_before = Pt(0)
     sp_p.paragraph_format.space_after = Pt(6)
 
 
-def _add_figure_image(doc: Document, fig: go.Figure, caption: str, width_inches: float = 6.2) -> None:
+def _add_figure_image(doc: Document, fig: go.Figure, caption: str, width_inches: Optional[float] = None) -> None:
     """Xuất hình ảnh từ Plotly Figure bằng Kaleido và chèn vào tài liệu Word với chú thích căn giữa."""
+    if width_inches is None:
+        curr_sec = doc.sections[-1]
+        if curr_sec.orientation == WD_ORIENT.LANDSCAPE:
+            width_inches = 9.2
+        else:
+            width_inches = 6.4
+
     try:
-        img_bytes = fig.to_image(format="png", width=900, height=480, scale=2)
+        px_w = 1100 if width_inches > 7.0 else 900
+        px_h = 500 if width_inches > 7.0 else 480
+        img_bytes = fig.to_image(format="png", width=px_w, height=px_h, scale=2)
         p = doc.add_paragraph()
         p.alignment = WD_ALIGN_PARAGRAPH.CENTER
         p.paragraph_format.space_before = Pt(8)
@@ -203,11 +401,7 @@ def _add_figure_image(doc: Document, fig: go.Figure, caption: str, width_inches:
         cap_p.alignment = WD_ALIGN_PARAGRAPH.CENTER
         cap_p.paragraph_format.space_before = Pt(2)
         cap_p.paragraph_format.space_after = Pt(10)
-        c_run = cap_p.add_run(caption)
-        c_run.font.name = "Times New Roman"
-        c_run.font.italic = True
-        c_run.font.size = Pt(9.5)
-        c_run.font.color.rgb = RGB_MUTED
+        _add_formatted_math_text(cap_p, caption, font_size_pt=9.5, italic=True, color_rgb=RGB_MUTED)
     except Exception as exc:
         p = doc.add_paragraph()
         p.alignment = WD_ALIGN_PARAGRAPH.CENTER
@@ -250,24 +444,22 @@ def _add_heading(doc: Document, text: str, level: int) -> None:
 
 
 def _add_p(doc: Document, text: str, bold_prefix: Optional[str] = None, italic: bool = False, space_after: float = 4.0) -> None:
-    """Thêm đoạn văn với font Times New Roman, line spacing 1.15x."""
+    """Thêm đoạn văn với font Times New Roman, line spacing 1.15x, hỗ trợ in đậm **...** và ký hiệu toán học."""
     p = doc.add_paragraph()
     p.paragraph_format.space_before = Pt(0)
     p.paragraph_format.space_after = Pt(space_after)
     p.paragraph_format.line_spacing = 1.15
 
     if bold_prefix:
-        r_pre = p.add_run(bold_prefix + " ")
-        r_pre.font.name = "Times New Roman"
-        r_pre.font.bold = True
-        r_pre.font.size = Pt(11.0)
-        r_pre.font.color.rgb = RGB_TEXT
+        _add_formatted_math_text(p, bold_prefix + " ", font_size_pt=11.0, bold=True, color_rgb=RGB_PRIMARY)
 
-    r = p.add_run(text)
-    r.font.name = "Times New Roman"
-    r.font.italic = italic
-    r.font.size = Pt(11.0)
-    r.font.color.rgb = RGB_TEXT
+    # Tách chuỗi theo dấu in đậm **...** và phân tích ký hiệu toán học
+    parts = text.split("**")
+    for idx, part in enumerate(parts):
+        if not part:
+            continue
+        is_bold = (idx % 2 == 1)
+        _add_formatted_math_text(p, part, font_size_pt=11.0, bold=is_bold, italic=italic, color_rgb=RGB_TEXT)
 
 
 # ==============================================================================
@@ -800,6 +992,7 @@ def generate_word_report_bytes() -> bytes:
     # --------------------------------------------------------------------------
     # MỤC 5: THẨM ĐỊNH MÔ HÌNH IVIVC (INTERNAL & EXTERNAL VALIDATION) — TAB 5
     # --------------------------------------------------------------------------
+    _switch_to_landscape(doc)
     _add_heading(doc, "5. Thẩm định Mô hình IVIVC (Internal & External Validation) theo US FDA (1997) — Phân hệ 5", level=1)
     _add_p(
         doc,
@@ -920,7 +1113,8 @@ def generate_word_report_bytes() -> bytes:
         # Bảng kết quả BE thử nghiệm 1
         be_t1 = be_res.get("trial1_endpoint_df", pd.DataFrame())
         if not be_t1.empty:
-            _add_df_table(doc, be_t1, caption="Bảng 7.1: Kết quả Phân tích Thống kê Tương đương Sinh học (TOST 90% CI & ANOVA) — Thử nghiệm #1")
+            col_w71 = [0.42, 0.65, 0.75, 0.65, 0.65, 0.65, 0.72, 0.72, 0.65, 0.55, 0.65, 0.95, 1.50, 0.85]
+            _add_df_table(doc, be_t1, caption="Bảng 7.1: Kết quả Phân tích Thống kê Tương đương Sinh học (TOST 90% CI & ANOVA) — Thử nghiệm #1", col_widths=col_w71)
 
         # Bảng Tmax phi tham số
         tmax_info = be_res.get("trial1_tmax_nonpar", {})
@@ -930,7 +1124,8 @@ def generate_word_report_bytes() -> bytes:
         # Bảng tổng kết M thử nghiệm
         mt_df = be_res.get("trial_summary_df", pd.DataFrame())
         if not mt_df.empty:
-            _add_df_table(doc, mt_df, caption="Bảng 7.3: Tóm tắt Phân bố GMR, 90% CI và Tỷ lệ Đạt BE qua Chuỗi M Thử nghiệm Lâm sàng Ảo")
+            col_w73 = [0.45, 0.95, 1.15, 0.85, 0.95, 1.15, 0.85, 0.85, 1.80]
+            _add_df_table(doc, mt_df, caption="Bảng 7.3: Tóm tắt Phân bố GMR, 90% CI và Tỷ lệ Đạt BE qua Chuỗi M Thử nghiệm Lâm sàng Ảo", col_widths=col_w73)
 
         fig7 = _build_tab7_figure()
         if fig7 is not None:
@@ -939,6 +1134,7 @@ def generate_word_report_bytes() -> bytes:
     # --------------------------------------------------------------------------
     # MỤC 8: KẾT LUẬN & KHUYẾN NGHỊ BÀO CHẾ (CONCLUSIONS & RECOMMENDATIONS)
     # --------------------------------------------------------------------------
+    _switch_to_portrait(doc)
     _add_heading(doc, "8. Kết luận Chung & Khuyến nghị Bào chế (Conclusions & Recommendations)", level=1)
     _add_p(
         doc,
