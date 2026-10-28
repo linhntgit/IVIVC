@@ -9,6 +9,11 @@ với hệ thống thuật ngữ song ngữ Việt - Anh chuẩn quốc tế, ba
 4. Từ điển Thuật ngữ & Tài liệu Tham khảo Tự học (Bilingual Glossary & Key References)
 """
 
+import ast
+from functools import lru_cache
+from pathlib import Path
+import unicodedata
+
 import streamlit as st
 from components.svg_diagrams import (
     get_compartment_svg,
@@ -18,11 +23,101 @@ from components.svg_diagrams import (
 from core.unit_converter import get_unit_conversion_info
 
 
+HELP_TOPICS = (
+    ("Phân hệ 1", "PK tĩnh mạch, mô hình ngăn, UIR, IV bolus, infusion", "liều, truyền tĩnh mạch, clearance, thể tích phân bố, k10, k12, k21"),
+    ("Phân hệ 2", "PK đường uống, NCA, giải chập (deconvolution)", "AUC, Cmax, Tmax, tikhonov, hấp thu, đường uống"),
+    ("Phân hệ 3", "Hòa tan in vitro, f1, f2, Weibull, Hill", "dissolution, similarity, fitting, đường cong hòa tan"),
+    ("Phân hệ 4", "IVIVC mức A, B, C, D, Levy scaling", "tương quan, hiệu chỉnh, fraction absorbed, correlation"),
+    ("Phân hệ 5", "Thẩm định nội/ngoại, sai số dự đoán %PE", "validation, internal, external, prediction error"),
+    ("Phân hệ 6", "Dự đoán nồng độ, đa liều, biên hòa tan", "prediction, concentration, safe space, multiple dose"),
+    ("Phân hệ 7", "Virtual BE, thiết kế nghiên cứu, CV, thống kê BE", "VBE, bioequivalence, crossover, replicate, parallel, ANOVA, GMR, CI90"),
+)
+
+
+def _search_normalize(value: str) -> str:
+    value = unicodedata.normalize("NFD", value.casefold().replace("đ", "d"))
+    return "".join(ch for ch in value if not unicodedata.combining(ch))
+
+
+@lru_cache(maxsize=1)
+def _help_search_corpus() -> dict[str, str]:
+    """Index actual help copy once, without executing help renderers or rerunning calculations."""
+    tree = ast.parse(Path(__file__).read_text(encoding="utf-8"))
+    corpus = {}
+    for node in tree.body:
+        if isinstance(node, ast.FunctionDef) and node.name.startswith("_render_tab") and node.name.endswith("_help"):
+            chapter = "Phân hệ " + node.name.split("_tab", 1)[1].split("_", 1)[0]
+            corpus[chapter] = " ".join(
+                child.value for child in ast.walk(node)
+                if isinstance(child, ast.Constant) and isinstance(child.value, str)
+            )
+    return corpus
+
+
+def search_help_topics(query: str) -> list[tuple[str, str]]:
+    """Search the help content and titles, including Vietnamese without accents."""
+    terms = _search_normalize(query).split()
+    if not terms:
+        return []
+    corpus = _help_search_corpus()
+    return [(chapter, title) for chapter, title, keywords in HELP_TOPICS
+            if all(term in _search_normalize(f"{chapter} {title} {keywords} {corpus.get(chapter, '')}") for term in terms)]
+
+
+def _set_help_chapter(chapter: str) -> None:
+    st.session_state["_help_browse_chapter"] = chapter
+    st.session_state["_help_browse_selector"] = chapter
+
+
+def _on_help_chapter_select() -> None:
+    st.session_state["_help_browse_chapter"] = st.session_state["_help_browse_selector"]
+
+
+def _help_navigation(active_tab: str, *, key_prefix: str) -> str:
+    """Keep free browsing separate from the workspace's active calculation tab."""
+    chapters = [name for name, _, _ in HELP_TOPICS]
+    current = next((name for name in chapters if active_tab.startswith(name)), chapters[0])
+    if st.session_state.get("_help_context_chapter") != current:
+        st.session_state["_help_context_chapter"] = current
+        _set_help_chapter(current)
+
+    chosen = st.session_state.get("_help_browse_chapter", current)
+    if chosen not in chapters:
+        chosen = current
+    if st.session_state.get("_help_browse_selector") != chosen:
+        _set_help_chapter(chosen)
+
+    st.caption(f"📍 Ngữ cảnh làm việc: **{active_tab}**")
+    st.selectbox(
+        "📚 Xem chủ đề trợ giúp",
+        chapters,
+        format_func=lambda name: next(title for chapter, title, _ in HELP_TOPICS if chapter == name),
+        key="_help_browse_selector",
+        on_change=_on_help_chapter_select,
+    )
+    chosen = st.session_state["_help_browse_chapter"]
+    if chosen != current:
+        st.button("↩ Quay lại ngữ cảnh đang mở", key=f"{key_prefix}_back_context",
+                  use_container_width=True, on_click=_set_help_chapter, args=(current,))
+
+    query = st.text_input("🔎 Tìm trong trợ giúp", key=f"{key_prefix}_search", placeholder="VD: AUC, hòa tan, replicate…")
+    if query.strip():
+        matches = search_help_topics(query)
+        if not matches:
+            st.caption("Không tìm thấy chủ đề phù hợp. Thử từ khóa khác hoặc ngắn hơn.")
+        else:
+            st.caption(f"Tìm thấy {len(matches)} chủ đề:")
+            for chapter, title in matches:
+                st.button(f"🔍 {title}", key=f"{key_prefix}_result_{chapter}",
+                          use_container_width=True, on_click=_set_help_chapter, args=(chapter,))
+    return next((name for name, _, _ in HELP_TOPICS if name == chosen), current)
+
+
 if hasattr(st, "dialog"):
     @st.dialog("📘 Cẩm nang Lý thuyết, Toán học & Pháp quy (FDA / EMA / ICH)", width="large")
     def _show_help_modal_dialog(active_tab: str, unit_info: dict) -> None:
-        st.caption(f"📍 Phân hệ hiện tại: **{active_tab}**")
-        _render_help_body(active_tab, unit_info, is_fullscreen=True)
+        viewed_chapter = _help_navigation(active_tab, key_prefix="dialog_help")
+        _render_help_body(viewed_chapter, unit_info, is_fullscreen=True)
         st.markdown("---")
         if st.button("✖ Đóng cửa sổ nổi", key="btn_close_help_dialog", use_container_width=True):
             st.rerun()
@@ -64,7 +159,8 @@ def render_help_pane(mode: str = "side") -> None:
                 "Khi đọc xong, bạn có thể nhấn nút **'Thu nhỏ lại (32%)'** ở trên hoặc cuối trang để quay lại bảng tính toán song song."
             )
 
-            _render_help_body(active_tab, unit_info, is_fullscreen=True)
+            viewed_chapter = _help_navigation(active_tab, key_prefix="full_help")
+            _render_help_body(viewed_chapter, unit_info, is_fullscreen=True)
 
             st.markdown("---")
             bot_c1, bot_c2 = st.columns([0.72, 0.28], vertical_alignment="center")
@@ -87,8 +183,8 @@ def render_help_pane(mode: str = "side") -> None:
                 if hasattr(st, "dialog") and st.button("↗️ Cửa sổ nổi", key="btn_help_modal_side", help="Mở cẩm nang dưới dạng cửa sổ nổi", use_container_width=True):
                     _show_help_modal_dialog(active_tab, unit_info)
 
-            st.caption(f"Ngữ cảnh đang mở: **{active_tab}**")
-            _render_help_body(active_tab, unit_info, is_fullscreen=False)
+            viewed_chapter = _help_navigation(active_tab, key_prefix="side_help")
+            _render_help_body(viewed_chapter, unit_info, is_fullscreen=False)
 
 
 def _render_help_body(active_tab: str, unit_info: dict, is_fullscreen: bool = False) -> None:
