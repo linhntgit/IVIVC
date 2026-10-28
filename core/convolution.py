@@ -254,11 +254,11 @@ def run_internal_validation(
         # Bổ sung dòng tổng kết trực tiếp vào DataFrame summary_df theo hướng dẫn FDA (1997)
         avg_row = {
             "Công thức": "🎯 TRUNG BÌNH (%MAPE / Mean %PE)",
-            "Cmax Quan sát (mg/L)": "-",
-            "Cmax Dự đoán (mg/L)": "-",
+            "Cmax Quan sát (mg/L)": np.nan,
+            "Cmax Dự đoán (mg/L)": np.nan,
             "%PE (Cmax) [≤15%]": round(mean_pe_cmax, 2),
-            "AUC_0-t Quan sát (mg·h/L)": "-",
-            "AUC_0-t Dự đoán (mg·h/L)": "-",
+            "AUC_0-t Quan sát (mg·h/L)": np.nan,
+            "AUC_0-t Dự đoán (mg·h/L)": np.nan,
             "%PE (AUC_0-t) [≤15%]": round(mean_pe_auc, 2),
             "Sai số TB Công thức (%)": round(overall_mean_pe, 2),
             "Tiêu chuẩn Đơn lẻ (≤15%)": "ĐẠT (PASS ≤10%)" if (pass_overall_mean and pass_cmax and pass_auc) else "KHÔNG ĐẠT (FAIL)",
@@ -454,12 +454,12 @@ def run_external_validation(
         # Bổ sung dòng tổng kết trực tiếp vào DataFrame summary_df theo hướng dẫn FDA (1997)
         avg_row = {
             "Công thức Kiểm định Ngoại": "🎯 TRUNG BÌNH (%MAPE / Mean %PE)",
-            "Liều (mg)": "-",
-            "Cmax Quan sát (mg/L)": "-",
-            "Cmax Dự đoán (mg/L)": "-",
+            "Liều (mg)": np.nan,
+            "Cmax Quan sát (mg/L)": np.nan,
+            "Cmax Dự đoán (mg/L)": np.nan,
             "%PE (Cmax) [≤10%]": round(mean_pe_cmax, 2),
-            "AUC_0-t Quan sát (mg·h/L)": "-",
-            "AUC_0-t Dự đoán (mg·h/L)": "-",
+            "AUC_0-t Quan sát (mg·h/L)": np.nan,
+            "AUC_0-t Dự đoán (mg·h/L)": np.nan,
             "%PE (AUC_0-t) [≤10%]": round(mean_pe_auc, 2),
             "Sai số TB Công thức (%)": round(overall_mean_pe, 2),
             "Kết luận FDA (≤10%)": "ĐẠT (PASS ≤10%)" if (overall_mean_pe <= 10.0 and overall_max_pe <= 10.0) else ("CHƯA KẾT LUẬN (10–20%)" if (overall_mean_pe <= 10.0 and overall_max_pe <= 20.0) else "KHÔNG ĐẠT (>20%)"),

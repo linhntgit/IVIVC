@@ -3,6 +3,7 @@ Phân hệ 5 (Tab 5): Thẩm định Nội và Ngoại Mô hình IVIVC (Internal
 thông qua Tích chập Số học (Numerical Convolution) và Đánh giá Sai số Dự đoán (%PE) theo FDA (1997).
 """
 
+import numpy as np
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 import streamlit as st
