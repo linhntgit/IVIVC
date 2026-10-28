@@ -38,7 +38,7 @@ from core.state_manager import (
 )
 from core.unit_converter import DOSE_TO_MG, CONC_TO_MG_PER_L, TIME_TO_HOURS, get_unit_conversion_info
 from components.help_pane import render_help_pane
-from components.report_exporter import generate_html_report, generate_excel_report_bytes
+from components.report_exporter import generate_html_report, generate_excel_report_bytes, generate_word_report_bytes
 from tabs.tab1_iv_reference import render_tab1
 from tabs.tab2_oral_deconv import render_tab2
 from tabs.tab3_dissolution import render_tab3
@@ -310,22 +310,22 @@ with st.sidebar:
                 st.error(f"Tệp dự án không hợp lệ: {e}")
 
     st.divider()
-    st.markdown("### 📑 Xuất báo cáo thực hành (Tab 1 → 7)")
+    st.markdown("### 📑 Xuất báo cáo nghiên cứu (Tab 1 → 7)")
     ensure_tab5_validated()
-    html_report_str = generate_html_report()
+    word_bytes = generate_word_report_bytes()
     excel_bytes = generate_excel_report_bytes()
 
     st.download_button(
-        label="📄 Xuất báo cáo thực hành (.html)",
-        data=html_report_str.encode("utf-8"),
-        file_name="Bao_Cao_Thuc_Hanh_PK_BE_IVIVC.html",
-        mime="text/html",
+        label="📄 Xuất Báo cáo Khoa học MS Word (.docx)",
+        data=word_bytes,
+        file_name="Bao_Cao_Khoa_Hoc_PK_BE_IVIVC.docx",
+        mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         use_container_width=True,
     )
     st.download_button(
-        label="📊 Xuất sổ tay dữ liệu Excel (.xlsx)",
+        label="📊 Xuất Sổ tay Dữ liệu Excel (.xlsx)",
         data=excel_bytes,
-        file_name="Ket_Qua_Thuc_Hanh_PK_BE_IVIVC.xlsx",
+        file_name="Ket_Qua_Nghien_Cuu_PK_BE_IVIVC.xlsx",
         mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         use_container_width=True,
     )

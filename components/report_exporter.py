@@ -1,9 +1,10 @@
 """
-Module Xuất Báo cáo Thực hành Tổng hợp (One-Click Lab Report Exporter):
-Xuất toàn bộ dữ liệu đầu vào, phương trình mô hình đã chọn, bảng tính trung gian và kết quả
-thẩm định %PE theo tiêu chuẩn FDA từ Tab 1 đến Tab 6 ra:
-1. File Báo cáo Thực hành HTML định dạng chuyên nghiệp (có thể in trực tiếp ra PDF)
-2. File Bảng tính Excel Đa Sheet (.xlsx) đầy đủ số liệu cho sinh viên nộp bài.
+Module Xuất Báo cáo Thực hành & Báo cáo Nghiên cứu Khoa học Tổng hợp:
+Xuất toàn bộ dữ liệu đầu vào, phương trình mô hình đã chọn, bảng tính trung gian,
+đồ thị và kết quả thẩm định %PE theo tiêu chuẩn FDA/EMA từ Tab 1 đến Tab 7 ra:
+1. File Báo cáo Khoa học Microsoft Word (.docx) chuẩn cấu trúc Heading, bảng biểu, đồ thị nhúng chống vỡ
+2. File Bảng tính Excel Đa Sheet (.xlsx) đầy đủ số liệu thực nghiệm và kết quả tính toán
+3. File Báo cáo HTML định dạng chuyên nghiệp.
 """
 
 import io
@@ -11,6 +12,8 @@ from datetime import datetime
 from typing import Dict, Any
 import pandas as pd
 import streamlit as st
+
+from components.word_report_generator import generate_word_report_bytes
 
 
 def generate_html_report() -> str:
