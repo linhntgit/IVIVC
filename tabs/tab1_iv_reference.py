@@ -66,7 +66,7 @@ def render_tab1() -> None:
     )
 
     # Hàng cấu hình đường dùng, liều và trọng số
-    c1, c2, c3, c4 = st.columns([1.35, 0.9, 0.9, 1.25])
+    c1, c2, c3, c4 = st.columns([1.35, 0.9, 0.9, 1.25], vertical_alignment="bottom")
     with c1:
         cur_route = st.session_state.get("iv_route", ROUTE_OPTIONS[0])
         route_idx = ROUTE_OPTIONS.index(cur_route) if cur_route in ROUTE_OPTIONS else 0

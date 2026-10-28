@@ -190,7 +190,7 @@ def render_tab6() -> None:
     # --- CHỨC NĂNG 6.1: DỰ ĐOÁN NỒNG ĐỘ HUYẾT TƯƠNG ĐƠN LIỀU ---
     with sub1:
         st.markdown("#### 🧪 Chức năng 6.1: Dự đoán Đường cong C_plasma(t) Đơn liều từ Hồ sơ Hòa tan In Vitro")
-        ctl1, ctl2, ctl3 = st.columns([1.4, 1.1, 0.9])
+        ctl1, ctl2, ctl3 = st.columns([1.4, 1.1, 0.9], vertical_alignment="bottom")
         with ctl1:
             cur_mode = st.session_state.get("tab6_input_mode", INPUT_MODES_TAB6[0])
             mode_idx = INPUT_MODES_TAB6.index(cur_mode) if cur_mode in INPUT_MODES_TAB6 else 0
@@ -441,7 +441,7 @@ def render_tab6() -> None:
             "**Chênh lệch $C_{max}$ và $AUC$ dự đoán giữa Biên trên (Upper Limit) và Biên dưới (Lower Limit) không vượt quá $20\\%$** so với công thức đích."
         )
 
-        sp_c1, sp_c2, sp_c3 = st.columns([1.3, 1.0, 1.0])
+        sp_c1, sp_c2, sp_c3 = st.columns([1.3, 1.0, 1.0], vertical_alignment="bottom")
         with sp_c1:
             delta_pct = st.slider(
                 "Biên độ dung sai hòa tan tự động ±Δ% xung quanh công thức đích:",
@@ -453,7 +453,6 @@ def render_tab6() -> None:
             )
             st.session_state["tab6_spec_delta_pct"] = float(delta_pct)
         with sp_c2:
-            st.write("")
             if st.button(f"⚡ Tạo Biên Tự động (±{delta_pct:.0f}%)", key="btn_gen_spec_limits", use_container_width=True):
                 ref_m = st.session_state["locked_diss_models"][sd["ref_name"]]
                 t_v = st.session_state["df_spec_limits"].iloc[:, 0].to_numpy(dtype=float)
@@ -474,7 +473,6 @@ def render_tab6() -> None:
                 _compute_tab6_safe_space()
                 st.rerun()
         with sp_c3:
-            st.write("")
             if st.button("🚀 Đánh giá Biên Tiêu chuẩn", key="btn_eval_safe_space", type="primary", use_container_width=True):
                 _compute_tab6_safe_space()
                 st.toast("Đã chạy tích chập đánh giá giới hạn tiêu chuẩn hòa tan!", icon="🛡️")

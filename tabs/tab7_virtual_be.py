@@ -294,7 +294,7 @@ def render_tab7() -> None:
             "tại từng thời điểm. Hệ thống tự động tính $SD = \\text{Mean} \\times \\text{CV} / 100$ và bảo toàn nguyên vẹn số liệu thực nghiệm gốc."
         )
 
-        s1_c1, s1_c2, s1_c3, s1_c4 = st.columns([1.1, 1.1, 1.1, 1.1])
+        s1_c1, s1_c2, s1_c3, s1_c4 = st.columns([1.1, 1.1, 1.1, 1.1], vertical_alignment="bottom")
         with s1_c1:
             t_units = ["Giờ (h)", "Phút (min — Tự động quy đổi sang giờ)"]
             cur_tu = st.session_state.get("vbe_diss_time_unit", t_units[0])
@@ -308,20 +308,18 @@ def render_tab7() -> None:
             sel_eb = st.selectbox("Thanh sai số trên đồ thị:", options=err_modes, index=eb_idx, key="ui_vbe_err_mode")
             st.session_state["vbe_error_bar_mode"] = sel_eb
         with s1_c3:
-            st.markdown("<div style='height: 22px;'></div>", unsafe_allow_html=True)
             if st.button("🔄 Nạp Dữ liệu Mẫu R & T", use_container_width=True, key="btn_vbe_demo_diss"):
                 st.session_state["df_vbe_diss"] = get_demo_vbe_dissolution_df()
                 bump_editor_version("editor_vbe_diss")
                 run_full_vbe_pipeline(show_progress=False)
                 st.rerun()
         with s1_c4:
-            st.markdown("<div style='height: 22px;'></div>", unsafe_allow_html=True)
             if st.button("🚀 Cập nhật & Chạy Chuỗi VBE", type="primary", use_container_width=True, key="btn_vbe_run_s1"):
                 run_full_vbe_pipeline(show_progress=True)
                 st.toast("Đã cập nhật dữ liệu hòa tan và chạy lại toàn bộ chuỗi mô phỏng VBE!", icon="✅")
 
         with st.expander("🧪 Thông tin Điều kiện Thử nghiệm Hòa tan & Nạp Tệp CSV/Excel hoặc Dữ liệu Từng viên (Tùy chọn)", expanded=False):
-            meta1, meta2, meta3, meta4 = st.columns(4)
+            meta1, meta2, meta3, meta4 = st.columns(4, vertical_alignment="bottom")
             with meta1:
                 st.session_state["vbe_meta_medium"] = st.text_input(
                     "Môi trường hòa tan & Thể tích:",
@@ -347,11 +345,12 @@ def render_tab7() -> None:
                     key="ui_vbe_meta_rpm",
                 )
 
-            up_c1, up_c2, up_c3 = st.columns([1.2, 1.2, 1.0])
+            up_c1, up_c2, up_c3 = st.columns([1.2, 1.2, 1.0], vertical_alignment="bottom")
             with up_c1:
                 uploaded_file = st.file_uploader(
-                    "📂 Tải lên bảng hòa tan R & T (.csv hoặc .xlsx):",
+                    "📂 Bảng hòa tan trung bình R & T (.csv/.xlsx):",
                     type=["csv", "xlsx"],
+                    help="Bảng dữ liệu hòa tan trung bình gồm: Thời gian (h), R Mean (%), R CV (%), n_R, T Mean (%), T CV (%), n_T",
                     key="ui_vbe_upload_summary",
                 )
                 if uploaded_file is not None:
@@ -370,8 +369,9 @@ def render_tab7() -> None:
                             st.error(f"Không thể đọc file: {exc}")
             with up_c2:
                 indiv_file = st.file_uploader(
-                    "📂 Tải lên dữ liệu từng viên thuốc (Product, Unit_ID, Time, Dissolved (%)) cho Bootstrap f2:",
+                    "📂 Dữ liệu từng viên cho Bootstrap f2 (.csv/.xlsx):",
                     type=["csv", "xlsx"],
+                    help="Cấu trúc bảng bắt buộc gồm 4 cột: Product, Unit_ID, Time, Dissolved (%)",
                     key="ui_vbe_upload_indiv",
                 )
                 if indiv_file is not None:
@@ -385,6 +385,7 @@ def render_tab7() -> None:
                         except Exception as exc:
                             st.error(f"Lỗi đọc file từng viên: {exc}")
             with up_c3:
+                st.markdown("**📄 Tệp dữ liệu mẫu R & T:**")
                 template_csv = get_demo_vbe_dissolution_df().to_csv(index=False).encode("utf-8-sig")
                 st.download_button(
                     "⬇️ Tải File Mẫu (.csv)",
@@ -472,7 +473,7 @@ def render_tab7() -> None:
             "là hai kết luận khác nhau. Hệ thống tuyệt đối không đồng nhất $f_2 \\ge 50$ với khẳng định đạt BE lâm sàng."
         )
 
-        f_c1, f_c2, f_c3 = st.columns([1.4, 1.2, 1.0])
+        f_c1, f_c2, f_c3 = st.columns([1.4, 1.2, 1.0], vertical_alignment="bottom")
         with f_c1:
             cur_reg = st.session_state.get("vbe_regulatory_mode", REGULATORY_AUTHORITIES[0])
             reg_idx = REGULATORY_AUTHORITIES.index(cur_reg) if cur_reg in REGULATORY_AUTHORITIES else 0
@@ -487,7 +488,6 @@ def render_tab7() -> None:
                 run_full_vbe_pipeline(show_progress=False)
                 vbe = st.session_state["vbe_stage"]
         with f_c2:
-            st.markdown("<div style='height: 22px;'></div>", unsafe_allow_html=True)
             chk_85 = st.checkbox(
                 "Áp dụng quy tắc lấy tối đa 1 mốc sau khi cả R & T > 85%",
                 value=bool(st.session_state.get("vbe_f2_apply_85_rule", True)),
@@ -560,7 +560,7 @@ def render_tab7() -> None:
             "Hàm hòa tan được chọn ở bước này sẽ truyền trực tiếp vào **Mô hình Level A IVIVC đã khóa ở Tab 4** (tuyệt đối không khớp lại IVIVC)."
         )
 
-        s3_c1, s3_c2, s3_c3, s3_c4 = st.columns(4)
+        s3_c1, s3_c2, s3_c3, s3_c4 = st.columns(4, vertical_alignment="bottom")
         with s3_c1:
             m_opts = [
                 "Auto (Theo AICc)",
@@ -596,7 +596,6 @@ def render_tab7() -> None:
                 key="ui_vbe_fit_wm",
             )
         with s3_c4:
-            st.markdown("<div style='height: 22px;'></div>", unsafe_allow_html=True)
             chk_lag = st.checkbox(
                 "Cho phép Thời gian trễ hòa tan (T_lag ≥ 0)",
                 value=bool(st.session_state.get("vbe_fit_allow_lag", False)),
@@ -742,7 +741,7 @@ def render_tab7() -> None:
             "3. **Biến thiên Nội cá thể (Intra-Subject PK Variability - WSV/IOV):** Dao động sinh học giữa các đợt dùng thuốc trên cùng một người tình nguyện ($\\sigma = \\sqrt{\\ln(1 + CV^2)}$), có tùy chọn khấu trừ phần biến thiên hòa tan để không tính trùng lặp."
         )
 
-        d_r1c1, d_r1c2, d_r1c3, d_r1c4 = st.columns(4)
+        d_r1c1, d_r1c2, d_r1c3, d_r1c4 = st.columns(4, vertical_alignment="bottom")
         with d_r1c1:
             cur_des = st.session_state.get("vbe_study_design", STUDY_DESIGN_OPTIONS[0])
             des_idx = STUDY_DESIGN_OPTIONS.index(cur_des) if cur_des in STUDY_DESIGN_OPTIONS else 0
@@ -774,7 +773,7 @@ def render_tab7() -> None:
             )
             st.session_state["vbe_random_seed"] = int(seed_in)
 
-        d_r2c1, d_r2c2, d_r2c3, d_r2c4 = st.columns(4)
+        d_r2c1, d_r2c2, d_r2c3, d_r2c4 = st.columns(4, vertical_alignment="bottom")
         with d_r2c1:
             cvi_val = st.number_input(
                 "CV Nội cá thể — Intra-subject CV (%):",
@@ -816,7 +815,7 @@ def render_tab7() -> None:
             )
             st.session_state["vbe_dose_mg"] = float(dose_in)
 
-        d_r3c1, d_r3c2, d_r3c3 = st.columns([2.0, 1.0, 1.0])
+        d_r3c1, d_r3c2, d_r3c3 = st.columns([2.0, 1.0, 1.0], vertical_alignment="bottom")
         with d_r3c1:
             samp_in = st.text_input(
                 "Lịch lấy mẫu máu PK (giờ, cách nhau bởi dấu phẩy):",
@@ -1066,7 +1065,7 @@ def render_tab7() -> None:
     # ==========================================================================
     with sub_tabs[5]:
         st.markdown("#### 📐 Bước 6: Phân tích Dược động học Không ngăn (NCA) cho Từng Hồ sơ Cá thể")
-        nca_c1, nca_c2, nca_c3 = st.columns([1.4, 1.0, 1.0])
+        nca_c1, nca_c2, nca_c3 = st.columns([1.4, 1.0, 1.0], vertical_alignment="bottom")
         with nca_c1:
             nca_opts = ["Linear-Up / Log-Down", "Linear Trapezoidal (Hình thang tuyến tính)"]
             cur_nm = st.session_state.get("vbe_nca_method", nca_opts[0])
@@ -1086,7 +1085,6 @@ def render_tab7() -> None:
                 key="ui_vbe_lloq",
             )
         with nca_c3:
-            st.markdown("<div style='height: 22px;'></div>", unsafe_allow_html=True)
             if st.button("🔄 Tính lại NCA Cá thể", use_container_width=True, key="btn_vbe_recalc_nca"):
                 st.session_state["vbe_nca_method"] = sel_nm
                 st.session_state["vbe_lloq"] = float(lloq_in)
@@ -1157,7 +1155,7 @@ def render_tab7() -> None:
             "không phải bằng chứng lâm sàng trực tiếp thay thế cho kết quả thử nghiệm lâm sàng thực tế. Một thử nghiệm đơn lẻ đạt không đồng nghĩa toàn bộ dự án đạt nếu $P(\\text{BE})$ tổng hợp thấp."
         )
 
-        b7_c1, b7_c2, b7_c3, b7_c4 = st.columns([1.35, 1.25, 1.1, 1.0])
+        b7_c1, b7_c2, b7_c3, b7_c4 = st.columns([1.35, 1.25, 1.1, 1.0], vertical_alignment="bottom")
         with b7_c1:
             cur_reg7 = st.session_state.get("vbe_regulatory_mode", REGULATORY_AUTHORITIES[0])
             sel_reg7 = st.selectbox(
@@ -1179,14 +1177,12 @@ def render_tab7() -> None:
                 key="ui_vbe_dft",
             )
         with b7_c3:
-            st.markdown("<div style='height: 12px;'></div>", unsafe_allow_html=True)
             chk_hvd = st.checkbox(
                 "Cho phép Mở rộng Giới hạn / RSABE cho Thuốc Biến thiên Cao (HVD, Thiết kế Replicate)",
                 value=bool(st.session_state.get("vbe_enable_rsabe_hvd", False)),
                 key="ui_vbe_hvd",
             )
         with b7_c4:
-            st.markdown("<div style='height: 12px;'></div>", unsafe_allow_html=True)
             chk_nti = st.checkbox(
                 "Thuốc Khoảng trị liệu Hẹp (NTI: 90.00% – 111.11%)",
                 value=bool(st.session_state.get("vbe_is_nti_drug", False)),

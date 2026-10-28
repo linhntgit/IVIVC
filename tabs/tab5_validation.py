@@ -232,7 +232,7 @@ def render_tab5() -> None:
     all_ext_forms = list(st.session_state["df_ext_diss_dict"].keys())
 
     with st.expander("⚙️ Quản lý Danh sách Công thức / Lô Kiểm định Ngoại (Thêm / Đổi tên / Xóa Công thức)", expanded=False):
-        em1, em2, em3 = st.columns([1.4, 1.4, 1.0])
+        em1, em2, em3 = st.columns([1.4, 1.4, 1.0], vertical_alignment="bottom")
         with em1:
             default_new_ext = f"Lô Ngoại {len(all_ext_forms) + 1} (Thử nghiệm)"
             new_ext_name = st.text_input("Tên công thức / lô kiểm định ngoại mới:", value=default_new_ext, key="ui_tab5_new_ext_name")
@@ -265,7 +265,6 @@ def render_tab5() -> None:
                     ensure_tab5_validated()
                     st.rerun()
         with em3:
-            st.write("")
             if st.button("🔄 Nạp Demo (2 Lô Ngoại Chuẩn)", key="btn_demo_tab5_ext", use_container_width=True):
                 ext_demo = get_demo_external_validation_data()
                 st.session_state["df_ext_diss_dict"] = ext_demo["df_ext_diss_dict"]
@@ -284,7 +283,7 @@ def render_tab5() -> None:
     if not cur_sel_ext:
         cur_sel_ext = list(all_ext_forms)
 
-    ex_cfg1, ex_cfg2 = st.columns([2.6, 1.0])
+    ex_cfg1, ex_cfg2 = st.columns([2.6, 1.0], vertical_alignment="bottom")
     with ex_cfg1:
         chosen_ext_forms = st.multiselect(
             "Các công thức / lô kiểm định ngoại đưa vào đánh giá (%PE):",
@@ -299,7 +298,6 @@ def render_tab5() -> None:
             st.session_state["validation_external_stage"] = None
             ensure_tab5_validated()
     with ex_cfg2:
-        st.write("")
         if st.button("🚀 Chạy Thẩm định Ngoại", key="btn_run_tab5_ext", type="primary", use_container_width=True):
             st.session_state["validation_external_stage"] = None
             ensure_tab5_validated()

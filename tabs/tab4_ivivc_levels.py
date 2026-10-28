@@ -138,7 +138,7 @@ def render_tab4() -> None:
 
     # Thanh cấu hình chung cho Tab 4
     with st.container():
-        cfg1, cfg2, cfg3, cfg4 = st.columns([1.5, 1.35, 1.05, 0.9])
+        cfg1, cfg2, cfg3, cfg4 = st.columns([1.5, 1.35, 1.05, 0.9], vertical_alignment="bottom")
         all_forms = list(st.session_state["df_oral_dict"].keys())
         with cfg1:
             cur_sel = [f for f in st.session_state.get("ivivc_selected_formulations", all_forms) if f in all_forms]
@@ -172,7 +172,6 @@ def render_tab4() -> None:
             st.session_state["ivivc_use_levy_scaling"] = use_levy
 
         with cfg4:
-            st.markdown("<div style='height: 18px;'></div>", unsafe_allow_html=True)
             if st.button("🔄 Tính toán & Khóa IVIVC", type="primary", use_container_width=True, key="btn_run_tab4"):
                 compute_all_ivivc_levels()
                 st.session_state["validation_internal_stage"] = None
@@ -205,7 +204,7 @@ def render_tab4() -> None:
             "Bão hòa Michaelis-Menten, Tiệm cận Mũ hoặc Hàm Sigmoid / Hill**. Bạn có thể chọn bất kỳ phương trình nào dưới đây để khóa và dự đoán nồng độ máu ở Tab 5 & Tab 6."
         )
 
-        eq_col1, eq_col2, eq_col3 = st.columns([1.65, 1.35, 1.0])
+        eq_col1, eq_col2, eq_col3 = st.columns([1.65, 1.35, 1.0], vertical_alignment="bottom")
         with eq_col1:
             cur_la_m = st.session_state.get("level_a_corr_model", LEVEL_A_MODEL_NAMES[0])
             la_m_idx = LEVEL_A_MODEL_NAMES.index(cur_la_m) if cur_la_m in LEVEL_A_MODEL_NAMES else 0
@@ -225,7 +224,6 @@ def render_tab4() -> None:
                 key="ui_tab4_levy_model",
             )
         with eq_col3:
-            st.markdown("<div style='height: 22px;'></div>", unsafe_allow_html=True)
             show_all_la_curves = st.checkbox(
                 "Hiển thị đối chiếu cả 7 mô hình",
                 value=bool(st.session_state.get("tab4_show_all_la_curves", False)),
@@ -533,7 +531,7 @@ def render_tab4() -> None:
             "các phương trình **Lũy thừa (Power), Lôgarit, Hàm Mũ, Bão hòa Michaelis-Menten và Đa thức Bậc 2**."
         )
 
-        c_ctl1, c_ctl2, c_ctl3, c_ctl4 = st.columns([0.9, 0.9, 1.35, 1.35])
+        c_ctl1, c_ctl2, c_ctl3, c_ctl4 = st.columns([0.9, 0.9, 1.35, 1.35], vertical_alignment="bottom")
         with c_ctl1:
             t_single = st.number_input(
                 "Mốc hòa tan đơn điểm t (h):",

@@ -106,7 +106,7 @@ def render_tab2() -> None:
     )
 
     with st.expander("⚙️ Quản lý Danh sách Công thức Thuốc (Thêm / Xóa Công thức)", expanded=False):
-        m_col1, m_col2, m_col3 = st.columns([1.4, 1.4, 1.0])
+        m_col1, m_col2, m_col3 = st.columns([1.4, 1.4, 1.0], vertical_alignment="bottom")
         with m_col1:
             new_form_name = st.text_input("Tên công thức mới cần thêm:", value="Công thức D (Thử nghiệm)", key="ui_tab2_new_name")
             if st.button("➕ Thêm công thức mới", key="btn_add_form_tab2"):
@@ -136,8 +136,6 @@ def render_tab2() -> None:
                     ensure_tab2_calculated()
                     st.rerun()
         with m_col3:
-            st.write("")
-            st.write("")
             if st.button("🔄 Nạp lại 3 công thức mẫu", key="btn_reset_tab2", use_container_width=True):
                 st.session_state["df_oral_dict"] = get_demo_oral_dict()
                 st.session_state["df_diss_dict"] = get_demo_dissolution_dict()
@@ -254,7 +252,7 @@ def render_tab2() -> None:
     )
 
     with st.expander("🧪 Khớp Mô hình Dược động học Ngăn Đường uống (1, 2, 3 ngăn Hấp thu Bậc 1 ± T_lag)", expanded=False):
-        oc1, oc2, oc3, oc4 = st.columns([1.3, 1.1, 0.9, 1.0])
+        oc1, oc2, oc3, oc4 = st.columns([1.3, 1.1, 0.9, 1.0], vertical_alignment="bottom")
         with oc1:
             sel_form_comp = st.selectbox("Chọn công thức:", options=form_names, key="ui_tab2_comp_form")
         with oc2:
@@ -262,7 +260,6 @@ def render_tab2() -> None:
         with oc3:
             use_tlag_oral = st.checkbox("Có thời gian trễ hấp thu (T_lag)", value=True, key="ui_tab2_oral_tlag")
         with oc4:
-            st.write("")
             run_oral_fit = st.button("Khớp Mô hình Ngăn", key="btn_fit_oral_comp", type="secondary", use_container_width=True)
 
         fit_key = f"{sel_form_comp}_{sel_n_comp_oral}_{use_tlag_oral}"
@@ -301,7 +298,7 @@ def render_tab2() -> None:
         "và **Giải chập Số học** (Phương trình tích phân Volterra bậc thang có điều chuẩn Tikhonov)."
     )
 
-    dc1, dc2, dc3 = st.columns([1.35, 1.1, 1.2])
+    dc1, dc2, dc3 = st.columns([1.35, 1.1, 1.2], vertical_alignment="bottom")
     with dc1:
         cur_dm = st.session_state.get("selected_deconv_method", DECONV_METHODS[0])
         dm_idx = DECONV_METHODS.index(cur_dm) if cur_dm in DECONV_METHODS else 0
