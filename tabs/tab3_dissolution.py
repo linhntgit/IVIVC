@@ -9,6 +9,7 @@ from typing import Dict, Any
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
+from core.consistency import calculation
 
 from components.persistent_data_editor import render_persistent_editor
 from components.plot_utils import style_plotly_figure
@@ -28,6 +29,7 @@ DISS_MODEL_CHOICES = [
 ]
 
 
+@calculation('diss', memo=False)
 def ensure_tab3_fitted() -> None:
     """Đảm bảo ma trận f1/f2 và 6 mô hình động học hòa tan đã được khớp sẵn."""
     if st.session_state.get("calibration_dissolution_stage") is None:
@@ -83,7 +85,7 @@ def render_tab3() -> None:
         st.markdown("#### 📋 Bảng dữ liệu Hòa tan In Vitro (% Hòa tan)")
         btn_c1, btn_c2 = st.columns(2)
         with btn_c1:
-            if st.button("🔄 Nạp dữ liệu mẫu hòa tan", key="btn_demo_tab3", use_container_width=True):
+            if st.button("🔄 Nạp dữ liệu mẫu hòa tan", key="btn_demo_tab3", width="stretch"):
                 st.session_state["df_diss_dict"] = get_demo_dissolution_dict()
                 for fk in st.session_state["df_diss_dict"]:
                     bump_editor_version(f"editor_tab3_diss_{fk}")
@@ -92,7 +94,7 @@ def render_tab3() -> None:
                 ensure_tab3_fitted()
                 st.rerun()
         with btn_c2:
-            if st.button("🚀 Tính f2, MDT & Khớp 6 Mô hình", key="btn_fit_tab3", type="primary", use_container_width=True):
+            if st.button("🚀 Tính f2, MDT & Khớp 6 Mô hình", key="btn_fit_tab3", type="primary", width="stretch"):
                 st.session_state["calibration_dissolution_stage"] = None
                 ensure_tab3_fitted()
                 st.toast("Đã tính xong ma trận f2, MDT_vitro và khớp 6 mô hình hòa tan!", icon="✅")
@@ -146,7 +148,7 @@ def render_tab3() -> None:
         fig_diss.update_xaxes(title_text="Thời gian t_vitro (h)")
         fig_diss.update_yaxes(title_text="Phần trăm hòa tan %F_diss (%)", range=[0, 105])
         style_plotly_figure(fig_diss, height=400, legend_y=-0.22, bottom_margin=75)
-        st.plotly_chart(fig_diss, use_container_width=True)
+        st.plotly_chart(fig_diss, width="stretch")
 
     st.divider()
 
@@ -154,16 +156,16 @@ def render_tab3() -> None:
     with c_f2:
         st.markdown("#### 📏 1. Đánh giá Độ tương đồng và Khác biệt Hòa tan (f1 & f2) theo Hướng dẫn FDA")
         st.caption("Tiêu chuẩn FDA xây dựng IVIVC: Các công thức cần có tốc độ giải phóng khác biệt rõ rệt (**$f_2 < 50$** hoặc chênh lệch trung bình $\\ge 10\\%$).")
-        st.dataframe(diss_stage["pair_df"], use_container_width=True, hide_index=True)
+        st.dataframe(diss_stage["pair_df"], width="stretch", hide_index=True)
 
     with c_mdt:
         st.markdown("#### ⏱️ 2. Thời gian Hòa tan Trung bình (MDT_vitro - Phương pháp Diện tích ABC)")
-        st.caption("Giá trị $MDT_{vitro}$ được tự động truyền sang **Tab 4 (Mức B - Level B Correlation)**.")
-        st.dataframe(diss_stage["mdt_summary_df"], use_container_width=True, hide_index=True)
+        st.caption("Giá trị $MDT_{vitro}$ được tự động truyền sang **Phân hệ 4 (Mức B — Level B Correlation)**.")
+        st.dataframe(diss_stage["mdt_summary_df"], width="stretch", hide_index=True)
 
     st.divider()
 
-    st.markdown("#### 🏆 3. Bảng Xếp hạng 6 Mô hình Động học Hòa tan & Chọn Hàm Đại diện cho Tab 4")
+    st.markdown("#### 🏆 3. Bảng Xếp hạng 6 Mô hình Động học Hòa tan & Chọn Hàm Đại diện cho Phân hệ 4")
     sel_col1, sel_col2 = st.columns([0.36, 0.64], gap="medium")
 
     with sel_col1:
@@ -172,7 +174,7 @@ def render_tab3() -> None:
             options=form_names,
             key="ui_tab3_inspect_form",
         )
-        st.markdown("**Chọn Mô hình Đại diện truyền sang Tab 4 (IVIVC):**")
+        st.markdown("**Chọn Mô hình Đại diện truyền sang Phân hệ 4 (IVIVC):**")
         for f_name in form_names:
             best_m = by_form[f_name]["best_model_name"]
             cur_locked = st.session_state["locked_diss_models"].get(f_name, {}).get("model_name", best_m)
@@ -206,7 +208,7 @@ def render_tab3() -> None:
                     "BIC": "{:.2f}",
                 }
             ),
-            use_container_width=True,
+            width="stretch",
             hide_index=True,
         )
         st.warning(
@@ -238,7 +240,7 @@ def render_tab3() -> None:
         fig_6m.update_xaxes(title_text="Thời gian (h)")
         fig_6m.update_yaxes(title_text="% Hòa tan (%)", range=[0, 108])
         style_plotly_figure(fig_6m, height=340, legend_y=-0.24, bottom_margin=78)
-        st.plotly_chart(fig_6m, use_container_width=True)
+        st.plotly_chart(fig_6m, width="stretch")
 
     with st.expander(f"🔍 Xem bảng tính chi tiết từng bước: Thời gian Hòa tan Trung bình MDT_vitro ({inspect_form} - Hộp trắng Toán học)"):
         mdt_info = form_res["mdt_info"]
@@ -247,4 +249,4 @@ def render_tab3() -> None:
             f"$F_{{\\infty}} = {mdt_info['F_inf']:.2f}\\% \\implies "
             f"MDT_{{vitro}} = \\frac{{ABC}}{{F_{{\\infty}}}} = {mdt_info['MDT_vitro']:.3f}\\text{{ h}}$."
         )
-        st.dataframe(mdt_info["step_df"], use_container_width=True, hide_index=True)
+        st.dataframe(mdt_info["step_df"], width="stretch", hide_index=True)

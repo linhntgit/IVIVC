@@ -909,7 +909,7 @@ def generate_word_report_bytes() -> bytes:
         doc,
         f"Hệ thống so sánh đồng thời 3 phương pháp giải chập: Wagner-Nelson (1 ngăn), Loo-Riegelman (2 ngăn - công thức Proost 1985) "
         f"và Numerical Deconvolution (Phương trình Volterra kết hợp điều chuẩn Tikhonov). "
-        f"Phương pháp được chọn truyền sang Tab 4 (IVIVC) là: **{st.session_state.get('selected_deconv_method', 'Loo-Riegelman')}**."
+        f"Phương pháp được chọn truyền sang Phân hệ 4 (IVIVC) là: **{st.session_state.get('selected_deconv_method', 'Loo-Riegelman')}**."
     )
 
     fig2 = _build_tab2_figure()

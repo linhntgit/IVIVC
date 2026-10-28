@@ -27,9 +27,18 @@ def preserve_persistent_keys() -> None:
     Sao lưu các khóa điều khiển bắt đầu bằng 'persist_' ở đầu mỗi lần chạy script
     để ngăn Streamlit thu hồi trạng thái widget khi ẩn/hiện hoặc chuyển phân hệ.
     """
+    excluded = {'ui_load_project_json', 'ui_vbe_upload_summary', 'ui_vbe_upload_indiv'}
+    saved = st.session_state.setdefault('_ui_values', {})
+    for key in excluded:
+        saved.pop(key, None)
     for key in list(st.session_state.keys()):
-        if key.startswith("persist_"):
+        if key.startswith('ui_') and key not in excluded:
+            saved[key] = st.session_state[key]
+        if key.startswith('persist_'):
             st.session_state[key] = st.session_state[key]
+    for key, value in saved.items():
+        if key not in st.session_state:
+            st.session_state[key] = value
 
 
 def init_session_state() -> None:
@@ -37,12 +46,28 @@ def init_session_state() -> None:
     Khởi tạo tập trung tất cả biến trạng thái và bảng dữ liệu gốc trong st.session_state.
     Tuyệt đối không ghi đè hoặc xóa các kết quả đã tính toán nếu đã tồn tại.
     """
+    # Remove only transient upload-widget state left by older persistence code.
+    # Committed project data lives in the domain keys and is unaffected.
+    if st.session_state.get('_widget_storage_schema') != 2:
+        for key in ('ui_load_project_json', 'ui_vbe_upload_summary', 'ui_vbe_upload_indiv'):
+            st.session_state.pop(key, None)
+        st.session_state['_widget_storage_schema'] = 2
     preserve_persistent_keys()
+    if st.session_state.pop('_reset_ui_pending', False):
+        st.session_state['_ui_values'] = {}
+        for key in list(st.session_state):
+            if key.startswith(('ui_', 'upload_', 'editor_', '_editor_', '_export_', '_ver_')):
+                st.session_state.pop(key, None)
+        st.session_state.pop('_numerical_cache', None)
+    if st.session_state.pop('_sync_help_toggle_pending', False):
+        st.session_state['ui_top_help_toggle'] = bool(st.session_state.get('show_help_pane', True))
+    if st.session_state.get('_state_initialized'):
+        return
 
     defaults: Dict[str, Any] = {
         # Cấu hình giao diện & thông tin đào tạo, người thực hiện
         "show_help_pane": True,
-        "active_tab": "Tab 1: PK Tĩnh mạch / Tham chiếu (UIR)",
+        "active_tab": "Phân hệ 1: PK Tĩnh mạch / Tham chiếu (UIR)",
         "institution_name": "Trường Đại học Dược Hà Nội",
         "department_name": "Bào chế và Công nghệ dược phẩm",
         "instructor_name": "Nguyễn Trần Linh",
@@ -180,12 +205,15 @@ def init_session_state() -> None:
     for k, v in defaults.items():
         if k not in st.session_state:
             st.session_state[k] = v
+    st.session_state['_state_initialized'] = True
 
 
 def bump_editor_version(editor_key: str) -> None:
     """Tăng bộ đếm phiên bản của bảng dữ liệu để làm mới st.data_editor an toàn."""
     ver_key = f"_ver_{editor_key}"
     st.session_state[ver_key] = st.session_state.get(ver_key, 0) + 1
+    st.session_state.pop(f'_editor_draft_{editor_key}', None)
+    st.session_state.pop(f'_editor_invalid_{editor_key}', None)
 
 
 def reset_all_to_demo() -> None:
@@ -198,19 +226,8 @@ def reset_all_to_demo() -> None:
     st.session_state["project_title"] = "Nghiên cứu Thiết lập & Thẩm định Tương quan IVIVC Viên nén Giải phóng Kéo dài"
 
     # Xóa các widget keys đã khởi tạo để tránh StreamlitAPIException; khi rerun các widget sẽ tự lấy lại base state
-    for ui_key in (
-        "ui_institution_name",
-        "ui_department_name",
-        "ui_instructor_name",
-        "ui_student_name",
-        "ui_student_id",
-        "ui_proj_title",
-        "ui_du",
-        "ui_cu",
-        "ui_tu",
-    ):
-        st.session_state.pop(ui_key, None)
-
+    st.session_state['_reset_ui_pending'] = True
+    st.session_state['_calculation_versions'] = {}
     st.session_state["iv_route"] = "Tiêm tĩnh mạch nhanh (IV Bolus)"
     st.session_state["iv_dose"] = 100.0
     st.session_state["iv_t_inf"] = 1.0
@@ -271,7 +288,12 @@ def _deserialize_item(obj: Any) -> Any:
             return pd.DataFrame(obj["data"])
         if obj.get("__type__") == "ndarray":
             return np.array(obj["data"], dtype=float)
-        return {k: _deserialize_item(v) for k, v in obj.items()}
+        restored = {k: _deserialize_item(v) for k, v in obj.items()}
+        # JSON object keys are strings; compartment models are indexed by int.
+        models = restored.get('models')
+        if isinstance(models, dict) and models and set(models) <= {'1', '2', '3'}:
+            restored['models'] = {int(k): v for k, v in models.items()}
+        return restored
     if isinstance(obj, list):
         return [_deserialize_item(x) for x in obj]
     return obj
@@ -396,7 +418,8 @@ def export_project_json() -> str:
     Xuất toàn bộ dữ liệu bảng, cấu hình, thông số mô hình đã khóa và các kết quả đã tính toán
     trong st.session_state ra chuỗi JSON (cho phép xem lại ngay sau khi tải lại mà không bắt buộc fit/mô phỏng lại).
     """
-    payload = {"app_version": "2.0.0", "state": {}, "stages": {}, "locked_models_summary": {}}
+    payload = {"app_version": "2.1.0", "state": {}, "stages": {}, "locked_models_summary": {},
+               "calculation_versions": dict(st.session_state.get('_calculation_versions', {}))}
     for k in EXPORTABLE_KEYS:
         if k in st.session_state:
             payload["state"][k] = _serialize_item(st.session_state[k])
@@ -436,10 +459,14 @@ def import_project_json(json_str: str) -> bool:
         if k in EXPORTABLE_KEYS:
             val = _deserialize_item(v)
             st.session_state[k] = val
-            ui_key = f"ui_{k}"
-            st.session_state.pop(ui_key, None)
+    st.session_state['_reset_ui_pending'] = True
+    st.session_state['_calculation_versions'] = data.get('calculation_versions', {})
 
     stages_dict = data.get("stages", {})
+    # Never retain results from the previously open project for omitted stages.
+    for stage_k in CALCULATED_STAGE_KEYS:
+        st.session_state[stage_k] = {} if stage_k == 'locked_diss_models' else None
+    st.session_state['oral_comp_fit_stage'] = {}
     if isinstance(stages_dict, dict) and len(stages_dict) > 0:
         for sk in CALCULATED_STAGE_KEYS:
             if sk in stages_dict:

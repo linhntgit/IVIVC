@@ -17,6 +17,7 @@ import pandas as pd
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 import streamlit as st
+from core.consistency import calculation, session_cached, input_signature
 
 from components.persistent_data_editor import render_persistent_editor
 from components.plot_utils import style_plotly_figure
@@ -40,6 +41,18 @@ from data.sample_datasets import get_demo_vbe_dissolution_df
 from tabs.tab4_ivivc_levels import ensure_tab4_calculated
 from tabs.tab5_validation import ensure_tab5_validated
 
+# Changing a statistical rule need not refit or resimulate identical inputs.
+evaluate_regulatory_f1_f2 = session_cached(evaluate_regulatory_f1_f2)
+fit_vbe_dissolution_models = session_cached(fit_vbe_dissolution_models)
+simulate_vbe_trials_with_ivivc = session_cached(simulate_vbe_trials_with_ivivc, ignore=('progress_callback',))
+compute_vbe_individual_nca = session_cached(compute_vbe_individual_nca)
+evaluate_regulatory_be_statistics = session_cached(evaluate_regulatory_be_statistics)
+
+
+def _sync_regulatory_widget(source, target):
+    # These controls edit one setting. Synchronize before either is rendered.
+    st.session_state[target] = st.session_state[source]
+
 
 def ensure_tab7_initialized() -> None:
     """Đảm bảo toàn bộ kết quả 7 bước của Tab 7 luôn sẵn sàng ngay khi mở ứng dụng."""
@@ -53,10 +66,12 @@ def ensure_tab7_initialized() -> None:
         run_full_vbe_pipeline(show_progress=False)
 
 
+@calculation('vbe', memo=True)
 def run_full_vbe_pipeline(show_progress: bool = False) -> None:
     """Thực thi tuần tự chuỗi 7 bước VBE và lưu kết quả vào st.session_state['vbe_stage']."""
     ensure_tab4_calculated()
     ensure_tab5_validated()
+    st.session_state.pop('_vbe_input_error', None)
 
     # Bước 1: Kiểm tra dữ liệu hòa tan R & T
     t_unit = st.session_state.get("vbe_diss_time_unit", "Giờ (h)")
@@ -151,8 +166,14 @@ def run_full_vbe_pipeline(show_progress: bool = False) -> None:
     )
     try:
         pk_times = [float(x.strip()) for x in samp_str.split(",") if x.strip() != ""]
-    except Exception:
-        pk_times = [0.0, 0.5, 1.0, 1.5, 2.0, 3.0, 4.0, 6.0, 8.0, 10.0, 12.0, 16.0, 20.0, 24.0, 30.0, 36.0]
+        if len(pk_times) < 3 or not np.isfinite(pk_times).all() or min(pk_times) < 0 or any(b <= a for a, b in zip(pk_times, pk_times[1:])):
+            raise ValueError('Cần ít nhất 3 mốc không âm, tăng dần và không trùng nhau.')
+    except (ValueError, TypeError) as exc:
+        message = f'Lịch lấy mẫu PK chưa hợp lệ: {exc}. Hãy sửa lịch và nhấn Cập nhật & Chạy Chuỗi VBE.'
+        st.session_state['_vbe_input_error'] = message
+        st.session_state['vbe_stage'] = {'is_ready': False, 'step1_validation': val_res}
+        st.error(message)
+        return
 
     prog_bar = st.progress(0.0, text="Đang chạy mô phỏng các thử nghiệm lâm sàng ảo...") if show_progress else None
 
@@ -211,6 +232,7 @@ def run_full_vbe_pipeline(show_progress: bool = False) -> None:
         is_nti_drug=is_nti,
     )
 
+    st.session_state["vbe_sensitivity_df"] = None
     st.session_state["vbe_stage"] = {
         "is_ready": True,
         "step1_validation": val_res,
@@ -308,13 +330,13 @@ def render_tab7() -> None:
             sel_eb = st.selectbox("Thanh sai số trên đồ thị:", options=err_modes, index=eb_idx, key="ui_vbe_err_mode")
             st.session_state["vbe_error_bar_mode"] = sel_eb
         with s1_c3:
-            if st.button("🔄 Nạp Dữ liệu Mẫu R & T", use_container_width=True, key="btn_vbe_demo_diss"):
+            if st.button("🔄 Nạp Dữ liệu Mẫu R & T", width="stretch", key="btn_vbe_demo_diss"):
                 st.session_state["df_vbe_diss"] = get_demo_vbe_dissolution_df()
                 bump_editor_version("editor_vbe_diss")
                 run_full_vbe_pipeline(show_progress=False)
                 st.rerun()
         with s1_c4:
-            if st.button("🚀 Cập nhật & Chạy Chuỗi VBE", type="primary", use_container_width=True, key="btn_vbe_run_s1"):
+            if st.button("🚀 Cập nhật & Chạy Chuỗi VBE", type="primary", width="stretch", key="btn_vbe_run_s1"):
                 run_full_vbe_pipeline(show_progress=True)
                 st.toast("Đã cập nhật dữ liệu hòa tan và chạy lại toàn bộ chuỗi mô phỏng VBE!", icon="✅")
 
@@ -392,7 +414,7 @@ def render_tab7() -> None:
                     data=template_csv,
                     file_name="Mau_Du_Lieu_Hoa_Tan_VBE_RT.csv",
                     mime="text/csv",
-                    use_container_width=True,
+                    width="stretch",
                 )
 
         col_ed, col_plt = st.columns([0.48, 0.52], gap="medium")
@@ -461,7 +483,7 @@ def render_tab7() -> None:
                 fig_s1.update_xaxes(title_text="Thời gian Hòa tan Quy đổi (h)")
                 fig_s1.update_yaxes(title_text="% Hòa tan Thực nghiệm (%)", range=[0, 108])
                 style_plotly_figure(fig_s1, height=380, legend_y=-0.22, bottom_margin=75)
-                st.plotly_chart(fig_s1, use_container_width=True)
+                st.plotly_chart(fig_s1, width="stretch")
 
     # ==========================================================================
     # BƯỚC 2: SO SÁNH TƯƠNG ĐỒNG HÒA TAN BẰNG f1 VÀ f2 (FDA & EMA)
@@ -482,6 +504,8 @@ def render_tab7() -> None:
                 options=REGULATORY_AUTHORITIES,
                 index=reg_idx,
                 key="ui_vbe_reg_mode_s2",
+                on_change=_sync_regulatory_widget,
+                args=('ui_vbe_reg_mode_s2', 'ui_vbe_reg_mode_s7'),
             )
             if sel_reg != st.session_state.get("vbe_regulatory_mode"):
                 st.session_state["vbe_regulatory_mode"] = sel_reg
@@ -529,7 +553,7 @@ def render_tab7() -> None:
             tb_l, tb_r = st.columns([0.48, 0.52], gap="medium")
             with tb_l:
                 st.markdown("**1. Bảng Kiểm tra Các Tiêu chí Pháp quy (FDA / EMA Criteria Checklist):**")
-                st.dataframe(f1f2["criteria_df"], use_container_width=True, hide_index=True)
+                st.dataframe(f1f2["criteria_df"], width="stretch", hide_index=True)
             with tb_r:
                 st.markdown("**2. Bảng Chi tiết Từng Mốc Thời gian & Trạng thái Chọn Tính f1/f2:**")
                 st.dataframe(
@@ -545,7 +569,7 @@ def render_tab7() -> None:
                             "Được chọn tính f1/f2",
                         ]
                     ],
-                    use_container_width=True,
+                    width="stretch",
                     hide_index=True,
                 )
 
@@ -557,7 +581,7 @@ def render_tab7() -> None:
         st.caption(
             "Khớp độc lập đường cong hòa tan của **Reference (R)** và **Test (T)** bằng 6 phương trình động học hòa tan có ràng buộc vật lý: "
             "**Weibull, Hill (Sigmoid Emax), Wagner (Bậc 1), Korsmeyer-Peppas, Higuchi, Makoid-Banakar**. "
-            "Hàm hòa tan được chọn ở bước này sẽ truyền trực tiếp vào **Mô hình Level A IVIVC đã khóa ở Tab 4** (tuyệt đối không khớp lại IVIVC)."
+            "Hàm hòa tan được chọn ở bước này sẽ truyền trực tiếp vào **Mô hình Level A IVIVC đã khóa ở Phân hệ 4** (tuyệt đối không khớp lại IVIVC)."
         )
 
         s3_c1, s3_c2, s3_c3, s3_c4 = st.columns(4, vertical_alignment="bottom")
@@ -621,7 +645,7 @@ def render_tab7() -> None:
             t_mod = vbe["t_model_info"]
 
             st.markdown("**🏆 Bảng Tổng hợp Tham số & Chẩn đoán Độ phù hợp 6 Mô hình Hòa tan (RMSE, R², AIC, AICc, BIC):**")
-            st.dataframe(fit_res["diagnostics_df"], use_container_width=True, hide_index=True)
+            st.dataframe(fit_res["diagnostics_df"], width="stretch", hide_index=True)
 
             eq_l, eq_r = st.columns(2)
             with eq_l:
@@ -727,7 +751,7 @@ def render_tab7() -> None:
             fig_fit.update_xaxes(title_text="Thời gian (h)", row=1, col=3)
             fig_fit.update_yaxes(title_text="Phần dư có trọng số (WRES)", row=1, col=3)
             style_plotly_figure(fig_fit, height=400, legend_y=-0.24, bottom_margin=85)
-            st.plotly_chart(fig_fit, use_container_width=True)
+            st.plotly_chart(fig_fit, width="stretch")
 
     # ==========================================================================
     # BƯỚC 4: THIẾT KẾ NGHIÊN CỨU TƯƠNG ĐƯƠNG SINH HỌC ẢO (VIRTUAL BE DESIGN)
@@ -806,7 +830,7 @@ def render_tab7() -> None:
             st.session_state["vbe_n_trials"] = int(ntrials_val)
         with d_r2c4:
             dose_in = st.number_input(
-                f"Liều dùng ({st.session_state.get('dose_unit', 'mg')}):",
+                "Liều dùng (mg):",
                 min_value=0.1,
                 max_value=2000.0,
                 value=float(st.session_state.get("vbe_dose_mg", 100.0)),
@@ -902,7 +926,7 @@ def render_tab7() -> None:
                 )
                 st.session_state["vbe_residual_error_cv"] = float(res_in)
 
-        if st.button("🚀 Áp dụng Thiết kế & Chạy Mô phỏng Thử nghiệm VBE", type="primary", use_container_width=True, key="btn_vbe_run_s4"):
+        if st.button("🚀 Áp dụng Thiết kế & Chạy Mô phỏng Thử nghiệm VBE", type="primary", width="stretch", key="btn_vbe_run_s4"):
             run_full_vbe_pipeline(show_progress=True)
             vbe = st.session_state["vbe_stage"]
             st.toast("Đã chạy xong mô phỏng thử nghiệm lâm sàng ảo theo thiết kế mới!", icon="🧬")
@@ -916,7 +940,7 @@ def render_tab7() -> None:
                 f"Phân bổ trình tự: `{des_obj['sequence_counts']}` | "
                 f"$\\sigma_{{BSV}} = {var_seg['sigma_bsv']:.4f}$, $\\sigma_{{WSV,R,sys}} = {var_seg['sigma_wsv_R_systemic']:.4f}$, $\\sigma_{{WSV,T,sys}} = {var_seg['sigma_wsv_T_systemic']:.4f}$."
             )
-            st.dataframe(des_obj["schedule_df"].head(24), use_container_width=True, hide_index=True, height=220)
+            st.dataframe(des_obj["schedule_df"].head(24), width="stretch", hide_index=True, height=220)
 
     # ==========================================================================
     # BƯỚC 5: MÔ PHỎNG ĐƯỜNG CONG CPLASMA CÁ THỂ QUA MÔ HÌNH LEVEL A IVIVC
@@ -932,10 +956,10 @@ def render_tab7() -> None:
 
             st.info(
                 f"🔗 **Chuỗi Mô hình Đang Liên kết Thực tế (Provenance & Model Lineage):** \n"
-                f"- **Đáp ứng xung hệ thống (Tab 1):** `{locked_uir['model_name']}` ($t_{{1/2}} = {app_chk['t_half_systemic_h']:.2f}\\text{{ h}}$, Washout tối thiểu khuyến nghị $\\ge {app_chk['min_washout_recommended_h']:.1f}\\text{{ h}}$) \n"
-                f"- **Phương trình Levy Plot (Tab 4):** `{levy_eq}` \n"
-                f"- **Phương trình Tương quan Level A (Tab 4):** `{la_eq}` ($F_{{tb}} = {locked_ivivc['mean_F_bioavail']:.3f}$) \n"
-                f"- **Trạng thái Thẩm định Mô hình (Tab 5):** `{app_chk['validation_status']}`"
+                f"- **Đáp ứng xung hệ thống (Phân hệ 1):** `{locked_uir['model_name']}` ($t_{{1/2}} = {app_chk['t_half_systemic_h']:.2f}\\text{{ h}}$, Washout tối thiểu khuyến nghị $\\ge {app_chk['min_washout_recommended_h']:.1f}\\text{{ h}}$) \n"
+                f"- **Phương trình Levy Plot (Phân hệ 4):** `{levy_eq}` \n"
+                f"- **Phương trình Tương quan Level A (Phân hệ 4):** `{la_eq}` ($F_{{tb}} = {locked_ivivc['mean_F_bioavail']:.3f}$) \n"
+                f"- **Trạng thái Thẩm định Mô hình (Phân hệ 5):** `{app_chk['validation_status']}`"
             )
             for w_app in app_chk["warnings"]:
                 st.warning(f"⚠️ {w_app}")
@@ -1049,10 +1073,10 @@ def render_tab7() -> None:
             fig_sim.update_xaxes(title_text="Thời gian Lấy mẫu (h)", row=1, col=3)
             fig_sim.update_yaxes(title_text="Nồng độ C_plasma Cá thể (mg/L)", row=1, col=3)
             style_plotly_figure(fig_sim, height=410, legend_y=-0.24, bottom_margin=85)
-            st.plotly_chart(fig_sim, use_container_width=True)
+            st.plotly_chart(fig_sim, width="stretch")
 
             st.markdown("**📋 Bảng Dữ liệu Nồng độ Huyết tương Mô phỏng Định dạng Chuẩn (Long-Format Simulation Dataset):**")
-            st.dataframe(cp_df.head(300), use_container_width=True, hide_index=True, height=260)
+            st.dataframe(cp_df.head(300), width="stretch", hide_index=True, height=260)
             st.download_button(
                 "⬇️ Tải xuống Dữ liệu Nồng độ Cá thể (.csv)",
                 data=cp_df.to_csv(index=False).encode("utf-8-sig"),
@@ -1085,7 +1109,7 @@ def render_tab7() -> None:
                 key="ui_vbe_lloq",
             )
         with nca_c3:
-            if st.button("🔄 Tính lại NCA Cá thể", use_container_width=True, key="btn_vbe_recalc_nca"):
+            if st.button("🔄 Tính lại NCA Cá thể", width="stretch", key="btn_vbe_recalc_nca"):
                 st.session_state["vbe_nca_method"] = sel_nm
                 st.session_state["vbe_lloq"] = float(lloq_in)
                 run_full_vbe_pipeline(show_progress=False)
@@ -1134,10 +1158,10 @@ def render_tab7() -> None:
             fig_nca.update_yaxes(title_text="AUC0-t (mg·h/L)", row=1, col=2)
             fig_nca.update_yaxes(title_text="AUC0-inf (mg·h/L)", row=1, col=3)
             style_plotly_figure(fig_nca, height=370, legend_y=-0.20, bottom_margin=65)
-            st.plotly_chart(fig_nca, use_container_width=True)
+            st.plotly_chart(fig_nca, width="stretch")
 
             st.markdown("**📋 Bảng Thông số Dược động học Không ngăn Cá thể (Individual Subject-Level NCA Table):**")
-            st.dataframe(nca_df, use_container_width=True, hide_index=True, height=280)
+            st.dataframe(nca_df, width="stretch", hide_index=True, height=280)
             st.download_button(
                 "⬇️ Tải xuống Bảng NCA Cá thể (.csv)",
                 data=nca_df.to_csv(index=False).encode("utf-8-sig"),
@@ -1163,6 +1187,8 @@ def render_tab7() -> None:
                 options=REGULATORY_AUTHORITIES,
                 index=REGULATORY_AUTHORITIES.index(cur_reg7) if cur_reg7 in REGULATORY_AUTHORITIES else 0,
                 key="ui_vbe_reg_mode_s7",
+                on_change=_sync_regulatory_widget,
+                args=('ui_vbe_reg_mode_s7', 'ui_vbe_reg_mode_s2'),
             )
         with b7_c2:
             df_types = [
@@ -1234,7 +1260,7 @@ def render_tab7() -> None:
                 )
 
             st.markdown("**1. Bảng Kết quả Hai Kiểm định Một Phía (TOST — Khoảng tin cậy 90%) Chi tiết (Thử nghiệm #1 & Toàn bộ Chỉ tiêu):**")
-            st.dataframe(be_st["trial1_endpoint_df"], use_container_width=True, hide_index=True)
+            st.dataframe(be_st["trial1_endpoint_df"], width="stretch", hide_index=True)
 
             # Biểu đồ Forest Plot của GMR & 90% CI qua các thử nghiệm ảo
             ep_df = be_st["endpoint_details_df"]
@@ -1282,10 +1308,10 @@ def render_tab7() -> None:
                         fig_be.update_xaxes(title_text=f"GMR & 90% CI — {ep_name} (%)", range=[70, 138], row=1, col=c_idx)
 
                 style_plotly_figure(fig_be, height=390, legend_y=-0.22, bottom_margin=75)
-                st.plotly_chart(fig_be, use_container_width=True)
+                st.plotly_chart(fig_be, width="stretch")
 
             st.markdown("**2. Bảng Tổng hợp Kết quả Từng Thử nghiệm Ảo (Trial-Level Summary Table):**")
-            st.dataframe(be_st["trial_summary_df"], use_container_width=True, hide_index=True, height=240)
+            st.dataframe(be_st["trial_summary_df"], width="stretch", hide_index=True, height=240)
 
             # ==================================================================
             # 3. BẢNG PHÂN TÍCH PHƯƠNG SAI ANOVA, CV VÀ LỰC THỐNG KÊ TOST (POWER %)
@@ -1346,7 +1372,7 @@ def render_tab7() -> None:
 
                 if ep_anova.get("is_valid", False):
                     st.markdown(f"**Bảng Phân tích Phương sai ANOVA (Mô hình Log-Linear Model — {sel_anova_ep}):**")
-                    st.dataframe(ep_anova["anova_table"], use_container_width=True, hide_index=True)
+                    st.dataframe(ep_anova["anova_table"], width="stretch", hide_index=True)
                 else:
                     st.info(f"Không có dữ liệu ANOVA hợp lệ cho chỉ tiêu {sel_anova_ep}.")
 
@@ -1363,7 +1389,7 @@ def render_tab7() -> None:
                 )
                 tmax_st = be_st.get("trial1_tmax_nonpar", {})
                 if tmax_st.get("is_valid", False):
-                    st.dataframe(tmax_st["summary_df"], use_container_width=True, hide_index=True)
+                    st.dataframe(tmax_st["summary_df"], width="stretch", hide_index=True)
                     hl_val = tmax_st.get("hl_est", np.nan)
                     ci90_v = tmax_st.get("ci90", (np.nan, np.nan))
                     p_val = tmax_st.get("p_val", np.nan)
@@ -1420,7 +1446,7 @@ def render_tab7() -> None:
                     # Bảng Phân tích độ nhạy
                     if not ep_out.get("sensitivity_df", pd.DataFrame()).empty:
                         st.markdown(f"**Bảng Phân tích Độ nhạy Đánh giá Tương đương Sinh học (Sensitivity Analysis — {sel_out_ep}):**")
-                        st.dataframe(ep_out["sensitivity_df"], use_container_width=True, hide_index=True)
+                        st.dataframe(ep_out["sensitivity_df"], width="stretch", hide_index=True)
 
                     # Bảng chẩn đoán phần dư chi tiết
                     with st.expander(f"📋 Xem Bảng Chẩn đoán Phần dư Chi tiết từng Quan sát ({sel_out_ep})", expanded=False):
@@ -1435,9 +1461,9 @@ def render_tab7() -> None:
                                 (diag_df["Cảnh báo Studentized (|r| > 3.0)"] != "Normal")
                                 | (diag_df["Cảnh báo Tukey IQR (Hiệu số T-R)"] != "Normal")
                             ]
-                            st.dataframe(filtered_diag, use_container_width=True, hide_index=True)
+                            st.dataframe(filtered_diag, width="stretch", hide_index=True)
                         else:
-                            st.dataframe(diag_df, use_container_width=True, hide_index=True)
+                            st.dataframe(diag_df, width="stretch", hide_index=True)
                 else:
                     st.info(f"Chưa có dữ liệu chẩn đoán sai số thô cho chỉ tiêu {sel_out_ep}.")
 
@@ -1462,7 +1488,7 @@ def render_tab7() -> None:
                             n_trials_per_scenario=5,
                         )
                 if st.session_state.get("vbe_sensitivity_df") is not None:
-                    st.dataframe(st.session_state["vbe_sensitivity_df"], use_container_width=True, hide_index=True)
+                    st.dataframe(st.session_state["vbe_sensitivity_df"], width="stretch", hide_index=True)
 
             # Xuất dữ liệu kết quả VBE
             dl1, dl2, dl3 = st.columns(3)
@@ -1472,7 +1498,7 @@ def render_tab7() -> None:
                     data=be_st["endpoint_details_df"].to_csv(index=False).encode("utf-8-sig"),
                     file_name="VBE_Endpoint_Statistical_Results.csv",
                     mime="text/csv",
-                    use_container_width=True,
+                    width="stretch",
                 )
             with dl2:
                 st.download_button(
@@ -1480,23 +1506,28 @@ def render_tab7() -> None:
                     data=be_st["trial_summary_df"].to_csv(index=False).encode("utf-8-sig"),
                     file_name="VBE_Trial_Level_Summary.csv",
                     mime="text/csv",
-                    use_container_width=True,
+                    width="stretch",
                 )
             with dl3:
-                buf_xlsx = io.BytesIO()
-                with pd.ExcelWriter(buf_xlsx, engine="openpyxl") as writer:
-                    vbe["step1_validation"]["df_clean"].to_excel(writer, sheet_name="1_Dissolution_RT", index=False)
-                    vbe["step2_f1f2"]["criteria_df"].to_excel(writer, sheet_name="2_f1_f2_Criteria", index=False)
-                    vbe["step3_fitting"]["diagnostics_df"].to_excel(writer, sheet_name="3_Dissolution_Fit_6Models", index=False)
-                    vbe["step6_nca_df"].to_excel(writer, sheet_name="6_Subject_NCA", index=False)
-                    be_st["endpoint_details_df"].to_excel(writer, sheet_name="7_BE_Statistics", index=False)
-                    be_st["trial_summary_df"].to_excel(writer, sheet_name="7_Trial_Summary_PBE", index=False)
-                    if be_st.get("trial1_tmax_nonpar", {}).get("is_valid", False):
-                        be_st["trial1_tmax_nonpar"]["summary_df"].to_excel(writer, sheet_name="7_Tmax_Nonparametric", index=False)
-                st.download_button(
-                    "📊 Xuất Toàn bộ Kết quả VBE (.xlsx)",
-                    data=buf_xlsx.getvalue(),
-                    file_name="Bao_Cao_Ket_Qua_VBE_Tab7.xlsx",
-                    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                    use_container_width=True,
-                )
+                current_version = input_signature('vbe')
+                synced = st.session_state.get('_calculation_versions', {}).get('vbe') == current_version
+                if st.button('📦 Chuẩn bị Excel VBE', key='prepare_vbe_excel', disabled=not synced, width='stretch'):
+                    buf_xlsx = io.BytesIO()
+                    with pd.ExcelWriter(buf_xlsx, engine="openpyxl") as writer:
+                        vbe["step1_validation"]["df_clean"].to_excel(writer, sheet_name="1_Dissolution_RT", index=False)
+                        vbe["step2_f1f2"]["criteria_df"].to_excel(writer, sheet_name="2_f1_f2_Criteria", index=False)
+                        vbe["step3_fitting"]["diagnostics_df"].to_excel(writer, sheet_name="3_Dissolution_Fit_6Models", index=False)
+                        vbe["step6_nca_df"].to_excel(writer, sheet_name="6_Subject_NCA", index=False)
+                        be_st["endpoint_details_df"].to_excel(writer, sheet_name="7_BE_Statistics", index=False)
+                        be_st["trial_summary_df"].to_excel(writer, sheet_name="7_Trial_Summary_PBE", index=False)
+                        if be_st.get("trial1_tmax_nonpar", {}).get("is_valid", False):
+                            be_st["trial1_tmax_nonpar"]["summary_df"].to_excel(writer, sheet_name="7_Tmax_Nonparametric", index=False)
+                    st.session_state['_export_vbe_excel'] = (current_version, buf_xlsx.getvalue())
+                prepared = st.session_state.get('_export_vbe_excel')
+                if prepared and prepared[0] == current_version and synced:
+                    st.download_button(
+                        '📊 Tải toàn bộ kết quả VBE (.xlsx)', data=prepared[1],
+                        file_name='Bao_Cao_Ket_Qua_VBE_Tab7.xlsx',
+                        mime='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                        on_click='ignore', width='stretch',
+                    )

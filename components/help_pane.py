@@ -1,6 +1,6 @@
 """
 Bảng Trợ giúp Ngữ cảnh Bên phải (Context-Aware Right Side Pane).
-Tự động thay đổi nội dung theo Phân hệ (Tab 1 -> Tab 7) và Mô hình/Phương pháp người dùng đang chọn.
+Tự động thay đổi nội dung theo Phân hệ (Phân hệ 1 -> Phân hệ 7) và Mô hình/Phương pháp người dùng đang chọn.
 Được thiết kế như một Cẩm nang Tự học Chuyên sâu (Interactive Academic & Regulatory Compendium)
 với hệ thống thuật ngữ song ngữ Việt - Anh chuẩn quốc tế, bao gồm 4 thẻ gập chuẩn ở mỗi phân hệ:
 1. Sơ đồ Minh họa & Bản chất Hệ thống (Visual Diagrams & Physical/Physiological Meaning)
@@ -18,48 +18,110 @@ from components.svg_diagrams import (
 from core.unit_converter import get_unit_conversion_info
 
 
-def render_help_pane() -> None:
-    """Hiển thị toàn bộ nội dung Bảng Trợ giúp Ngữ cảnh bên phải theo từng Phân hệ (Tab 1 -> Tab 7)."""
-    active_tab = st.session_state.get("active_tab", "Tab 1: PK Tĩnh mạch / Tham chiếu (UIR)")
+if hasattr(st, "dialog"):
+    @st.dialog("📘 Cẩm nang Lý thuyết, Toán học & Pháp quy (FDA / EMA / ICH)", width="large")
+    def _show_help_modal_dialog(active_tab: str, unit_info: dict) -> None:
+        st.caption(f"📍 Phân hệ hiện tại: **{active_tab}**")
+        _render_help_body(active_tab, unit_info, is_fullscreen=True)
+        st.markdown("---")
+        if st.button("✖ Đóng cửa sổ nổi", key="btn_close_help_dialog", use_container_width=True):
+            st.rerun()
+
+
+def render_help_pane(mode: str = "side") -> None:
+    """Hiển thị toàn bộ nội dung Bảng Trợ giúp Ngữ cảnh theo từng Phân hệ (Phân hệ 1 -> Phân hệ 7).
+
+    Hỗ trợ 2 chế độ hiển thị:
+    - 'side' (mặc định): Nằm ở cột 32% bên phải màn hình, có nút mở rộng toàn màn hình và cửa sổ nổi.
+    - 'fullscreen': Chiếm trọn 100% bề rộng màn hình với thanh điều hướng và nút thu nhỏ lại (co lại).
+    """
+    active_tab = st.session_state.get("active_tab", "Phân hệ 1: PK Tĩnh mạch / Tham chiếu (UIR)")
     dose_u = st.session_state.get("dose_unit", "mg")
     conc_u = st.session_state.get("conc_unit", "mg/L")
     time_u = st.session_state.get("time_unit", "h")
     unit_info = get_unit_conversion_info(dose_u, conc_u, time_u)
 
-    with st.container(border=True):
-        st.markdown("### 📘 Cẩm nang Lý thuyết, Toán học & Pháp quy (FDA / EMA / ICH)")
-        st.caption(f"Ngữ cảnh đang mở: **{active_tab}**")
+    if mode == "fullscreen":
+        with st.container(border=True):
+            bar_c1, bar_c2, bar_c3 = st.columns([0.62, 0.23, 0.15], vertical_alignment="center")
+            with bar_c1:
+                st.markdown("## 📘 Cẩm nang Lý thuyết, Toán học & Pháp quy (Toàn màn hình)")
+                st.caption(f"📍 Phân hệ hiện tại: **{active_tab}** | Hệ đơn vị chuẩn: **{dose_u}**, **{conc_u}**, **{time_u}**")
+            with bar_c2:
+                if st.button("🗗 Thu nhỏ lại (32%)", key="btn_help_collapse_top", type="primary", use_container_width=True, help="Thu cẩm nang về lại thanh bên phải 32% để tiếp tục thực hành tính toán"):
+                    st.session_state["help_view_mode"] = "side"
+                    st.rerun()
+            with bar_c3:
+                if st.button("✖ Đóng trợ giúp", key="btn_help_close_top", use_container_width=True, help="Đóng cẩm nang trợ giúp"):
+                    st.session_state["show_help_pane"] = False
+                    st.session_state['_sync_help_toggle_pending'] = True
+                    st.session_state["help_view_mode"] = "side"
+                    st.rerun()
 
-        # Khung kiểm tra đồng nhất đơn vị tự động luôn hiển thị ngắn gọn ở đầu
-        with st.expander("📐 Bộ Kiểm tra Đồng nhất Thứ nguyên & Đơn vị Tự động (Dimensional Analysis)", expanded=False):
-            st.markdown(unit_info["explanation_vi"])
-            st.latex(unit_info["latex_formula"])
-            st.caption(
-                "💡 **Nguyên tắc bảo toàn thứ nguyên (*Dimensional Homogeneity*):** Mọi phép tính tích chập (*Convolution*) "
-                "và giải chập (*Deconvolution*) trong hệ thống đều tự động quy đổi nội bộ về hệ đơn vị chuẩn "
-                "(mg, mg/L, h, L) trước khi giải hệ phương trình."
+            st.info(
+                "💡 **Chế độ Đọc Toàn màn hình (Full-Screen Reading Mode):** "
+                "Toàn bộ chiều rộng màn hình được mở rộng tối đa giúp các sơ đồ SVG, phương trình vi phân / đa mũ KaTeX và các bảng đối chiếu pháp quy (3–14 cột) hiển thị rõ ràng, không bị co kéo. "
+                "Khi đọc xong, bạn có thể nhấn nút **'Thu nhỏ lại (32%)'** ở trên hoặc cuối trang để quay lại bảng tính toán song song."
             )
 
-        if active_tab.startswith("Tab 1"):
-            _render_tab1_help()
-        elif active_tab.startswith("Tab 2"):
-            _render_tab2_help()
-        elif active_tab.startswith("Tab 3"):
-            _render_tab3_help()
-        elif active_tab.startswith("Tab 4"):
-            _render_tab4_help()
-        elif active_tab.startswith("Tab 5"):
-            _render_tab5_help()
-        elif active_tab.startswith("Tab 6"):
-            _render_tab6_help()
-        else:
-            _render_tab7_help()
+            _render_help_body(active_tab, unit_info, is_fullscreen=True)
+
+            st.markdown("---")
+            bot_c1, bot_c2 = st.columns([0.72, 0.28], vertical_alignment="center")
+            with bot_c1:
+                st.caption(f"Đã xem xong cẩm nang **{active_tab}**. Nhấn nút bên cạnh để quay lại màn hình thực hành.")
+            with bot_c2:
+                if st.button("🗗 Thu nhỏ lại (32% bên phải)", key="btn_help_collapse_bottom", type="primary", use_container_width=True):
+                    st.session_state["help_view_mode"] = "side"
+                    st.rerun()
+    else:
+        with st.container(border=True):
+            col_h1, col_h2, col_h3 = st.columns([0.42, 0.32, 0.26], vertical_alignment="center")
+            with col_h1:
+                st.markdown("### 📘 Cẩm nang")
+            with col_h2:
+                if st.button("⛶ Toàn màn hình", key="btn_help_popout_side", help="Mở rộng cẩm nang ra toàn màn hình", use_container_width=True):
+                    st.session_state["help_view_mode"] = "fullscreen"
+                    st.rerun()
+            with col_h3:
+                if hasattr(st, "dialog") and st.button("↗️ Cửa sổ nổi", key="btn_help_modal_side", help="Mở cẩm nang dưới dạng cửa sổ nổi", use_container_width=True):
+                    _show_help_modal_dialog(active_tab, unit_info)
+
+            st.caption(f"Ngữ cảnh đang mở: **{active_tab}**")
+            _render_help_body(active_tab, unit_info, is_fullscreen=False)
+
+
+def _render_help_body(active_tab: str, unit_info: dict, is_fullscreen: bool = False) -> None:
+    """Hiển thị chi tiết nội dung cẩm nang gồm bộ kiểm tra đơn vị và 4 thẻ gập chuyên sâu."""
+    with st.expander("📐 Bộ Kiểm tra Đồng nhất Thứ nguyên & Đơn vị Tự động (Dimensional Analysis)", expanded=is_fullscreen):
+        st.markdown(unit_info["explanation_vi"])
+        st.latex(unit_info["latex_formula"])
+        st.caption(
+            "💡 **Nguyên tắc bảo toàn thứ nguyên (*Dimensional Homogeneity*):** Mọi phép tính tích chập (*Convolution*) "
+            "và giải chập (*Deconvolution*) trong hệ thống đều tự động quy đổi nội bộ về hệ đơn vị chuẩn "
+            "(mg, mg/L, h, L) trước khi giải hệ phương trình."
+        )
+
+    if active_tab.startswith(("Phân hệ 1", "Tab 1")):
+        _render_tab1_help(is_fullscreen=is_fullscreen)
+    elif active_tab.startswith(("Phân hệ 2", "Tab 2")):
+        _render_tab2_help(is_fullscreen=is_fullscreen)
+    elif active_tab.startswith(("Phân hệ 3", "Tab 3")):
+        _render_tab3_help(is_fullscreen=is_fullscreen)
+    elif active_tab.startswith(("Phân hệ 4", "Tab 4")):
+        _render_tab4_help(is_fullscreen=is_fullscreen)
+    elif active_tab.startswith(("Phân hệ 5", "Tab 5")):
+        _render_tab5_help(is_fullscreen=is_fullscreen)
+    elif active_tab.startswith(("Phân hệ 6", "Tab 6")):
+        _render_tab6_help(is_fullscreen=is_fullscreen)
+    else:
+        _render_tab7_help(is_fullscreen=is_fullscreen)
 
 
 # ==============================================================================
-# TAB 1: DƯỢC ĐỘNG HỌC TĨNH MẠCH / THAM CHIẾU & HÀM ĐÁP ỨNG XUNG ĐƠN VỊ UIR(t)
+# PHÂN HỆ 1: DƯỢC ĐỘNG HỌC TĨNH MẠCH / THAM CHIẾU & HÀM ĐÁP ỨNG XUNG ĐƠN VỊ UIR(t)
 # ==============================================================================
-def _render_tab1_help() -> None:
+def _render_tab1_help(is_fullscreen: bool = False) -> None:
     n_comp = int(st.session_state.get("selected_uir_comp", 2))
     route = st.session_state.get("iv_route", "Tiêm tĩnh mạch nhanh (IV Bolus)")
     is_oral = "Oral" in route or "uống" in route
@@ -88,7 +150,7 @@ def _render_tab1_help() -> None:
         else:
             st.latex(r"C(t) = A_1 e^{-\lambda_1 t} + A_2 e^{-\lambda_2 t} + A_3 e^{-\lambda_3 t} \quad (\lambda_1 > \lambda_2 > \lambda_3 > 0)")
 
-        st.markdown("**3. Hiệu chỉnh khi Truyền Tĩnh mạch Hằng速 (*Constant-Rate IV Infusion*, thời gian truyền $T_{inf}$):**")
+        st.markdown("**3. Hiệu chỉnh khi Truyền Tĩnh mạch Hằng tốc (*Constant-Rate IV Infusion*, thời gian truyền $T_{inf}$):**")
         st.latex(r"C_{inf}(t) = \sum_{i=1}^{n} \frac{A_i}{\lambda_i T_{inf}} \left(1 - e^{-\lambda_i \min(t, T_{inf})}\right) e^{-\lambda_i \max(0, t - T_{inf})}")
 
         st.markdown(
@@ -106,7 +168,7 @@ def _render_tab1_help() -> None:
 """
         )
 
-    with st.expander("3. Tóm tắt Lý thuyết & Tiêu chuẩn Pháp quy (Theory & Regulatory Criteria)", expanded=False):
+    with st.expander("3. Tóm tắt Lý thuyết & Tiêu chuẩn Pháp quy (Theory & Regulatory Criteria)", expanded=is_fullscreen):
         st.markdown(
             """
 - **Lý thuyết Hệ thống Tuyến tính Bất biến theo Thời gian (*Linear Time-Invariant System — LTI*):**
@@ -123,7 +185,7 @@ def _render_tab1_help() -> None:
 """
         )
 
-    with st.expander("4. Từ điển Thuật ngữ & Tài liệu Tham khảo Tự học (Glossary & References)", expanded=False):
+    with st.expander("4. Từ điển Thuật ngữ & Tài liệu Tham khảo Tự học (Glossary & References)", expanded=is_fullscreen):
         st.markdown(
             """
 - **Phương pháp Tách phần dư (*Method of Residuals / Feathering / Stripping*):** Kỹ thuật đồ thị cổ điển bóc tách tuần tự từ pha chậm nhất (pha thải trừ cuối $\\lambda_n$) ngược về các pha phân bố nhanh hơn bằng cách lấy phần dư $R_1(t) = C_{obs}(t) - A_n e^{-\\lambda_n t}$ trên thang bán lôgarit. Hệ thống sử dụng thuật toán này làm bộ khởi tạo thông minh (*Smart Initial Guesses*) trước khi chạy tối ưu hóa Levenberg-Marquardt / Trust-Region.
@@ -137,9 +199,9 @@ def _render_tab1_help() -> None:
 
 
 # ==============================================================================
-# TAB 2: DƯỢC ĐỘNG HỌC ĐƯỜNG UỐNG (NCA, MÔ HÌNH NGĂN) & GIẢI CHẬP (DECONVOLUTION)
+# PHÂN HỆ 2: DƯỢC ĐỘNG HỌC ĐƯỜNG UỐNG (NCA, MÔ HÌNH NGĂN) & GIẢI CHẬP (DECONVOLUTION)
 # ==============================================================================
-def _render_tab2_help() -> None:
+def _render_tab2_help(is_fullscreen: bool = False) -> None:
     with st.expander("1. Sơ đồ Minh họa & Nguyên lý Giải chập (Visual Diagrams)", expanded=True):
         st.markdown("**1. Sơ đồ Hệ thống Tuyến tính Bất biến theo Thời gian (*LTI System — Deconvolution*):**")
         st.markdown(get_lti_deconvolution_svg(), unsafe_allow_html=True)
@@ -178,22 +240,22 @@ def _render_tab2_help() -> None:
 """
         )
 
-    with st.expander("3. Tóm tắt Lý thuyết & Tiêu chuẩn Pháp quy (Theory & Regulatory Criteria)", expanded=False):
+    with st.expander("3. Tóm tắt Lý thuyết & Tiêu chuẩn Pháp quy (Theory & Regulatory Criteria)", expanded=is_fullscreen):
         st.markdown(
             """
 - **So sánh Chuyên sâu 3 Phương pháp Giải chập (*Comparison of Deconvolution Methods*):**
   1. **Wagner-Nelson (1963):** Giả định cơ thể là **mô hình 1 ngăn**. Ưu điểm là không bắt buộc phải có dữ liệu tiêm tĩnh mạch (có thể lấy $k_{10} \\approx \\lambda_z$ từ pha thải trừ cuối của đường uống). Tuy nhiên, nếu dược chất thực sự phân bố theo **mô hình 2 ngăn**, việc bỏ qua lượng thuốc đi vào ngăn ngoại vi ($X_p/V_c$) sẽ làm **ước lượng quá cao (*overestimate*) tốc độ hấp thu ở giai đoạn đầu** và tạo ra phần đuôi giả tạo.
-  2. **Loo-Riegelman (1968) / Proost (1985):** Bắt buộc phải có bộ hằng số vi mô ($k_{10}, k_{12}, k_{21}$) từ dữ liệu tĩnh mạch ở **Tab 1**. Khắc phục triệt để sai số phân bố mô ngoại vi của Wagner-Nelson đối với thuốc 2 ngăn.
+  2. **Loo-Riegelman (1968) / Proost (1985):** Bắt buộc phải có bộ hằng số vi mô ($k_{10}, k_{12}, k_{21}$) từ dữ liệu tĩnh mạch ở **Phân hệ 1**. Khắc phục triệt để sai số phân bố mô ngoại vi của Wagner-Nelson đối với thuốc 2 ngăn.
   3. **Giải chập Số học (*Numerical Deconvolution*):** Là **phương pháp chuẩn vàng (*Gold Standard*) được US FDA (1997) khuyến nghị** vì không bị ràng buộc bởi giả thiết 1 hay 2 ngăn, làm việc trực tiếp với hàm đáp ứng xung đơn vị $c_{\\delta}(t)$ bất kỳ.
 - **Tại sao Giải chập Số học cần Điều chuẩn Tikhonov (*Tikhonov Regularization*)?**
   - Về mặt toán học, tích chập là phép làm trơn (*smoothing operator*), do đó phép giải chập ngược là một **bài toán ngược đặt không chỉnh (*ill-posed inverse problem*)**: một sai số định lượng sinh học rất nhỏ ($\\pm 2 - 5\\%$) trên $C_{oral}(t)$ sẽ bị khuếch đại thành dao động răng cưa cực lớn trên $R_{in}(t)$. Tham số điều chuẩn $\\lambda > 0$ phạt đạo hàm bậc hai ($\\|\\mathbf{D}\\mathbf{r}\\|_2^2$) kết hợp ràng buộc không âm ($R_{in}(t) \\ge 0$) giúp thu được hồ sơ tốc độ hấp thu trơn tru và khả dĩ về mặt sinh lý.
 - **Sự khác biệt Sống còn giữa $\\%F(t)$ và $\\%F_{abs}(t)$ khi xây dựng IVIVC:**
   - Nếu một viên nén giải phóng kéo dài có sinh khả dụng tuyệt đối $F = 80\\%$ (do chuyển hóa bước một qua gan *first-pass metabolism*), thì ở thời điểm vô cùng ($t \\to \\infty$), $\\%F(t)$ dừng ở $80\\%$, trong khi độ hòa tan *in vitro* $\\%F_{diss}(t)$ đạt $100\\%$.
-  - Do đó, khi xây dựng mô hình IVIVC Mức A ở **Tab 4**, ta dùng **$\\%F_{abs}(t)$ (đã chuẩn hóa về $100\\%$ lượng hấp thu được)** để so sánh đồng thang đo với $\\%F_{diss}(t)$, sau đó nhân lại với hệ số sinh khả dụng $F$ khi chạy tích chập dự đoán nồng độ ở **Tab 5, 6, 7**.
+  - Do đó, khi xây dựng mô hình IVIVC Mức A ở **Phân hệ 4**, ta dùng **$\\%F_{abs}(t)$ (đã chuẩn hóa về $100\\%$ lượng hấp thu được)** để so sánh đồng thang đo với $\\%F_{diss}(t)$, sau đó nhân lại với hệ số sinh khả dụng $F$ khi chạy tích chập dự đoán nồng độ ở **Phân hệ 5, 6, 7**.
 """
         )
 
-    with st.expander("4. Từ điển Thuật ngữ & Tài liệu Tham khảo Tự học (Glossary & References)", expanded=False):
+    with st.expander("4. Từ điển Thuật ngữ & Tài liệu Tham khảo Tự học (Glossary & References)", expanded=is_fullscreen):
         st.markdown(
             """
 - **Thời gian Lưu Trung bình (*Mean Residence Time — MRT*):** Thời gian trung bình một phân tử thuốc lưu lại trong cơ thể kể từ lúc đưa vào đến khi bị thải trừ hoàn toàn ($MRT_{oral} = MRT_{IV} + MAT$).
@@ -209,9 +271,9 @@ def _render_tab2_help() -> None:
 
 
 # ==============================================================================
-# TAB 3: ĐỘNG HỌC HÒA TAN IN VITRO, HỆ SỐ f1/f2 & 6 MÔ HÌNH ĐỘNG HỌC HÒA TAN
+# PHÂN HỆ 3: ĐỘNG HỌC HÒA TAN IN VITRO, HỆ SỐ f1/f2 & 6 MÔ HÌNH ĐỘNG HỌC HÒA TAN
 # ==============================================================================
-def _render_tab3_help() -> None:
+def _render_tab3_help(is_fullscreen: bool = False) -> None:
     with st.expander("1. Sơ đồ Minh họa & Vai trò trong Chuỗi IVIVC (Visual Diagrams)", expanded=True):
         st.markdown(get_ivivc_pipeline_svg(), unsafe_allow_html=True)
         st.caption(
@@ -246,12 +308,12 @@ def _render_tab3_help() -> None:
 """
         )
 
-    with st.expander("3. Tóm tắt Lý thuyết & Tiêu chuẩn Pháp quy (Theory & Regulatory Criteria)", expanded=False):
+    with st.expander("3. Tóm tắt Lý thuyết & Tiêu chuẩn Pháp quy (Theory & Regulatory Criteria)", expanded=is_fullscreen):
         st.markdown(
             """
 - **Tiêu chuẩn Pháp quy của US FDA & EMA về Hệ số $f_1 / f_2$:**
-  - **Để chứng minh Tương đồng Hòa tan (*Dissolution Similarity*, ví dụ ở Tab 7):** Cần **$f_2 \\in [50, 100]$** và **$f_1 \\in [0, 15]$**. Điều kiện hợp lệ: tối thiểu $12$ viên/công thức, tối thiểu $3$ thời điểm lấy mẫu ($t > 0$), chỉ lấy **tối đa $1$ thời điểm sau khi đạt $> 85\\%$ hòa tan**, và độ biến thiên giữa các viên phải đạt **$CV \\le 20\\%$ ở các mốc sớm ($\\le 15$ phút)** và **$CV \\le 10\\%$ ở các mốc sau**.
-  - **Để xây dựng Mô hình IVIVC (Tại Tab 3 & Tab 4):** US FDA (1997) yêu cầu sử dụng tối thiểu $2$ (khuyến nghị **$\\ge 3$ công thức**: Chậm *Slow*, Trung bình *Medium*, Nhanh *Fast*) có tốc độ giải phóng **khác biệt có ý nghĩa**, nghĩa là giữa các cặp công thức phải có **$f_2 < 50$** (hoặc chênh lệch độ hòa tan trung bình $\\ge 10\\%$).
+  - **Để chứng minh Tương đồng Hòa tan (*Dissolution Similarity*, ví dụ ở Phân hệ 7):** Cần **$f_2 \\in [50, 100]$** và **$f_1 \\in [0, 15]$**. Điều kiện hợp lệ: tối thiểu $12$ viên/công thức, tối thiểu $3$ thời điểm lấy mẫu ($t > 0$), chỉ lấy **tối đa $1$ thời điểm sau khi đạt $> 85\\%$ hòa tan**, và độ biến thiên giữa các viên phải đạt **$CV \\le 20\\%$ ở các mốc sớm ($\\le 15$ phút)** và **$CV \\le 10\\%$ ở các mốc sau**.
+  - **Để xây dựng Mô hình IVIVC (Tại Phân hệ 3 & Phân hệ 4):** US FDA (1997) yêu cầu sử dụng tối thiểu $2$ (khuyến nghị **$\\ge 3$ công thức**: Chậm *Slow*, Trung bình *Medium*, Nhanh *Fast*) có tốc độ giải phóng **khác biệt có ý nghĩa**, nghĩa là giữa các cặp công thức phải có **$f_2 < 50$** (hoặc chênh lệch độ hòa tan trung bình $\\ge 10\\%$).
 - **Ý nghĩa Cơ chế Bào chế của Tham số Hình dạng Weibull ($\\beta$) và Số mũ Korsmeyer-Peppas ($n$):**
   - **Tham số Weibull $\\beta$:**
     - $\\beta = 1$: Phương trình Weibull suy biến chính xác về **động học bậc 1 (*First-Order*)** với $k_d = 1/\\alpha$.
@@ -265,7 +327,7 @@ def _render_tab3_help() -> None:
 """
         )
 
-    with st.expander("4. Từ điển Thuật ngữ & Tài liệu Tham khảo Tự học (Glossary & References)", expanded=False):
+    with st.expander("4. Từ điển Thuật ngữ & Tài liệu Tham khảo Tự học (Glossary & References)", expanded=is_fullscreen):
         st.markdown(
             """
 - **Điều kiện Điểm chìm (*Sink Condition*):** Điều kiện thử hòa tan trong đó thể tích môi trường lớn gấp ít nhất $3 - 10$ lần thể tích bão hòa của dược chất (nồng độ thuốc trong cốc luôn $< 15 - 30\\%$ độ tan bão hòa $C_s$), đảm bảo tốc độ hòa tan không bị chậm giả tạo do bão hòa dung dịch.
@@ -280,9 +342,9 @@ def _render_tab3_help() -> None:
 
 
 # ==============================================================================
-# TAB 4: THIẾT LẬP TƯƠNG QUAN IN VITRO - IN VIVO (IVIVC MỨC A, B, C, D)
+# PHÂN HỆ 4: THIẾT LẬP TƯƠNG QUAN IN VITRO - IN VIVO (IVIVC MỨC A, B, C, D)
 # ==============================================================================
-def _render_tab4_help() -> None:
+def _render_tab4_help(is_fullscreen: bool = False) -> None:
     with st.expander("1. Sơ đồ Minh họa & Bản chất Quy đổi Thời gian (Visual Diagrams)", expanded=True):
         st.markdown(get_ivivc_pipeline_svg(), unsafe_allow_html=True)
         st.caption(
@@ -315,7 +377,7 @@ def _render_tab4_help() -> None:
 """
         )
 
-    with st.expander("3. Tóm tắt Lý thuyết & Tiêu chuẩn Pháp quy (Theory & Regulatory Criteria)", expanded=False):
+    with st.expander("3. Tóm tắt Lý thuyết & Tiêu chuẩn Pháp quy (Theory & Regulatory Criteria)", expanded=is_fullscreen):
         st.markdown(
             """
 - **Phân loại và Giá trị Pháp quy của 4 Mức Tương quan IVIVC theo US FDA (1997):**
@@ -332,7 +394,7 @@ def _render_tab4_help() -> None:
 """
         )
 
-    with st.expander("4. Từ điển Thuật ngữ & Tài liệu Tham khảo Tự học (Glossary & References)", expanded=False):
+    with st.expander("4. Từ điển Thuật ngữ & Tài liệu Tham khảo Tự học (Glossary & References)", expanded=is_fullscreen):
         st.markdown(
             """
 - **Hệ số Phân loại Sinh dược học (*Biopharmaceutics Classification System — BCS*, Amidon 1995):**
@@ -348,9 +410,9 @@ def _render_tab4_help() -> None:
 
 
 # ==============================================================================
-# TAB 5: THẨM ĐỊNH NỘI & NGOẠI MÔ HÌNH IVIVC QUA TÍCH CHẬP (CONVOLUTION)
+# PHÂN HỆ 5: THẨM ĐỊNH NỘI & NGOẠI MÔ HÌNH IVIVC QUA TÍCH CHẬP (CONVOLUTION)
 # ==============================================================================
-def _render_tab5_help() -> None:
+def _render_tab5_help(is_fullscreen: bool = False) -> None:
     with st.expander("1. Sơ đồ Minh họa & Chuỗi Tích chập Xuôi (Visual Diagrams)", expanded=True):
         st.markdown(get_ivivc_pipeline_svg(), unsafe_allow_html=True)
         st.caption(
@@ -384,7 +446,7 @@ def _render_tab5_help() -> None:
 """
         )
 
-    with st.expander("3. Tóm tắt Lý thuyết & Tiêu chuẩn Pháp quy (Theory & Regulatory Criteria)", expanded=False):
+    with st.expander("3. Tóm tắt Lý thuyết & Tiêu chuẩn Pháp quy (Theory & Regulatory Criteria)", expanded=is_fullscreen):
         st.markdown(
             """
 - **Tại sao Phải Thẩm định bằng $C_{max}$ và $AUC$ Dự đoán qua Tích chập chứ không chỉ dựa vào $R^2$?**
@@ -395,7 +457,7 @@ def _render_tab5_help() -> None:
     1. **Sai số dự đoán trung bình qua các công thức:** $\\text{Mean }\\%PE \\le 10.0\\%$
     2. **Sai số dự đoán của từng công thức đơn lẻ:** Không có bất kỳ công thức nào có $\\%PE > 15.0\\%$
 - **Tiêu chuẩn Chấp nhận Thẩm định Ngoại (*External Predictability Criteria* — US FDA 1997):**
-  - Đánh giá trên **một hoặc nhiều lô/công thức độc lập (*External Test Batch*)** có tốc độ giải phóng trung gian hoặc sản xuất ở quy mô lớn hơn, **hoàn toàn không tham gia vào quá trình khớp IVIVC ở Tab 4**:
+  - Đánh giá trên **một hoặc nhiều lô/công thức độc lập (*External Test Batch*)** có tốc độ giải phóng trung gian hoặc sản xuất ở quy mô lớn hơn, **hoàn toàn không tham gia vào quá trình khớp IVIVC ở Phân hệ 4**:
     - **$\\%PE \\le 10.0\\%$** cho cả $C_{max}$ và $AUC$: **ĐẠT (*PASS*)** — Xác lập hoàn toàn khả năng dự đoán ngoại của mô hình.
     - **$10.0\\% < \\%PE \\le 20.0\\%$**: **CHƯA KẾT LUẬN ĐƯỢC (*INCONCLUSIVE*)** — Cần thẩm định bổ sung trên các lô dữ liệu độc lập khác.
     - **$\\%PE > 20.0\\%$**: **KHÔNG ĐẠT (*FAIL*)** — Mô hình không có khả năng tổng quát hóa, không được dùng cho mục đích Biowaiver.
@@ -407,7 +469,7 @@ def _render_tab5_help() -> None:
 """
         )
 
-    with st.expander("4. Từ điển Thuật ngữ & Tài liệu Tham khảo Tự học (Glossary & References)", expanded=False):
+    with st.expander("4. Từ điển Thuật ngữ & Tài liệu Tham khảo Tự học (Glossary & References)", expanded=is_fullscreen):
         st.markdown(
             """
 - **Tích chập Toán học (*Mathematical Convolution*, ký hiệu $*$):** Phép toán tích phân chồng chất đáp ứng xung đơn vị $c_{\\delta}(t - \\tau)$ theo hàm trọng số là tốc độ đầu vào $R_{in}(\\tau)$ tại mọi thời điểm quá khứ $\\tau \\in [0, t]$.
@@ -420,9 +482,9 @@ def _render_tab5_help() -> None:
 
 
 # ==============================================================================
-# TAB 6: DỰ ĐOÁN ĐƠN LIỀU, ĐA LIỀU (SUPERPOSITION) & BIÊN TIÊU CHUẨN HÒA TAN
+# PHÂN HỆ 6: DỰ ĐOÁN ĐƠN LIỀU, ĐA LIỀU (SUPERPOSITION) & BIÊN TIÊU CHUẨN HÒA TAN
 # ==============================================================================
-def _render_tab6_help() -> None:
+def _render_tab6_help(is_fullscreen: bool = False) -> None:
     with st.expander("1. Sơ đồ Minh họa & Ứng dụng Phát triển Bào chế (Visual Diagrams)", expanded=True):
         st.markdown(get_ivivc_pipeline_svg(), unsafe_allow_html=True)
         st.caption(
@@ -456,7 +518,7 @@ def _render_tab6_help() -> None:
 """
         )
 
-    with st.expander("3. Tóm tắt Lý thuyết & Tiêu chuẩn Pháp quy (Theory & Regulatory Criteria)", expanded=False):
+    with st.expander("3. Tóm tắt Lý thuyết & Tiêu chuẩn Pháp quy (Theory & Regulatory Criteria)", expanded=is_fullscreen):
         st.markdown(
             """
 - **Cơ sở Lý thuyết của Nguyên lý Chồng chất (*Principle of Superposition*):**
@@ -470,7 +532,7 @@ def _render_tab6_help() -> None:
 """
         )
 
-    with st.expander("4. Từ điển Thuật ngữ & Tài liệu Tham khảo Tự học (Glossary & References)", expanded=False):
+    with st.expander("4. Từ điển Thuật ngữ & Tài liệu Tham khảo Tự học (Glossary & References)", expanded=is_fullscreen):
         st.markdown(
             """
 - **Chất lượng dựa trên Thiết kế (*Quality by Design — QbD*, ICH Q8):** Phương pháp phát triển dược phẩm hiện đại thiết lập mối liên hệ định lượng giữa Thông số chất lượng tới hạn của nguyên liệu/quy trình (*CMA/CPP*), Hồ sơ hòa tan đích và Hiệu quả lâm sàng *in vivo*.
@@ -484,9 +546,9 @@ def _render_tab6_help() -> None:
 
 
 # ==============================================================================
-# TAB 7: MÔ PHỎNG THỬ NGHIỆM TƯƠNG ĐƯƠNG SINH HỌC ẢO (VIRTUAL BIOEQUIVALENCE - VBE)
+# PHÂN HỆ 7: MÔ PHỎNG THỬ NGHIỆM TƯƠNG ĐƯƠNG SINH HỌC ẢO (VIRTUAL BIOEQUIVALENCE - VBE)
 # ==============================================================================
-def _render_tab7_help() -> None:
+def _render_tab7_help(is_fullscreen: bool = False) -> None:
     with st.expander("1. Sơ đồ Minh họa & Kiến trúc 7 Bước VBE (Visual Diagrams)", expanded=True):
         st.markdown(get_ivivc_pipeline_svg(), unsafe_allow_html=True)
         st.markdown(
@@ -496,7 +558,7 @@ def _render_tab7_help() -> None:
 2. **Bước 2 (*Regulatory $f_1/f_2$ & Bootstrap $f_2$*):** Đánh giá tương đồng hòa tan *in vitro* theo khung pháp quy **US FDA** hoặc **EMA** (tự động kích hoạt *Bootstrap $f_2$* khi $CV$ vượt ngưỡng $20\\%/10\\%$).
 3. **Bước 3 (*6-Model Kinetic Fitting*):** Khớp độc lập đường cong hòa tan của R và T với $6$ phương trình động học có ràng buộc vật lý, lựa chọn mô hình tối ưu theo $AIC_c$.
 4. **Bước 4 (*Clinical Trial Design & Variance Segregation*):** Thiết kế sơ đồ phân bổ ngẫu nhiên (*2x2 Crossover, Parallel, 3-Way Partial Replicate, 4-Way Full Replicate*) và tách biệt $3$ nguồn biến thiên (*In Vitro Tablet-to-Tablet CV*, *Inter-Subject BSV*, *Intra-Subject WSV*).
-5. **Bước 5 (*Individual Convolution Engine*):** Sinh quỹ đạo hòa tan từng viên thuốc cá thể $\\to$ Chiếu qua mô hình **Level A IVIVC** đã khóa ở Tab 4 $\\to$ Tích chập với hàm đáp ứng xung cá thể $c_{\\delta,i,p}(t)$ $\\to$ Cộng nhiễu định lượng sinh học và lọc ngưỡng $LLOQ$.
+5. **Bước 5 (*Individual Convolution Engine*):** Sinh quỹ đạo hòa tan từng viên thuốc cá thể $\\to$ Chiếu qua mô hình **Level A IVIVC** đã khóa ở Phân hệ 4 $\\to$ Tích chập với hàm đáp ứng xung cá thể $c_{\\delta,i,p}(t)$ $\\to$ Cộng nhiễu định lượng sinh học và lọc ngưỡng $LLOQ$.
 6. **Bước 6 (*Subject-Level NCA*):** Phân tích không ngăn (*Linear-Up / Log-Down*) độc lập cho từng hồ sơ `Trial × Subject × Period × Treatment` để trích xuất $C_{max}, T_{max}, AUC_{0-t}, AUC_{0-\\infty}, \\lambda_z$.
 7. **Bước 7 (*Regulatory BE Statistics & Monte Carlo $P(\\text{BE})$*):** Thực hiện kiểm định **TOST 90% CI** trên thang lôgarit tự nhiên, đánh giá **Average BE / NTI / EMA ABEL / US FDA RSABE** và ước lượng xác suất thành công $P(\\text{BE})$.
 """
@@ -543,7 +605,7 @@ def _render_tab7_help() -> None:
 """
         )
 
-    with st.expander("3. Tóm tắt Lý thuyết & Tiêu chuẩn Pháp quy (US FDA / EMA / ICH M13A)", expanded=False):
+    with st.expander("3. Tóm tắt Lý thuyết & Tiêu chuẩn Pháp quy (US FDA / EMA / ICH M13A)", expanded=is_fullscreen):
         st.markdown(
             """
 - **Lựa chọn Số Thời điểm Cuối Tính $\\lambda_z$ Thông minh (*Smart $\\lambda_z$ Selection*):**
@@ -572,7 +634,7 @@ def _render_tab7_help() -> None:
 """
         )
 
-    with st.expander("4. Từ điển Thuật ngữ & Tài liệu Tham khảo Tự học (Glossary & References)", expanded=False):
+    with st.expander("4. Từ điển Thuật ngữ & Tài liệu Tham khảo Tự học (Glossary & References)", expanded=is_fullscreen):
         st.markdown(
             """
 - **Thời gian Nghỉ Rửa thuốc (*Washout Period*):** Khoảng thời gian nghỉ giữa hai giai đoạn dùng thuốc trong thiết kế chéo, phải dài **tối thiểu gấp $5$ lần thời gian bán thải pha cuối ($\\ge 5 \\times t_{1/2,\\lambda_z}$)** để nồng độ thuốc của giai đoạn 1 thải trừ $> 97\\%$, ngăn ngừa hiệu ứng mang sang (*Carryover Effect*).

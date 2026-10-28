@@ -568,11 +568,11 @@ def test_streamlit_apptest_tab6_and_tab7_render_cleanly():
     assert not at.exception
 
     # Switch to Tab 6
-    at.radio(key="persist_active_tab_radio").set_value("Tab 6: Dự đoán Nồng độ & Biên Hòa tan").run()
+    at.radio(key="persist_active_tab_radio").set_value("Phân hệ 6: Dự đoán Nồng độ & Biên Hòa tan").run()
     assert not at.exception
 
     # Switch to Tab 7 (VBE)
-    at.radio(key="persist_active_tab_radio").set_value("Tab 7: Thử nghiệm Tương đương Sinh học Ảo (VBE)").run()
+    at.radio(key="persist_active_tab_radio").set_value("Phân hệ 7: Thử nghiệm Tương đương Sinh học Ảo (VBE)").run()
     assert not at.exception
     assert at.session_state["vbe_stage"] is not None
     assert at.session_state["vbe_stage"]["is_ready"] is True

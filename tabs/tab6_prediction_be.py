@@ -9,6 +9,7 @@ import pandas as pd
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 import streamlit as st
+from core.consistency import calculation
 
 from components.persistent_data_editor import render_persistent_editor
 from components.plot_utils import style_plotly_figure
@@ -29,6 +30,7 @@ INPUT_MODES_TAB6 = [
 ]
 
 
+@calculation('single', memo=True)
 def _compute_tab6_single_dose() -> None:
     ensure_tab4_calculated()
     locked_ivivc = st.session_state["locked_ivivc_model"]
@@ -115,9 +117,9 @@ def _compute_tab6_single_dose() -> None:
     }
 
 
+@calculation('multi', memo=True)
 def _compute_tab6_multi_dose() -> None:
-    if st.session_state.get("tab6_single_dose_stage") is None:
-        _compute_tab6_single_dose()
+    _compute_tab6_single_dose()
     sd = st.session_state["tab6_single_dose_stage"]
     pred_test = sd["pred_test"]
     pred_ref = sd["pred_ref"]
@@ -150,6 +152,7 @@ def _compute_tab6_multi_dose() -> None:
     st.session_state["tab6_multi_dose_stage"] = md_test
 
 
+@calculation('spec', memo=True)
 def _compute_tab6_safe_space() -> None:
     ensure_tab4_calculated()
     locked_ivivc = st.session_state["locked_ivivc_model"]
@@ -165,16 +168,14 @@ def _compute_tab6_safe_space() -> None:
 
 
 def render_tab6() -> None:
-    _compute_tab6_single_dose()
-    _compute_tab6_multi_dose()
-    if st.session_state.get("tab6_safe_space_stage") is None:
-        _compute_tab6_safe_space()
-
+    # Populate model choices before creating widgets. An empty selectbox would
+    # otherwise keep returning None and repeatedly reset the reference input.
+    ensure_tab4_calculated()
     st.markdown("## 🎯 Phân hệ 6: Dự đoán Nồng độ Huyết tương (Đơn liều, Đa liều) & Biên Tiêu chuẩn Hòa tan")
     st.caption(
         "Ứng dụng mô hình IVIVC Level A đã thiết lập để dự đoán đường cong nồng độ huyết tương $C_{plasma}(t)$ đơn liều từ hồ sơ hòa tan *in vitro*, "
         "mô phỏng chế độ đa liều ở trạng thái cân bằng (Steady-State) theo Nguyên lý Chồng chất và đánh giá giới hạn tiêu chuẩn kiểm nghiệm hòa tan. "
-        "*(Lưu ý: Toàn bộ quy trình Thử nghiệm Tương đương Sinh học Ảo — Virtual Bioequivalence [VBE] được thực hiện chuyên biệt tại **Tab 7**).* "
+        "*(Lưu ý: Toàn bộ quy trình Thử nghiệm Tương đương Sinh học Ảo — Virtual Bioequivalence [VBE] được thực hiện chuyên biệt tại **Phân hệ 7**).* "
     )
 
     sub1, sub2, sub3 = st.tabs(
@@ -204,6 +205,8 @@ def render_tab6() -> None:
 
         with ctl2:
             cur_ref = st.session_state.get("tab6_ref_formulation", "Công thức B (Trung bình)")
+            if st.session_state.get('ui_tab6_ref_form', cur_ref) not in all_forms:
+                st.session_state.pop('ui_tab6_ref_form', None)
             ref_idx = all_forms.index(cur_ref) if cur_ref in all_forms else min(1, len(all_forms) - 1)
             sel_ref = st.selectbox(
                 "Chọn Công thức Cơ sở để hiển thị đối chiếu:",
@@ -215,7 +218,7 @@ def render_tab6() -> None:
 
         with ctl3:
             d_test = st.number_input(
-                f"Liều dùng Đơn liều ({st.session_state.get('dose_unit', 'mg')}):",
+                f"Liều dùng Đơn liều (mg):",
                 min_value=0.1,
                 value=float(st.session_state.get("tab6_test_dose", 100.0)),
                 step=10.0,
@@ -269,12 +272,12 @@ def render_tab6() -> None:
                 st.markdown("**📋 Bảng số liệu Hòa tan In Vitro của Công thức Mới:**")
                 b1, b2 = st.columns(2)
                 with b1:
-                    if st.button("🔄 Nạp Demo", key="btn_demo_tab6_test", use_container_width=True):
+                    if st.button("🔄 Nạp Demo", key="btn_demo_tab6_test", width="stretch"):
                         st.session_state["df_pred_diss"] = get_demo_tab6_data()["df_pred_diss"]
                         bump_editor_version("editor_tab6_pred_diss")
                         st.rerun()
                 with b2:
-                    st.button("🚀 Chạy Tích chập Dự đoán", key="btn_run_tab6_pred", type="primary", use_container_width=True)
+                    st.button("🚀 Chạy Tích chập Dự đoán", key="btn_run_tab6_pred", type="primary", width="stretch")
 
                 render_persistent_editor(
                     state_df_key="df_pred_diss",
@@ -355,13 +358,13 @@ def render_tab6() -> None:
             fig_sd.update_xaxes(title_text="Thời gian t_vivo (h)", row=1, col=2)
             fig_sd.update_yaxes(title_text="C_plasma dự đoán (mg/L)", row=1, col=2)
             style_plotly_figure(fig_sd, height=400, legend_y=-0.22, bottom_margin=78)
-            st.plotly_chart(fig_sd, use_container_width=True)
+            st.plotly_chart(fig_sd, width="stretch")
 
         st.markdown("**📊 Bảng Tổng hợp Thông số Dược động học Dự đoán Đơn liều:**")
-        st.dataframe(sd["pk_summary_df"], use_container_width=True, hide_index=True)
+        st.dataframe(sd["pk_summary_df"], width="stretch", hide_index=True)
 
         with st.expander("🔍 Xem Bảng Chi tiết Từng Thời điểm Tích chập Dự đoán (White-Box Convolution Table)", expanded=False):
-            st.dataframe(pred_t["step_df"], use_container_width=True, hide_index=True)
+            st.dataframe(pred_t["step_df"], width="stretch", hide_index=True)
 
     # --- CHỨC NĂNG 6.2: MÔ PHỎNG ĐA LIỀU (SUPERPOSITION) ---
     with sub2:
@@ -393,7 +396,7 @@ def render_tab6() -> None:
         md_left, md_right = st.columns([0.42, 0.58], gap="medium")
         with md_left:
             st.markdown("**📊 Bảng Thông số ở Trạng thái Cân bằng (Steady-State):**")
-            st.dataframe(md["ss_table"], use_container_width=True, hide_index=True)
+            st.dataframe(md["ss_table"], width="stretch", hide_index=True)
             st.latex(rf"C_{{avg,ss}} = \frac{{AUC_{{0-\tau,ss}}}}{{\tau}} = {md['Cavg_ss']:.3f}\text{{ mg/L}}")
             st.latex(rf"\%\text{{Fluctuation}} = \frac{{C_{{max,ss}} - C_{{min,ss}}}}{{C_{{avg,ss}}}} \times 100\% = {md['Fluctuation_pct']:.1f}\%")
 
@@ -431,7 +434,7 @@ def render_tab6() -> None:
             fig_md.update_xaxes(title_text="Thời gian điều trị đa liều (h)")
             fig_md.update_yaxes(title_text="Nồng độ huyết tương C_multi(t) (mg/L)")
             style_plotly_figure(fig_md, height=390, legend_y=-0.22, bottom_margin=72)
-            st.plotly_chart(fig_md, use_container_width=True)
+            st.plotly_chart(fig_md, width="stretch")
 
     # --- CHỨC NĂNG 6.3: THIẾT LẬP BIÊN TIÊU CHUẨN HÒA TAN ---
     with sub3:
@@ -453,7 +456,7 @@ def render_tab6() -> None:
             )
             st.session_state["tab6_spec_delta_pct"] = float(delta_pct)
         with sp_c2:
-            if st.button(f"⚡ Tạo Biên Tự động (±{delta_pct:.0f}%)", key="btn_gen_spec_limits", use_container_width=True):
+            if st.button(f"⚡ Tạo Biên Tự động (±{delta_pct:.0f}%)", key="btn_gen_spec_limits", width="stretch"):
                 ref_m = st.session_state["locked_diss_models"][sd["ref_name"]]
                 t_v = st.session_state["df_spec_limits"].iloc[:, 0].to_numpy(dtype=float)
                 f_targ = evaluate_dissolution_model(ref_m, t_v)
@@ -473,7 +476,7 @@ def render_tab6() -> None:
                 _compute_tab6_safe_space()
                 st.rerun()
         with sp_c3:
-            if st.button("🚀 Đánh giá Biên Tiêu chuẩn", key="btn_eval_safe_space", type="primary", use_container_width=True):
+            if st.button("🚀 Đánh giá Biên Tiêu chuẩn", key="btn_eval_safe_space", type="primary", width="stretch"):
                 _compute_tab6_safe_space()
                 st.toast("Đã chạy tích chập đánh giá giới hạn tiêu chuẩn hòa tan!", icon="🛡️")
 
@@ -556,7 +559,7 @@ def render_tab6() -> None:
             fig_ss.update_xaxes(title_text="Thời gian t_vivo (h)", row=1, col=2)
             fig_ss.update_yaxes(title_text="C_plasma dự đoán (mg/L)", row=1, col=2)
             style_plotly_figure(fig_ss, height=390, legend_y=-0.22, bottom_margin=78)
-            st.plotly_chart(fig_ss, use_container_width=True)
+            st.plotly_chart(fig_ss, width="stretch")
 
         if ss_res["fda_pass"]:
             st.success(
@@ -571,4 +574,4 @@ def render_tab6() -> None:
                 f"Chênh lệch $AUC_{{0-t}}$ = **{ss_res['diff_AUC_pct']:.2f}%** (> 20%). Cần thu hẹp biên độ tiêu chuẩn hòa tan!"
             )
 
-        st.dataframe(ss_res["spec_summary_df"], use_container_width=True, hide_index=True)
+        st.dataframe(ss_res["spec_summary_df"], width="stretch", hide_index=True)

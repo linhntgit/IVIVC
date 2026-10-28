@@ -15,6 +15,7 @@ import pandas as pd
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 import streamlit as st
+from core.consistency import calculation
 
 from components.plot_utils import style_plotly_figure
 from core.ivivc import (
@@ -30,6 +31,7 @@ from tabs.tab2_oral_deconv import ensure_tab2_calculated, DECONV_METHODS
 from tabs.tab3_dissolution import ensure_tab3_fitted
 
 
+@calculation('ivivc', memo=False)
 def compute_all_ivivc_levels() -> None:
     """Tính toán đồng thời cả 4 mức IVIVC (A, B, C, D) và cập nhật mô hình Level A đã khóa."""
     ensure_tab2_calculated()
@@ -113,6 +115,7 @@ def compute_all_ivivc_levels() -> None:
     }
 
 
+@calculation('ivivc', memo=False)
 def ensure_tab4_calculated() -> None:
     """Đảm bảo st.session_state['ivivc_stage'] và 'locked_ivivc_model' luôn sẵn sàng."""
     ensure_tab2_calculated()
@@ -156,7 +159,7 @@ def render_tab4() -> None:
             cur_src = st.session_state.get("ivivc_deconv_source", deconv_opts[0])
             src_idx = deconv_opts.index(cur_src) if cur_src in deconv_opts else 0
             sel_src = st.selectbox(
-                "Nguồn dữ liệu % Hấp thu In Vivo (%F_abs từ Tab 2):",
+                "Nguồn dữ liệu % Hấp thu In Vivo (%F_abs từ Phân hệ 2):",
                 options=deconv_opts,
                 index=src_idx,
                 key="ui_tab4_deconv_src",
@@ -172,14 +175,14 @@ def render_tab4() -> None:
             st.session_state["ivivc_use_levy_scaling"] = use_levy
 
         with cfg4:
-            if st.button("🔄 Tính toán & Khóa IVIVC", type="primary", use_container_width=True, key="btn_run_tab4"):
+            if st.button("🔄 Tính toán & Khóa IVIVC", type="primary", width="stretch", key="btn_run_tab4"):
                 compute_all_ivivc_levels()
                 st.session_state["validation_internal_stage"] = None
                 st.session_state["validation_external_stage"] = None
                 st.session_state["tab6_single_dose_stage"] = None
                 st.session_state["tab6_multi_dose_stage"] = None
                 st.session_state["tab6_safe_space_stage"] = None
-                st.toast("Đã cập nhật cả 4 mức IVIVC (Tuyến tính & Phi tuyến) và khóa mô hình Level A cho Tab 5 & Tab 6!", icon="✅")
+                st.toast("Đã cập nhật cả 4 mức IVIVC (Tuyến tính & Phi tuyến) và khóa mô hình Level A cho Phân hệ 5 & Phân hệ 6!", icon="✅")
 
     ivivc_stage = st.session_state["ivivc_stage"]
     palette = ["#2563eb", "#059669", "#d97706", "#7c3aed", "#dc2626", "#0891b2", "#be185d"]
@@ -201,7 +204,7 @@ def render_tab4() -> None:
             "Mặc dù **Hồi quy Tuyến tính** ($\\%F_{abs} = \\beta_0 + \\beta_1 \\cdot \\%F_{diss}$) được FDA ưu tiên nhất, "
             "trong thực tế sinh dược học (khi thuốc có cửa sổ hấp thu hẹp, bão hòa chất vận chuyển chủ động hoặc giảm thấm ở đại tràng), "
             "mối tương quan điểm - điểm có thể tuân theo các **phương trình phi tuyến** như **Đa thức Bậc 2/3, Hàm Lũy thừa (Power), "
-            "Bão hòa Michaelis-Menten, Tiệm cận Mũ hoặc Hàm Sigmoid / Hill**. Bạn có thể chọn bất kỳ phương trình nào dưới đây để khóa và dự đoán nồng độ máu ở Tab 5 & Tab 6."
+            "Bão hòa Michaelis-Menten, Tiệm cận Mũ hoặc Hàm Sigmoid / Hill**. Bạn có thể chọn bất kỳ phương trình nào dưới đây để khóa và dự đoán nồng độ máu ở Phân hệ 5 & Phân hệ 6."
         )
 
         eq_col1, eq_col2, eq_col3 = st.columns([1.65, 1.35, 1.0], vertical_alignment="bottom")
@@ -421,18 +424,18 @@ def render_tab4() -> None:
         fig_h = 500 if show_all_la_curves else 430
         fig_bm = 125 if show_all_la_curves else 85
         style_plotly_figure(fig_a, height=fig_h, legend_y=-0.24, bottom_margin=fig_bm)
-        st.plotly_chart(fig_a, use_container_width=True)
+        st.plotly_chart(fig_a, width="stretch")
 
         st.markdown("##### 🏆 Bảng Xếp hạng & So sánh 7 Dạng Phương trình Tương quan Level A (Tuyến tính & Phi tuyến)")
-        st.dataframe(la_models_df, use_container_width=True, hide_index=True)
+        st.dataframe(la_models_df, width="stretch", hide_index=True)
 
         tb1, tb2 = st.columns([0.46, 0.54], gap="medium")
         with tb1:
             st.markdown("**Bảng 1: Dữ liệu Đồ thị Levy ($t_{vivo}$ vs $t_{vitro}$ tại các phân vị 10% - 90%)**")
-            st.dataframe(levy_df, use_container_width=True, hide_index=True, height=250)
+            st.dataframe(levy_df, width="stretch", hide_index=True, height=250)
         with tb2:
             st.markdown("**Bảng 2: Dữ liệu Điểm - Điểm Mức A (%F_diss quy đổi vs %F_abs thực nghiệm)**")
-            st.dataframe(level_a_df, use_container_width=True, hide_index=True, height=250)
+            st.dataframe(level_a_df, width="stretch", hide_index=True, height=250)
 
     # --- SUB-TAB 2: LEVEL B ---
     with sub_b:
@@ -466,7 +469,7 @@ def render_tab4() -> None:
         b_left, b_right = st.columns([0.48, 0.52], gap="medium")
         with b_left:
             st.markdown("**1. Bảng Tổng hợp Thông số Mô-men Thống kê ($MDT_{vitro}, MRT_{oral}, MAT_{vivo}$):**")
-            st.dataframe(df_b, use_container_width=True, hide_index=True)
+            st.dataframe(df_b, width="stretch", hide_index=True)
             st.markdown(f"**Phương trình Mức B đang chọn ({lb['selected_level_b_model'].split('(')[0].strip()}):**")
             st.latex(reg_mrt.get("formula_latex", "") + rf" \quad (R^2 = {reg_mrt['R2']:.4f})")
             st.latex(reg_mat.get("formula_latex", "") + rf" \quad (R^2 = {reg_mat['R2']:.4f})")
@@ -514,11 +517,11 @@ def render_tab4() -> None:
             fig_b.update_xaxes(title_text="Thời gian Hòa tan Trung bình MDT_vitro (h)")
             fig_b.update_yaxes(title_text="Thời gian Lưu / Hấp thu Trung bình In Vivo (h)")
             style_plotly_figure(fig_b, height=390, legend_y=-0.22, bottom_margin=75)
-            st.plotly_chart(fig_b, use_container_width=True)
+            st.plotly_chart(fig_b, width="stretch")
 
         st.markdown("##### 🏆 Bảng So sánh các Dạng Phương trình Tương quan Mức B ($MRT_{oral}$ theo $MDT_{vitro}$)")
         if not lb["models_mrt_df"].empty:
-            st.dataframe(lb["models_mrt_df"], use_container_width=True, hide_index=True)
+            st.dataframe(lb["models_mrt_df"], width="stretch", hide_index=True)
 
     # --- SUB-TAB 3: SINGLE & MULTIPLE LEVEL C ---
     with sub_c:
@@ -592,7 +595,7 @@ def render_tab4() -> None:
         sc_left, sc_right = st.columns([0.44, 0.56], gap="medium")
         with sc_left:
             st.markdown(f"**1. Bảng Mức C Đơn điểm tại t = {t_single:g} h:**")
-            st.dataframe(lc["df_single"], use_container_width=True, hide_index=True)
+            st.dataframe(lc["df_single"], width="stretch", hide_index=True)
             s_reg = lc["single_reg"]
             st.markdown(f"**Phương trình Mức C Đơn điểm ({lc['selected_level_c_model'].split('(')[0].strip()}):**")
             st.latex(s_reg.get("formula_latex", "") + rf" \quad (R^2 = {s_reg['R2']:.4f})")
@@ -672,13 +675,13 @@ def render_tab4() -> None:
             fig_lc.update_xaxes(title_text="% Hòa tan tại từng mốc (%)", row=1, col=2)
             fig_lc.update_yaxes(title_text="Cmax (mg/L)", row=1, col=2)
             style_plotly_figure(fig_lc, height=390, legend_y=-0.24, bottom_margin=82)
-            st.plotly_chart(fig_lc, use_container_width=True)
+            st.plotly_chart(fig_lc, width="stretch")
 
         st.markdown(f"##### 🏆 Bảng So sánh các Dạng Phương trình Tương quan Mức C Đơn điểm ({sel_pk} tại t = {t_single:g} h)")
-        st.dataframe(lc["single_models_df"], use_container_width=True, hide_index=True)
+        st.dataframe(lc["single_models_df"], width="stretch", hide_index=True)
 
         st.markdown(f"**2. Ma trận Tương quan Mức C Đa điểm (Multiple Level C Matrix — Dạng phương trình: {lc['selected_level_c_model'].split('(')[0].strip()}):**")
-        st.dataframe(lc["df_multi_matrix"], use_container_width=True, hide_index=True)
+        st.dataframe(lc["df_multi_matrix"], width="stretch", hide_index=True)
 
     # --- SUB-TAB 4: LEVEL D ---
     with sub_d:
@@ -693,7 +696,7 @@ def render_tab4() -> None:
 
         d1, d2 = st.columns([0.52, 0.48], gap="medium")
         with d1:
-            st.dataframe(df_d, use_container_width=True, hide_index=True)
+            st.dataframe(df_d, width="stretch", hide_index=True)
             m_s1, m_s2 = st.columns(2)
             m_s1.metric("Tương quan hạng Spearman (ρ_s)", f"{ld['spearman_rho']:.4f}", f"p-value = {ld['spearman_p']:.4f}")
             m_s2.metric("Tương quan hạng Kendall (τ_k)", f"{ld['kendall_tau']:.4f}", f"p-value = {ld['kendall_p']:.4f}")
@@ -724,4 +727,4 @@ def render_tab4() -> None:
             fig_d.update_yaxes(title_text="% Hòa tan tại 4h (%)", secondary_y=False)
             fig_d.update_yaxes(title_text="Cmax In Vivo (mg/L)", secondary_y=True)
             style_plotly_figure(fig_d, height=360, legend_y=-0.22, bottom_margin=72)
-            st.plotly_chart(fig_d, use_container_width=True)
+            st.plotly_chart(fig_d, width="stretch")

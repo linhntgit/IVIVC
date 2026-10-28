@@ -7,6 +7,7 @@ import numpy as np
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 import streamlit as st
+from core.consistency import calculation
 
 from components.persistent_data_editor import render_persistent_editor
 from components.plot_utils import style_plotly_figure
@@ -16,6 +17,7 @@ from data.sample_datasets import get_demo_external_validation_data
 from tabs.tab4_ivivc_levels import ensure_tab4_calculated
 
 
+@calculation('validation', memo=False)
 def ensure_tab5_validated() -> None:
     """Đảm bảo kết quả Thẩm định Nội và Thẩm định Ngoại luôn sẵn sàng."""
     ensure_tab4_calculated()
@@ -133,7 +135,7 @@ def render_tab5() -> None:
             f"hoặc có công thức cá biệt có %PE = {max_indiv_val:.2f}% > 15%."
         )
 
-    st.dataframe(int_res["summary_df"], use_container_width=True, hide_index=True)
+    st.dataframe(int_res["summary_df"], width="stretch", hide_index=True)
 
     fig_int = make_subplots(
         rows=1,
@@ -213,11 +215,11 @@ def render_tab5() -> None:
         range=[0, max_rin_51 * 1.18],
     )
     style_plotly_figure(fig_int, height=430, legend_y=-0.24, bottom_margin=88)
-    st.plotly_chart(fig_int, use_container_width=True)
+    st.plotly_chart(fig_int, width="stretch")
 
     with st.expander("🔍 Xem bảng tính chi tiết từng bước: Chuỗi Tích chập Dự đoán Nồng độ In Vivo (Thẩm định Nội - Hộp trắng Toán học)"):
         sel_wb_int = st.selectbox("Chọn công thức để xem các bước tính tích chập tại từng thời điểm lấy mẫu:", options=form_list, key="ui_tab5_wb_int")
-        st.dataframe(by_form[sel_wb_int]["step_df"], use_container_width=True, hide_index=True)
+        st.dataframe(by_form[sel_wb_int]["step_df"], width="stretch", hide_index=True)
 
     st.divider()
 
@@ -265,7 +267,7 @@ def render_tab5() -> None:
                     ensure_tab5_validated()
                     st.rerun()
         with em3:
-            if st.button("🔄 Nạp Demo (2 Lô Ngoại Chuẩn)", key="btn_demo_tab5_ext", use_container_width=True):
+            if st.button("🔄 Nạp Demo (2 Lô Ngoại Chuẩn)", key="btn_demo_tab5_ext", width="stretch"):
                 ext_demo = get_demo_external_validation_data()
                 st.session_state["df_ext_diss_dict"] = ext_demo["df_ext_diss_dict"]
                 st.session_state["df_ext_plasma_dict"] = ext_demo["df_ext_plasma_dict"]
@@ -298,7 +300,7 @@ def render_tab5() -> None:
             st.session_state["validation_external_stage"] = None
             ensure_tab5_validated()
     with ex_cfg2:
-        if st.button("🚀 Chạy Thẩm định Ngoại", key="btn_run_tab5_ext", type="primary", use_container_width=True):
+        if st.button("🚀 Chạy Thẩm định Ngoại", key="btn_run_tab5_ext", type="primary", width="stretch"):
             st.session_state["validation_external_stage"] = None
             ensure_tab5_validated()
             st.toast("Đã chạy xong tích chập thẩm định ngoại cho các công thức!", icon="✅")
@@ -312,11 +314,11 @@ def render_tab5() -> None:
             with ext_tabs[idx_e]:
                 cur_d = float(st.session_state["ext_val_doses_dict"].get(ext_name, 100.0))
                 new_d = st.number_input(
-                    f"Liều uống ({st.session_state.get('dose_unit', 'mg')}) — {ext_name}:",
+                    f"Liều uống (mg) — {ext_name}:",
                     min_value=0.1,
                     value=cur_d,
                     step=10.0,
-                    key=f"ui_tab5_ext_dose_{idx_e}",
+                    key=f"ui_tab5_ext_dose_{ext_name}",
                 )
                 st.session_state["ext_val_doses_dict"][ext_name] = float(new_d)
 
@@ -330,7 +332,7 @@ def render_tab5() -> None:
                     render_persistent_editor(
                         state_df_key="df_ext_diss_dict",
                         dict_subkey=ext_name,
-                        editor_key=f"editor_tab5_ext_diss_{idx_e}",
+                        editor_key=f"editor_tab5_ext_diss_{ext_name}",
                         column_config={
                             "Thời gian (h)": st.column_config.NumberColumn("Thời gian (h)", format="%.2f", min_value=0.0),
                             "% Hòa tan": st.column_config.NumberColumn("% Hòa tan (%)", format="%.2f", min_value=0.0, max_value=110.0),
@@ -341,7 +343,7 @@ def render_tab5() -> None:
                     render_persistent_editor(
                         state_df_key="df_ext_plasma_dict",
                         dict_subkey=ext_name,
-                        editor_key=f"editor_tab5_ext_plasma_{idx_e}",
+                        editor_key=f"editor_tab5_ext_plasma_{ext_name}",
                         column_config={
                             "Thời gian (h)": st.column_config.NumberColumn("Thời gian (h)", format="%.2f", min_value=0.0),
                             "Nồng độ (mg/L)": st.column_config.NumberColumn("Nồng độ (mg/L)", format="%.4f", min_value=0.0),
@@ -349,15 +351,7 @@ def render_tab5() -> None:
                         height=280,
                     )
 
-    # Luôn cập nhật kết quả tích chập thẩm định ngoại theo bảng dữ liệu hiện hành
-    st.session_state["validation_external_stage"] = run_external_validation(
-        locked_ivivc=locked_ivivc,
-        locked_uir_model=locked_uir,
-        df_ext_diss_dict=st.session_state["df_ext_diss_dict"],
-        df_ext_plasma_dict=st.session_state["df_ext_plasma_dict"],
-        ext_val_doses_dict=st.session_state["ext_val_doses_dict"],
-        selected_formulations=st.session_state.get("ext_selected_formulations", all_ext_forms),
-    )
+    ensure_tab5_validated()
     ext_res = st.session_state["validation_external_stage"]
     ext_by_form = ext_res["by_formulation"]
     ext_form_list = list(ext_by_form.keys())
@@ -398,7 +392,7 @@ def render_tab5() -> None:
             fig_ext1.update_xaxes(title_text="Thời gian t_vivo (h)")
             fig_ext1.update_yaxes(title_text="Nồng độ C_plasma (mg/L)")
             style_plotly_figure(fig_ext1, height=380, legend_y=-0.22, bottom_margin=78)
-            st.plotly_chart(fig_ext1, use_container_width=True)
+            st.plotly_chart(fig_ext1, width="stretch")
 
         with ext_plot_tab2:
             fig_ext2 = make_subplots(
@@ -465,7 +459,7 @@ def render_tab5() -> None:
                 range=[0, max_rin_52 * 1.18],
             )
             style_plotly_figure(fig_ext2, height=390, legend_y=-0.24, bottom_margin=88)
-            st.plotly_chart(fig_ext2, use_container_width=True)
+            st.plotly_chart(fig_ext2, width="stretch")
 
     ext_overall_mean_val = float(ext_res.get("overall_mean_PE", (ext_res["mean_PE_Cmax"] + ext_res["mean_PE_AUC"]) / 2.0))
     ext_bias_val = float(ext_res.get("overall_mean_signed_PE", 0.0))
@@ -505,7 +499,7 @@ def render_tab5() -> None:
     else:
         st.error(f"❌ **KẾT LUẬN THẨM ĐỊNH NGOẠI (FDA 1997):** {ext_res['conclusion_vi']}")
 
-    st.dataframe(ext_res["summary_df"], use_container_width=True, hide_index=True)
+    st.dataframe(ext_res["summary_df"], width="stretch", hide_index=True)
 
     with st.expander("🔍 Xem bảng tính chi tiết từng bước: Chuỗi Tích chập Dự đoán Công thức Kiểm định Ngoại (Hộp trắng Toán học)"):
         sel_wb_ext = st.selectbox(
@@ -513,4 +507,4 @@ def render_tab5() -> None:
             options=ext_form_list,
             key="ui_tab5_wb_ext",
         )
-        st.dataframe(ext_by_form[sel_wb_ext]["step_df"], use_container_width=True, hide_index=True)
+        st.dataframe(ext_by_form[sel_wb_ext]["step_df"], width="stretch", hide_index=True)

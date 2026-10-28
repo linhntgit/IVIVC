@@ -13,21 +13,6 @@ st.set_page_config(
     initial_sidebar_state="expanded",
 )
 
-import importlib
-import data.sample_datasets as _ds_mod
-import core.state_manager as _sm_mod
-import components.help_pane as _hp_mod
-import components.report_exporter as _re_mod
-import tabs.tab6_prediction_be as _t6_mod
-import tabs.tab7_virtual_be as _t7_mod
-
-importlib.reload(_ds_mod)
-importlib.reload(_sm_mod)
-importlib.reload(_hp_mod)
-importlib.reload(_re_mod)
-importlib.reload(_t6_mod)
-importlib.reload(_t7_mod)
-
 from core.state_manager import (
     init_session_state,
     reset_all_to_demo,
@@ -37,6 +22,7 @@ from core.state_manager import (
     import_project_zip_bytes,
 )
 from core.unit_converter import DOSE_TO_MG, CONC_TO_MG_PER_L, TIME_TO_HOURS, get_unit_conversion_info
+from core.consistency import render_consistency_status, stale_groups, fingerprint, input_signature
 from components.help_pane import render_help_pane
 from components.report_exporter import generate_html_report, generate_excel_report_bytes, generate_word_report_bytes
 from tabs.tab1_iv_reference import render_tab1
@@ -52,13 +38,13 @@ from tabs.tab7_virtual_be import render_tab7
 init_session_state()
 
 TAB_NAMES = [
-    "Tab 1: PK Tĩnh mạch / Tham chiếu (UIR)",
-    "Tab 2: PK Đường uống & Giải chập",
-    "Tab 3: Hòa tan In Vitro & Hệ số f2",
-    "Tab 4: Thiết lập IVIVC (Mức A, B, C, D)",
-    "Tab 5: Thẩm định Nội & Ngoại (%PE)",
-    "Tab 6: Dự đoán Nồng độ & Biên Hòa tan",
-    "Tab 7: Thử nghiệm Tương đương Sinh học Ảo (VBE)",
+    "Phân hệ 1: PK Tĩnh mạch / Tham chiếu (UIR)",
+    "Phân hệ 2: PK Đường uống & Giải chập",
+    "Phân hệ 3: Hòa tan In Vitro & Hệ số f2",
+    "Phân hệ 4: Thiết lập IVIVC (Mức A, B, C, D)",
+    "Phân hệ 5: Thẩm định Nội & Ngoại (%PE)",
+    "Phân hệ 6: Dự đoán Nồng độ & Biên Hòa tan",
+    "Phân hệ 7: Thử nghiệm Tương đương Sinh học Ảo (VBE)",
 ]
 
 # Hệ thống CSS chuẩn hóa toàn diện kích thước phông chữ, chống tràn chữ, chống cắt chữ ở st.metric & tiêu đề
@@ -260,6 +246,8 @@ st.markdown(
 def _on_top_help_change() -> None:
     val = bool(st.session_state.get("ui_top_help_toggle", True))
     st.session_state["show_help_pane"] = val
+    if not val:
+        st.session_state["help_view_mode"] = "side"
 
 
 # --- SIDEBAR: ĐIỀU KHIỂN CHUNG, ĐƠN VỊ, LƯU/MỞ DỰ ÁN JSON & XUẤT BÁO CÁO ---
@@ -295,7 +283,7 @@ with st.sidebar:
         st.session_state["student_id"] = s_id
         st.session_state["project_title"] = p_title
 
-    with st.expander("📐 Bộ Kiểm tra & Đồng nhất Đơn vị", expanded=False):
+    with st.expander("📐 Đơn vị nhập liệu tham chiếu (Phân hệ 1)", expanded=False):
         d_opts = list(DOSE_TO_MG.keys())
         c_opts = list(CONC_TO_MG_PER_L.keys())
         t_opts = list(TIME_TO_HOURS.keys())
@@ -304,9 +292,10 @@ with st.sidebar:
         cur_cu = st.session_state.get("conc_unit", "mg/L")
         cur_tu = st.session_state.get("time_unit", "h")
 
-        sel_du = st.selectbox("Đơn vị Liều dùng:", options=d_opts, index=d_opts.index(cur_du) if cur_du in d_opts else 0, key="ui_du")
-        sel_cu = st.selectbox("Đơn vị Nồng độ:", options=c_opts, index=c_opts.index(cur_cu) if cur_cu in c_opts else 0, key="ui_cu")
-        sel_tu = st.selectbox("Đơn vị Thời gian:", options=t_opts, index=t_opts.index(cur_tu) if cur_tu in t_opts else 0, key="ui_tu")
+        units_disabled = any(st.session_state[k] for k in st.session_state if k.startswith("_editor_invalid_"))
+        sel_du = st.selectbox("Đơn vị Liều dùng:", options=d_opts, index=d_opts.index(cur_du) if cur_du in d_opts else 0, key="ui_du", disabled=units_disabled)
+        sel_cu = st.selectbox("Đơn vị Nồng độ:", options=c_opts, index=c_opts.index(cur_cu) if cur_cu in c_opts else 0, key="ui_cu", disabled=units_disabled)
+        sel_tu = st.selectbox("Đơn vị Thời gian:", options=t_opts, index=t_opts.index(cur_tu) if cur_tu in t_opts else 0, key="ui_tu", disabled=units_disabled)
 
         st.session_state["dose_unit"] = sel_du
         st.session_state["conc_unit"] = sel_cu
@@ -314,25 +303,11 @@ with st.sidebar:
 
         u_info = get_unit_conversion_info(sel_du, sel_cu, sel_tu)
         st.caption(u_info["explanation_vi"])
+        st.caption("Các lựa chọn này áp dụng cho số liệu nhập ở Phân hệ 1. Các bảng ở Phân hệ 2–7 dùng đơn vị ghi trên từng cột: mg, mg/L và h; VBE có lựa chọn thời gian riêng.")
 
     st.divider()
     st.markdown("### 💾 Lưu / Mở phiên làm việc (.json / .vbeproject.zip)")
-    json_payload = export_project_json()
-    zip_payload = export_project_zip_bytes()
-    st.download_button(
-        label="⬇️ Lưu dự án (.json)",
-        data=json_payload.encode("utf-8"),
-        file_name="du_an_pk_be_ivivc.json",
-        mime="application/json",
-        use_container_width=True,
-    )
-    st.download_button(
-        label="📦 Lưu gói dự án VBE (.vbeproject.zip)",
-        data=zip_payload,
-        file_name="du_an_vbe_project.vbeproject.zip",
-        mime="application/zip",
-        use_container_width=True,
-    )
+    project_export_slot = st.container()
 
     uploaded_proj = st.file_uploader(
         "📂 Mở tệp dự án đã lưu (.json / .zip):",
@@ -340,9 +315,9 @@ with st.sidebar:
         key="ui_load_project_json",
     )
     if uploaded_proj is not None:
-        if st.button("📥 Khôi phục dự án đã lưu", key="btn_restore_json", use_container_width=True):
+        if st.button("📥 Khôi phục dự án đã lưu", key="btn_restore_json", width="stretch"):
             try:
-                raw_bytes = uploaded_proj.read()
+                raw_bytes = uploaded_proj.getvalue()
                 import_project_zip_bytes(raw_bytes)
                 st.success("Đã khôi phục toàn bộ dữ liệu, mô hình đã khóa và kết quả tính toán.")
                 st.rerun()
@@ -350,28 +325,11 @@ with st.sidebar:
                 st.error(f"Tệp dự án không hợp lệ: {e}")
 
     st.divider()
-    st.markdown("### 📑 Xuất báo cáo nghiên cứu (Tab 1 → 7)")
-    ensure_tab5_validated()
-    word_bytes = generate_word_report_bytes()
-    excel_bytes = generate_excel_report_bytes()
-
-    st.download_button(
-        label="📄 Xuất Báo cáo Khoa học MS Word (.docx)",
-        data=word_bytes,
-        file_name="Bao_Cao_Khoa_Hoc_PK_BE_IVIVC.docx",
-        mime="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        use_container_width=True,
-    )
-    st.download_button(
-        label="📊 Xuất Sổ tay Dữ liệu Excel (.xlsx)",
-        data=excel_bytes,
-        file_name="Ket_Qua_Nghien_Cuu_PK_BE_IVIVC.xlsx",
-        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        use_container_width=True,
-    )
+    st.markdown("### 📑 Xuất báo cáo nghiên cứu (Phân hệ 1 → 7)")
+    report_export_slot = st.container()
 
     st.divider()
-    if st.button("🔄 Khôi phục dữ liệu mẫu chuẩn (Tab 1 → 7)", key="btn_reset_all_demo", use_container_width=True):
+    if st.button("🔄 Khôi phục dữ liệu mẫu chuẩn (Phân hệ 1 → 7)", key="btn_reset_all_demo", width="stretch"):
         reset_all_to_demo()
         for stage_k in [
             "iv_fit_stage",
@@ -395,23 +353,44 @@ with st.sidebar:
 
 
 # --- THANH TIÊU ĐỀ TRÊN CÙNG & NÚT GẠT TRỢ GIÚP ---
-top_c1, top_c2 = st.columns([0.76, 0.24], vertical_alignment="center")
+top_c1, top_c2 = st.columns([0.72, 0.28], vertical_alignment="center")
 with top_c1:
     st.markdown("# 🎓 Phần mềm Mô phỏng & Thực hành Dược động học (PK) – Tương đương Sinh học (BE) – IVIVC")
 with top_c2:
-    st.toggle(
-        "📘 Trợ giúp",
-        value=bool(st.session_state.get("show_help_pane", True)),
-        key="ui_top_help_toggle",
-        on_change=_on_top_help_change,
-    )
+    help_on = bool(st.session_state.get("show_help_pane", True))
+    help_mode = st.session_state.get("help_view_mode", "side")
+    t_c1, t_c2 = st.columns([0.55, 0.45], vertical_alignment="center")
+    with t_c1:
+        st.toggle(
+            "📘 Trợ giúp",
+            value=help_on,
+            key="ui_top_help_toggle",
+            on_change=_on_top_help_change,
+        )
+    with t_c2:
+        if help_on:
+            if help_mode == "fullscreen":
+                if st.button("🗗 Co lại", key="btn_top_toggle_view_mode", help="Co cẩm nang về lại thanh bên 32%"):
+                    st.session_state["help_view_mode"] = "side"
+                    st.rerun()
+            else:
+                if st.button("⛶ Toàn màn hình", key="btn_top_toggle_view_mode", help="Mở rộng cẩm nang ra toàn màn hình"):
+                    st.session_state["help_view_mode"] = "fullscreen"
+                    st.rerun()
 
 if "persist_active_tab_radio" not in st.session_state or st.session_state["persist_active_tab_radio"] not in TAB_NAMES:
     cur_active = st.session_state.get("active_tab", TAB_NAMES[0])
+    if isinstance(cur_active, str) and cur_active.startswith("Tab "):
+        for tname in TAB_NAMES:
+            if cur_active.split(":")[0].replace("Tab ", "Phân hệ ") in tname:
+                cur_active = tname
+                break
     st.session_state["persist_active_tab_radio"] = cur_active if cur_active in TAB_NAMES else TAB_NAMES[0]
 
+consistency_slot = st.container()
+
 selected_tab = st.radio(
-    "Chọn Phân hệ Chức năng (Tab 1 → Tab 7):",
+    "Chọn Phân hệ Chức năng (Phân hệ 1 → Phân hệ 7):",
     options=TAB_NAMES,
     horizontal=True,
     key="persist_active_tab_radio",
@@ -420,6 +399,8 @@ st.session_state["active_tab"] = selected_tab
 
 
 def _render_active_tab_content(tab_label: str) -> None:
+    from core.state_manager import CALCULATED_STAGE_KEYS
+    before = {k: id(st.session_state.get(k)) for k in CALCULATED_STAGE_KEYS}
     if tab_label == TAB_NAMES[0]:
         render_tab1()
     elif tab_label == TAB_NAMES[1]:
@@ -434,14 +415,66 @@ def _render_active_tab_content(tab_label: str) -> None:
         render_tab6()
     else:
         render_tab7()
+    # Controls inside tab render directly.
 
 
-# --- BỐ CỤC MÀN HÌNH 2 CỘT (MAIN COL 68% + CONTEXT-AWARE RIGHT SIDE PANE 32%) ---
-if st.session_state.get("show_help_pane", True):
+# --- BỐ CỤC MÀN HÌNH (MAIN WORKSPACE 68% + RIGHT PANE 32% HOẶC TOÀN MÀN HÌNH 100%) ---
+show_help = bool(st.session_state.get("show_help_pane", True))
+help_mode = st.session_state.get("help_view_mode", "side")
+
+if not show_help:
+    _render_active_tab_content(selected_tab)
+elif help_mode == "fullscreen":
+    render_help_pane(mode="fullscreen")
+else:
     main_col, help_col = st.columns([0.68, 0.32], gap="medium")
     with main_col:
         _render_active_tab_content(selected_tab)
     with help_col:
-        render_help_pane()
-else:
-    _render_active_tab_content(selected_tab)
+        render_help_pane(mode="side")
+
+
+# Fill these containers after input widgets have committed their values.
+with consistency_slot:
+    unsynced = render_consistency_status()
+
+
+def _render_export_controls(slot, formats, namespace):
+    from core.state_manager import EXPORTABLE_KEYS
+    with slot:
+        selected = st.selectbox("Định dạng xuất:", list(formats), key=f"export_format_{namespace}")
+        pending = any(st.session_state[k] for k in st.session_state if k.startswith('_editor_invalid_'))
+        blocked = pending or (namespace == 'report' and unsynced)
+        if blocked:
+            st.caption('Hãy sửa ô chưa hợp lệ và cập nhật kết quả theo dữ liệu hiện tại trước khi xuất báo cáo.')
+        signature = fingerprint({
+            'inputs': {k: st.session_state.get(k) for k in EXPORTABLE_KEYS},
+            'versions': st.session_state.get('_calculation_versions', {}),
+            'models': {g: input_signature(g) for g in ('oral', 'ivivc', 'single', 'spec')},
+            'format': selected,
+        })
+        generator, filename, mime = formats[selected]
+        if st.button('📦 Chuẩn bị tệp để tải', key=f'prepare_export_{namespace}', disabled=blocked, width='stretch'):
+            with st.spinner('Đang tạo tệp theo dữ liệu hiện tại...'):
+                payload = generator()
+                if isinstance(payload, str):
+                    payload = payload.encode('utf-8')
+                st.session_state[f'_export_{namespace}'] = (signature, payload)
+        prepared = st.session_state.get(f'_export_{namespace}')
+        if prepared and prepared[0] == signature and not blocked:
+            st.download_button('⬇️ Tải tệp đã chuẩn bị', data=prepared[1], file_name=filename,
+                               mime=mime, key=f'download_export_{namespace}', on_click='ignore', width='stretch')
+        elif prepared:
+            st.caption('Dữ liệu đã thay đổi. Nhấn Chuẩn bị tệp để tạo bản cập nhật.')
+        if namespace == 'report':
+            st.caption('Báo cáo chứa các phân hệ đã tính. Mở và tính các phân hệ còn lại nếu cần báo cáo đầy đủ 1–7.')
+
+
+_render_export_controls(project_export_slot, {
+    'Dự án JSON': (export_project_json, 'du_an_pk_be_ivivc.json', 'application/json'),
+    'Gói dự án ZIP': (export_project_zip_bytes, 'du_an_vbe_project.vbeproject.zip', 'application/zip'),
+}, 'project')
+_render_export_controls(report_export_slot, {
+    'MS Word (.docx)': (generate_word_report_bytes, 'Bao_Cao_Khoa_Hoc_PK_BE_IVIVC.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'),
+    'Excel (.xlsx)': (generate_excel_report_bytes, 'Ket_Qua_Nghien_Cuu_PK_BE_IVIVC.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'),
+}, 'report')

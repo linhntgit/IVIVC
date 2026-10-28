@@ -4,9 +4,11 @@ Xác định thông số dược động học hệ thống (phân bố, thải 
 """
 
 import pandas as pd
+import numpy as np
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 import streamlit as st
+from core.consistency import calculation
 
 from components.persistent_data_editor import render_persistent_editor
 from components.plot_utils import style_plotly_figure
@@ -29,6 +31,7 @@ WEIGHT_OPTIONS = [
 ]
 
 
+@calculation('iv', memo=False)
 def ensure_tab1_fitted() -> None:
     """Đảm bảo kết quả khớp Tab 1 và mô hình UIR đã khóa luôn sẵn sàng khi khởi chạy."""
     if st.session_state.get("iv_fit_stage") is None:
@@ -57,6 +60,11 @@ def ensure_tab1_fitted() -> None:
 
 
 def render_tab1() -> None:
+    # Column labels travel with the saved input table and exported reports.
+    st.session_state['df_iv'].columns = [
+        f"Thời gian ({st.session_state.get('time_unit', 'h')})",
+        f"Nồng độ ({st.session_state.get('conc_unit', 'mg/L')})",
+    ]
     ensure_tab1_fitted()
 
     st.markdown("## 💉 Phân hệ 1: Dược động học Tĩnh mạch / Tham chiếu & Thiết lập Hàm UIR(t)")
@@ -120,7 +128,7 @@ def render_tab1() -> None:
         st.markdown("#### 📋 Bảng dữ liệu Nồng độ Tham chiếu")
         b_col1, b_col2 = st.columns(2)
         with b_col1:
-            if st.button("🔄 Nạp dữ liệu mẫu", key="btn_demo_tab1", use_container_width=True):
+            if st.button("🔄 Nạp dữ liệu mẫu", key="btn_demo_tab1", width="stretch"):
                 if "Infusion" in sel_route:
                     st.session_state["df_iv"] = get_demo_iv_dataframe("IV Infusion")
                 elif "Oral" in sel_route:
@@ -133,7 +141,7 @@ def render_tab1() -> None:
                 st.rerun()
 
         with b_col2:
-            if st.button("🚀 Khớp 1, 2, 3 Ngăn", key="btn_fit_tab1", type="primary", use_container_width=True):
+            if st.button("🚀 Khớp 1, 2, 3 Ngăn", key="btn_fit_tab1", type="primary", width="stretch"):
                 st.session_state["iv_fit_stage"] = None
                 ensure_tab1_fitted()
                 st.toast("Đã khớp xong đồng thời mô hình 1, 2 và 3 ngăn!", icon="✅")
@@ -143,7 +151,7 @@ def render_tab1() -> None:
             type=["csv", "xlsx", "xls"],
             key="upload_tab1_iv",
         )
-        if up_file is not None:
+        if up_file is not None and st.button("📥 Áp dụng file vào bảng", key="apply_tab1_upload"):
             try:
                 if up_file.name.endswith(".csv"):
                     df_up = pd.read_csv(up_file, encoding="utf-8-sig")
@@ -152,8 +160,13 @@ def render_tab1() -> None:
                 if df_up.shape[1] >= 2:
                     df_clean = df_up.iloc[:, :2].copy()
                     df_clean.columns = ["Thời gian (h)", "Nồng độ (mg/L)"]
+                    df_clean = df_clean.apply(pd.to_numeric, errors="raise")
+                    if df_clean.empty or not np.isfinite(df_clean.to_numpy(dtype=float)).all():
+                        raise ValueError("Bảng phải có đủ giá trị số, không để trống ô.")
                     st.session_state["df_iv"] = df_clean
                     bump_editor_version("editor_tab1_iv")
+                    st.session_state["iv_fit_stage"] = None
+                    st.rerun()
                     st.success("Đã nạp dữ liệu từ file tải lên!")
             except Exception as e:
                 st.error(f"Không thể đọc tệp dữ liệu: {e}")
@@ -162,8 +175,8 @@ def render_tab1() -> None:
             state_df_key="df_iv",
             editor_key="editor_tab1_iv",
             column_config={
-                "Thời gian (h)": st.column_config.NumberColumn("Thời gian (h)", format="%.2f", min_value=0.0),
-                "Nồng độ (mg/L)": st.column_config.NumberColumn("Nồng độ (mg/L)", format="%.4f", min_value=0.0),
+                f"Thời gian ({st.session_state.get('time_unit', 'h')})": st.column_config.NumberColumn(f"Thời gian ({st.session_state.get('time_unit', 'h')})", format="%.2f", min_value=0.0),
+                f"Nồng độ ({st.session_state.get('conc_unit', 'mg/L')})": st.column_config.NumberColumn(f"Nồng độ ({st.session_state.get('conc_unit', 'mg/L')})", format="%.4f", min_value=0.0),
             },
             height=330,
         )
@@ -249,7 +262,7 @@ def render_tab1() -> None:
             fig1.update_yaxes(title_text="Nồng độ (mg/L)", row=1, col=1)
             fig1.update_yaxes(title_text="log10 Nồng độ (mg/L)", row=1, col=2)
             style_plotly_figure(fig1, height=400, legend_y=-0.22, bottom_margin=72)
-            st.plotly_chart(fig1, use_container_width=True)
+            st.plotly_chart(fig1, width="stretch")
 
         with chart_tab2:
             fig2 = make_subplots(
@@ -293,7 +306,7 @@ def render_tab1() -> None:
             fig2.update_yaxes(title_text="Phần dư WRES", row=1, col=1)
             fig2.update_yaxes(title_text="c_δ(t) [(mg/L)/mg]", row=1, col=2)
             style_plotly_figure(fig2, height=400, legend_y=-0.22, bottom_margin=72)
-            st.plotly_chart(fig2, use_container_width=True)
+            st.plotly_chart(fig2, width="stretch")
 
     # Bảng so sánh 3 ngăn (Tô màu xanh dòng có AIC nhỏ nhất)
     st.markdown("#### 🏆 Bảng Xếp hạng & So sánh Thông số Dược động học giữa 3 Mô hình Ngăn")
@@ -325,7 +338,7 @@ def render_tab1() -> None:
             "MRT_IV (h)": "{:.2f}",
         }
     )
-    st.dataframe(styled_summary, use_container_width=True, hide_index=True)
+    st.dataframe(styled_summary, width="stretch", hide_index=True)
 
     # Chọn và khóa mô hình UIR truyền sang Tab 2, 5, 6
     lock_col1, lock_col2 = st.columns([0.52, 0.48])
@@ -369,6 +382,6 @@ def render_tab1() -> None:
         )
         f_df = models[int(chosen_comp)]["feather_df"]
         if not f_df.empty:
-            st.dataframe(f_df, use_container_width=True, hide_index=True)
+            st.dataframe(f_df, width="stretch", hide_index=True)
         else:
             st.info("Cần tối thiểu 3 điểm nồng độ dương để hiển thị bảng tách phần dư.")

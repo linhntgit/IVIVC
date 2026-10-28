@@ -10,6 +10,7 @@ import pandas as pd
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 import streamlit as st
+from core.consistency import calculation
 
 from components.persistent_data_editor import render_persistent_editor
 from components.plot_utils import style_plotly_figure
@@ -28,6 +29,7 @@ DECONV_METHODS = [
 ]
 
 
+@calculation('oral', memo=False)
 def ensure_tab2_calculated() -> None:
     """Đảm bảo kết quả NCA và Giải chập cho tất cả công thức đường uống đã được tính toán."""
     ensure_tab1_fitted()
@@ -99,7 +101,7 @@ def render_tab2() -> None:
     locked_uir = st.session_state["locked_uir_model"]
     pk_iv = locked_uir["pk_params"]
     st.info(
-        f"**Tham chiếu Hệ thống từ Tab 1 đang áp dụng:** {locked_uir['model_name']} | "
+        f"**Tham chiếu Hệ thống từ Phân hệ 1 đang áp dụng:** {locked_uir['model_name']} | "
         f"$V_c = {pk_iv['Vc']:.2f}\\text{{ L}}$, $k_{{10}} = {pk_iv['k10']:.4f}\\text{{ h}}^{{-1}}$, "
         f"$k_{{12}} = {pk_iv['k12']:.4f}\\text{{ h}}^{{-1}}$, $k_{{21}} = {pk_iv['k21']:.4f}\\text{{ h}}^{{-1}}$, "
         f"$AUC_{{0-\\infty,IV}} = {pk_iv['AUC_0_inf']:.2f}\\text{{ mg}}\\cdot\\text{{h/L}}$."
@@ -136,7 +138,7 @@ def render_tab2() -> None:
                     ensure_tab2_calculated()
                     st.rerun()
         with m_col3:
-            if st.button("🔄 Nạp lại 3 công thức mẫu", key="btn_reset_tab2", use_container_width=True):
+            if st.button("🔄 Nạp lại 3 công thức mẫu", key="btn_reset_tab2", width="stretch"):
                 st.session_state["df_oral_dict"] = get_demo_oral_dict()
                 st.session_state["df_diss_dict"] = get_demo_dissolution_dict()
                 st.session_state["oral_doses_dict"] = {k: 100.0 for k in st.session_state["df_oral_dict"]}
@@ -156,7 +158,7 @@ def render_tab2() -> None:
         for idx, f_name in enumerate(form_names):
             with form_tabs[idx]:
                 d_val = st.number_input(
-                    f"Liều uống D_oral ({st.session_state.get('dose_unit', 'mg')}) - {f_name}:",
+                    f"Liều uống D_oral (mg) - {f_name}:",
                     min_value=0.1,
                     value=float(st.session_state["oral_doses_dict"].get(f_name, 100.0)),
                     step=10.0,
@@ -175,7 +177,7 @@ def render_tab2() -> None:
                     height=275,
                 )
 
-        if st.button("🚀 Cập nhật NCA & Giải chập", key="btn_calc_tab2", type="primary", use_container_width=True):
+        if st.button("🚀 Cập nhật NCA & Giải chập", key="btn_calc_tab2", type="primary", width="stretch"):
             st.session_state["oral_nca_stage"] = None
             st.session_state["deconv_stage"] = None
             ensure_tab2_calculated()
@@ -221,7 +223,7 @@ def render_tab2() -> None:
         fig_oral.update_yaxes(title_text="C_plasma (mg/L)", row=1, col=1)
         fig_oral.update_yaxes(title_text="log10 C_plasma (mg/L)", row=1, col=2)
         style_plotly_figure(fig_oral, height=400, legend_y=-0.22, bottom_margin=72)
-        st.plotly_chart(fig_oral, use_container_width=True)
+        st.plotly_chart(fig_oral, width="stretch")
 
     st.divider()
 
@@ -247,7 +249,7 @@ def render_tab2() -> None:
                 "F (%)": "{:.2f}%",
             }
         ),
-        use_container_width=True,
+        width="stretch",
         hide_index=True,
     )
 
@@ -260,7 +262,7 @@ def render_tab2() -> None:
         with oc3:
             use_tlag_oral = st.checkbox("Có thời gian trễ hấp thu (T_lag)", value=True, key="ui_tab2_oral_tlag")
         with oc4:
-            run_oral_fit = st.button("Khớp Mô hình Ngăn", key="btn_fit_oral_comp", type="secondary", use_container_width=True)
+            run_oral_fit = st.button("Khớp Mô hình Ngăn", key="btn_fit_oral_comp", type="secondary", width="stretch")
 
         fit_key = f"{sel_form_comp}_{sel_n_comp_oral}_{use_tlag_oral}"
         if run_oral_fit or fit_key not in st.session_state["oral_comp_fit_stage"]:
@@ -287,7 +289,7 @@ def render_tab2() -> None:
         fig_ofit.update_xaxes(title_text="Thời gian (h)")
         fig_ofit.update_yaxes(title_text="Nồng độ (mg/L)")
         style_plotly_figure(fig_ofit, height=320, legend_y=-0.22, bottom_margin=65)
-        st.plotly_chart(fig_ofit, use_container_width=True)
+        st.plotly_chart(fig_ofit, width="stretch")
 
     st.divider()
 
@@ -303,7 +305,7 @@ def render_tab2() -> None:
         cur_dm = st.session_state.get("selected_deconv_method", DECONV_METHODS[0])
         dm_idx = DECONV_METHODS.index(cur_dm) if cur_dm in DECONV_METHODS else 0
         sel_dm = st.selectbox(
-            "Phương pháp Giải chập chính thức truyền sang Tab 4 (IVIVC):",
+            "Phương pháp Giải chập chính thức truyền sang Phân hệ 4 (IVIVC):",
             options=DECONV_METHODS,
             index=dm_idx,
             key="ui_tab2_deconv_method",
@@ -386,7 +388,7 @@ def render_tab2() -> None:
     fig_dec_all.update_yaxes(title_text="%F_abs(t) (%)", row=1, col=2)
     fig_dec_all.update_yaxes(title_text="R_in(t) (mg/h)", row=1, col=3)
     style_plotly_figure(fig_dec_all, height=390, legend_y=-0.22, bottom_margin=72)
-    st.plotly_chart(fig_dec_all, use_container_width=True)
+    st.plotly_chart(fig_dec_all, width="stretch")
 
     with st.expander(f"🔬 So sánh trực tiếp 3 Phương pháp Giải chập trên [{compare_form}]", expanded=True):
         fig_cmp = make_subplots(
@@ -440,7 +442,7 @@ def render_tab2() -> None:
         fig_cmp.update_yaxes(title_text="%F_abs(t) (%)", row=1, col=1)
         fig_cmp.update_yaxes(title_text="R_in(t) (mg/h)", row=1, col=2)
         style_plotly_figure(fig_cmp, height=360, legend_y=-0.22, bottom_margin=72)
-        st.plotly_chart(fig_cmp, use_container_width=True)
+        st.plotly_chart(fig_cmp, width="stretch")
 
     with st.expander("🔍 Xem chi tiết các bước tính trung gian (Hộp trắng Toán học - Đối chiếu tính tay)"):
         wb_col1, wb_col2 = st.columns(2)
@@ -459,10 +461,10 @@ def render_tab2() -> None:
             )
 
         if "Loo-Riegelman" in wb_table_type:
-            st.dataframe(deconv_stage[wb_form]["Loo-Riegelman (2 ngăn - Proost 1985)"]["step_df"], use_container_width=True, hide_index=True)
+            st.dataframe(deconv_stage[wb_form]["Loo-Riegelman (2 ngăn - Proost 1985)"]["step_df"], width="stretch", hide_index=True)
         elif "Wagner-Nelson" in wb_table_type:
-            st.dataframe(deconv_stage[wb_form]["Wagner-Nelson (1 ngăn)"]["step_df"], use_container_width=True, hide_index=True)
+            st.dataframe(deconv_stage[wb_form]["Wagner-Nelson (1 ngăn)"]["step_df"], width="stretch", hide_index=True)
         elif "Volterra" in wb_table_type:
-            st.dataframe(deconv_stage[wb_form]["Giải chập Số học (Volterra - Tikhonov)"]["step_df"], use_container_width=True, hide_index=True)
+            st.dataframe(deconv_stage[wb_form]["Giải chập Số học (Volterra - Tikhonov)"]["step_df"], width="stretch", hide_index=True)
         else:
-            st.dataframe(nca_stage["by_formulation"][wb_form]["step_table"], use_container_width=True, hide_index=True)
+            st.dataframe(nca_stage["by_formulation"][wb_form]["step_table"], width="stretch", hide_index=True)
