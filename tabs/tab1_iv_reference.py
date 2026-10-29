@@ -320,11 +320,11 @@ def render_tab1() -> None:
             return ["background-color: #dcfce7; font-weight: 600; color: #14532d"] * len(row)
         return [""] * len(row)
 
-    styled_summary = summary_df.style.apply(_highlight_best_aic, axis=1).format(
+    styled_summary = summary_df.rename(columns={"R²_adj": "R² hiệu chỉnh"}).style.apply(_highlight_best_aic, axis=1).format(
         {
             "WSS": "{:.5f}",
             "R²": "{:.5f}",
-            "R²_adj": "{:.5f}",
+            "R² hiệu chỉnh": "{:.5f}",
             "AIC": "{:.2f}",
             "BIC": "{:.2f}",
             "Vc (L)": "{:.2f}",

@@ -97,7 +97,7 @@ def render_tab3() -> None:
             if st.button("🚀 Tính MDT & Khớp Mô hình", key="btn_fit_tab3", type="primary", width="stretch"):
                 st.session_state["calibration_dissolution_stage"] = None
                 ensure_tab3_fitted()
-                st.toast("Đã tính MDT_vitro và khớp các mô hình hòa tan!", icon="✅")
+                st.toast("Đã tính thời gian hòa tan trung bình (MDT) và khớp các mô hình hòa tan!", icon="✅")
 
         diss_tabs = st.tabs(form_names)
         for idx, f_name in enumerate(form_names):
@@ -152,7 +152,7 @@ def render_tab3() -> None:
 
     st.divider()
 
-    st.markdown("#### ⏱️ 1. Thời gian Hòa tan Trung bình (MDT_vitro - Phương pháp Diện tích ABC)")
+    st.markdown(r"#### ⏱️ 1. Thời gian Hòa tan Trung bình ($MDT_{\mathrm{vitro}}$ – Phương pháp Diện tích ABC)")
     st.caption("Giá trị $MDT_{vitro}$ được tự động truyền sang **Phân hệ 4 (Mức B — Level B Correlation)**.")
     st.dataframe(diss_stage["mdt_summary_df"], width="stretch", hide_index=True)
 
@@ -192,11 +192,11 @@ def render_tab3() -> None:
 
         st.markdown(f"**Bảng so sánh 6 mô hình động học trên [{inspect_form}]:**")
         st.dataframe(
-            rk_df.style.apply(_highlight_best_diss, axis=1).format(
+            rk_df.rename(columns={"R²_adj": "R² hiệu chỉnh"}).style.apply(_highlight_best_diss, axis=1).format(
                 {
                     "WSS (SSR)": "{:.4f}",
                     "R²": "{:.5f}",
-                    "R²_adj": "{:.5f}",
+                    "R² hiệu chỉnh": "{:.5f}",
                     "AIC": "{:.2f}",
                     "BIC": "{:.2f}",
                 }
@@ -235,7 +235,7 @@ def render_tab3() -> None:
         style_plotly_figure(fig_6m, height=340, legend_y=-0.24, bottom_margin=78)
         st.plotly_chart(fig_6m, width="stretch")
 
-    with st.expander(f"🔍 Xem bảng tính chi tiết từng bước: Thời gian Hòa tan Trung bình MDT_vitro ({inspect_form} - Hộp trắng Toán học)"):
+    with st.expander(f"🔍 Xem bảng tính chi tiết từng bước: Thời gian Hòa tan Trung bình MDT in vitro ({inspect_form} - Hộp trắng Toán học)"):
         mdt_info = form_res["mdt_info"]
         st.markdown(
             f"Tổng diện tích phần bù $ABC = {mdt_info['ABC']:.3f}\\text{{ \\%}}\\cdot\\text{{h}}$, "

@@ -190,7 +190,7 @@ def render_tab6() -> None:
 
     # --- CHỨC NĂNG 6.1: DỰ ĐOÁN NỒNG ĐỘ HUYẾT TƯƠNG ĐƠN LIỀU ---
     with sub1:
-        st.markdown("#### 🧪 Chức năng 6.1: Dự đoán Đường cong C_plasma(t) Đơn liều từ Hồ sơ Hòa tan In Vitro")
+        st.markdown(r"#### 🧪 Chức năng 6.1: Dự đoán Đường cong $C_{\mathrm{plasma}}(t)$ Đơn liều từ Hồ sơ Hòa tan In Vitro")
         ctl1, ctl2, ctl3 = st.columns([1.4, 1.1, 0.9], vertical_alignment="bottom")
         with ctl1:
             cur_mode = st.session_state.get("tab6_input_mode", INPUT_MODES_TAB6[0])

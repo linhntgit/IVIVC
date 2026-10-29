@@ -269,9 +269,9 @@ def render_tab4() -> None:
             f"Số tham số p = {reg_a['n_params']}",
         )
         m3.metric(
-            "Độ phù hợp Level A (R² & R²_adj)",
+            "Độ phù hợp Level A (R² và R² hiệu chỉnh)",
             f"R² = {reg_a['R2']:.4f}",
-            f"R²_adj = {reg_a['R2_adj']:.4f} | AIC = {reg_a['AIC']:.1f}",
+            f"R² hiệu chỉnh = {reg_a['R2_adj']:.4f} | AIC = {reg_a['AIC']:.1f}",
         )
         m4.metric(
             "Mô hình Tối ưu nhất (theo AIC)",
@@ -451,7 +451,7 @@ def render_tab4() -> None:
         cur_lb_m = st.session_state.get("level_b_corr_model", LEVEL_BC_MODEL_NAMES[0])
         lb_m_idx = LEVEL_BC_MODEL_NAMES.index(cur_lb_m) if cur_lb_m in LEVEL_BC_MODEL_NAMES else 0
         sel_lb_model = st.selectbox(
-            "Chọn dạng Phương trình Tương quan Mức B (MRT_oral & MAT_vivo theo MDT_vitro):",
+            "Chọn dạng Phương trình Tương quan Mức B (MRT đường uống và MAT in vivo theo MDT in vitro):",
             options=LEVEL_BC_MODEL_NAMES,
             index=lb_m_idx,
             key="ui_tab4_lb_corr_model",
@@ -514,7 +514,7 @@ def render_tab4() -> None:
                     line=dict(color="#059669", width=2.5, dash="dash"),
                 )
             )
-            fig_b.update_xaxes(title_text="Thời gian Hòa tan Trung bình MDT_vitro (h)")
+            fig_b.update_xaxes(title_text="Thời gian Hòa tan Trung bình MDT (in vitro, h)")
             fig_b.update_yaxes(title_text="Thời gian Lưu / Hấp thu Trung bình In Vivo (h)")
             style_plotly_figure(fig_b, height=390, legend_y=-0.22, bottom_margin=75)
             st.plotly_chart(fig_b, width="stretch")

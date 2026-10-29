@@ -370,6 +370,7 @@ def _render_tab2_help(is_fullscreen: bool = False) -> None:
 # PHÂN HỆ 3: MÔ HÌNH HÓA ĐỘNG HỌC HÒA TAN IN VITRO
 # ==============================================================================
 def _render_tab3_help(is_fullscreen: bool = False) -> None:
+    st.caption(r"Ký hiệu toán học được trình bày theo chuẩn: $R^2$, $R^2_{\mathrm{adj}}$, $MDT_{\mathrm{vitro}}$ và $F_{\mathrm{diss}}(t)$.")
     with st.expander("1. Sơ đồ Minh họa & Vai trò trong Chuỗi IVIVC (Visual Diagrams)", expanded=True):
         st.markdown(get_ivivc_pipeline_svg(), unsafe_allow_html=True)
         st.caption(

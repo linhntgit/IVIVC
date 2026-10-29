@@ -946,7 +946,7 @@ def render_tab7() -> None:
     # BƯỚC 5: MÔ PHỎNG ĐƯỜNG CONG CPLASMA CÁ THỂ QUA MÔ HÌNH LEVEL A IVIVC
     # ==========================================================================
     with sub_tabs[4]:
-        st.markdown("#### 🧪 Bước 5: Mô phỏng Nồng độ Huyết tương Cá thể C_plasma(t) qua Chuỗi Tích chập IVIVC Mức A")
+        st.markdown(r"#### 🧪 Bước 5: Mô phỏng Nồng độ Huyết tương Cá thể $C_{\mathrm{plasma}}(t)$ qua Chuỗi Tích chập IVIVC Mức A")
         if vbe.get("is_ready", False):
             app_chk = vbe["step5_applicability"]
             locked_ivivc = st.session_state["locked_ivivc_model"]

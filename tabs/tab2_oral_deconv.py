@@ -153,7 +153,7 @@ def render_tab2() -> None:
     in_col, plot_col = st.columns([0.42, 0.58], gap="medium")
 
     with in_col:
-        st.markdown("#### 📋 Bảng dữ liệu C_plasma(t) theo từng Công thức")
+        st.markdown(r"#### 📋 Bảng dữ liệu $C_{\mathrm{plasma}}(t)$ theo từng Công thức")
         form_tabs = st.tabs(form_names)
         for idx, f_name in enumerate(form_names):
             with form_tabs[idx]:
@@ -184,7 +184,7 @@ def render_tab2() -> None:
             st.toast("Đã cập nhật kết quả NCA và Giải chập cho tất cả công thức!", icon="✅")
 
     with plot_col:
-        st.markdown("#### 📈 Đồ thị Nồng độ Huyết tương Đường uống C_oral(t)")
+        st.markdown(r"#### 📈 Đồ thị Nồng độ Huyết tương Đường uống $C_{\mathrm{oral}}(t)$")
         fig_oral = make_subplots(
             rows=1,
             cols=2,
@@ -280,7 +280,7 @@ def render_tab2() -> None:
         m1.metric("Hằng số hấp thu k_a", f"{o_fit['ka']:.4f} h⁻¹")
         m2.metric("Thời gian trễ hấp thu T_lag", f"{o_fit['Tlag']:.3f} h")
         m3.metric("Hệ số xác định R²", f"{og['R2']:.4f}")
-        m4.metric("R² hiệu chỉnh (R²_adj)", f"{og['R2_adj']:.4f}")
+        m4.metric("R² hiệu chỉnh", f"{og['R2_adj']:.4f}")
         m5.metric("Tiêu chuẩn AIC", f"{og['AIC']:.2f}")
 
         fig_ofit = go.Figure()
