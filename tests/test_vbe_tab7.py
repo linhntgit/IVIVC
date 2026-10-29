@@ -366,7 +366,7 @@ def test_be_statistics_crossover_parallel_replicate_and_scaled_be():
     # EMA does not widen AUC0-t
     assert pt_ema.loc["AUC0-t", "Khoảng Chấp nhận (%)"] == "80.00% – 125.00%"
 
-    # NTI mode -> limits must be 90.00% - 111.11%
+    # FDA NTI requires scaled, conventional ABE and variability criteria.
     res_nti = evaluate_regulatory_be_statistics(
         nca_rep_df,
         n_trials_requested=1,
@@ -376,7 +376,8 @@ def test_be_statistics_crossover_parallel_replicate_and_scaled_be():
         is_nti_drug=True,
     )
     pt_nti = res_nti["trial1_endpoint_df"].set_index("Thông số PK")
-    assert pt_nti.loc["Cmax", "Khoảng Chấp nhận (%)"] == "90.00% – 111.11%"
+    assert pt_nti.loc["Cmax", "Khoảng Chấp nhận (%)"] == "80.00% – 125.00%"
+    assert "FDA NTI" in pt_nti.loc["Cmax", "Phương pháp Thống kê"]
 
 
 # ==============================================================================

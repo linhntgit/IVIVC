@@ -11,7 +11,7 @@ from scipy.interpolate import PchipInterpolator
 from core.metrics import compute_nca_parameters, compute_percent_pe
 from core.pk_models import evaluate_uir_from_locked_model
 from core.dissolution import evaluate_dissolution_model
-from core.ivivc import evaluate_ivivc_correlation, invert_levy_scaling
+from core.ivivc import physical_absorption_fraction, invert_levy_scaling
 
 
 def predict_plasma_from_dissolution(
@@ -27,9 +27,9 @@ def predict_plasma_from_dissolution(
     """
     Thuật toán Phép chập Chuẩn (Reverse Prediction Pipeline) gồm 6 bước:
     1. Từ đường hòa tan %F_diss(t_vitro), quy đổi sang thang thời gian In Vivo: t_vivo = a + b * t_vitro.
-    2. Áp dụng phương trình Level A: %F_abs,pred(t) = Slope * %F_diss + Intercept, giới hạn trong [0%, 100%].
+    2. Áp dụng Level A với điều kiện F_abs(0) = 0 và bảo toàn tỷ lệ hấp thu cuối.
     3. Nhân với Liều dùng D_oral và Sinh khả dụng trung bình F: A_abs,pred(t) = D_oral * F * %F_abs,pred(t) / 100.
-    4. Nội suy trên lưới thời gian mịn (dt = 0.01 h) và lấy đạo hàm bậc nhất: R_in,pred(t) = dA_abs,pred(t)/dt.
+    4. Tính tốc độ hấp thu trung bình theo từng ô thời gian từ ΔA_abs/Δt để bảo toàn khối lượng.
     5. Thực hiện tích phân chập số học với hàm đáp ứng xung đơn vị c_delta(t) từ Tab 1:
        C_pred(t) = int_0^t R_in,pred(tau) * c_delta(t - tau) d_tau.
     6. Trích xuất C_pred(t) tại đúng các mốc lấy mẫu thực nghiệm để tính C_max,pred và AUC_0-t,pred.
@@ -75,39 +75,17 @@ def predict_plasma_from_dissolution(
         f_diss_grid = np.clip(pchip(np.minimum(t_vitro_equiv, float(t_u[-1]))), 0.0, float(f_u[-1]))
         f_diss_grid[t_vitro_equiv <= 0.0] = 0.0
 
-    # Bước 2: Tính %F_abs,pred(t) từ phương trình Level A (Tuyến tính hoặc Phi tuyến) và giới hạn trong [0%, 100%]
-    if isinstance(level_a_model_info, dict) and "model_code" in level_a_model_info:
-        f_abs_pct = evaluate_ivivc_correlation(level_a_model_info, f_diss_grid)
-        val_at_0 = float(evaluate_ivivc_correlation(level_a_model_info, np.array([0.0]))[0])
-    else:
-        f_abs_pct = slope * f_diss_grid + intercept
-        val_at_0 = intercept
-
-    # Khử triệt để xung gián đoạn tại t = 0 (Eliminate Dirac Spike Artifact at t=0):
-    # Dù có dùng Co giãn Levy (a > 0) hay không (a <= 0), một viên thuốc ER luôn có thời gian trễ sinh học tự nhiên
-    # (làm ướt, hydrat hóa tá dược polymer, thấm dịch vị). Nếu phương trình Level A có intercept > 0, việc gán f_abs_pct[0] = 0
-    # trong khi f_abs_pct[1] >= intercept sẽ tạo bước nhảy gián đoạn bậc 1 khiến đạo hàm dA_abs/dt tại t=0 vọt lên >300 mg/h.
-    # Áp dụng hàm chuyển tiếp bậc 3 Hermite Smoothstep C^1 liên tục trên khoảng chuyển tiếp t_trans:
-    t_trans = max(a, 0.20) if (use_levy and a > 0) else 0.20
-    idx_trans = int(np.searchsorted(t_vivo_grid, t_trans))
-    idx_trans = max(min(idx_trans, len(t_vivo_grid) - 1), 1)
-    val_at_trans = max(float(f_abs_pct[idx_trans]), 0.0)
-
-    mask_pre = t_vivo_grid <= t_trans
-    if np.any(mask_pre) and val_at_trans > 0:
-        u = t_vivo_grid[mask_pre] / max(t_trans, 1e-4)
-        smooth_hermite = 3.0 * (u ** 2) - 2.0 * (u ** 3)
-        f_abs_pct[mask_pre] = val_at_trans * smooth_hermite
-
-    f_abs_pct[0] = 0.0
-    f_abs_pct = np.clip(f_abs_pct, 0.0, 100.0)
-    f_abs_pct = np.maximum.accumulate(f_abs_pct)
+    # Bước 2: Hiệu chỉnh điều kiện biên của mô hình Level A, không thêm độ trễ giả.
+    f_abs_pct = physical_absorption_fraction(
+        f_diss_grid, level_a_model_info, slope=slope, intercept=intercept,
+    )
 
     # Bước 3 & 4: Tính A_abs,pred(t) [mg] và đạo hàm tốc độ đầu vào R_in,pred(t) [mg/h]
     a_abs_pred = float(dose_oral) * f_bio * (f_abs_pct / 100.0)
-    r_in_pred = np.gradient(a_abs_pred, dt_fine)
-    r_in_pred = np.maximum(r_in_pred, 0.0)
-    r_in_pred[0] = 0.0  # Điều kiện biên sinh thái: tốc độ hấp thu tại t=0 bắt buộc bằng 0
+    # Finite-volume rates conserve the absorbed amount exactly on the grid.
+    # Each bin represents absorption during (t[i-1], t[i]].
+    r_in_pred = np.zeros_like(a_abs_pred)
+    r_in_pred[1:] = np.maximum(np.diff(a_abs_pred), 0.0) / dt_fine
 
     # Bước 5: Tích phân chập số học với hàm đáp ứng xung đơn vị c_delta(t)
     uir_grid = evaluate_uir_from_locked_model(locked_uir_model, t_vivo_grid)
@@ -151,6 +129,8 @@ def predict_plasma_from_dissolution(
         "f_abs_pct_grid": f_abs_pct,
         "A_abs_grid": a_abs_pred,
         "R_in_grid": r_in_pred,
+        "absorption_scheme": "zero_origin_finite_volume_v1",
+        "initial_dissolution_pct": float(f_diss_grid[0]),
         "c_pred_grid": c_pred_grid,
         "t_sample": t_sample_eval,
         "c_pred_sample": c_pred_sample,
@@ -271,6 +251,7 @@ def run_internal_validation(
 
     return {
         "by_formulation": by_form,
+        "absorption_scheme": "zero_origin_finite_volume_v1",
         "summary_df": summary_df,
         "mean_PE_Cmax": mean_pe_cmax,
         "max_PE_Cmax": max_pe_cmax,
@@ -492,6 +473,7 @@ def run_external_validation(
 
     return {
         "by_formulation": by_form,
+        "absorption_scheme": "zero_origin_finite_volume_v1",
         "summary_df": summary_df,
         "mean_PE_Cmax": mean_pe_cmax,
         "max_PE_Cmax": max_pe_cmax,

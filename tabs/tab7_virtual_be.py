@@ -18,6 +18,7 @@ import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 import streamlit as st
 from core.consistency import calculation, session_cached, input_signature
+from core.be_planning import plan_be_sample_size
 
 from components.persistent_data_editor import render_persistent_editor
 from components.plot_utils import style_plotly_figure
@@ -52,6 +53,19 @@ evaluate_regulatory_be_statistics = session_cached(evaluate_regulatory_be_statis
 def _sync_regulatory_widget(source, target):
     # These controls edit one setting. Synchronize before either is rendered.
     st.session_state[target] = st.session_state[source]
+
+
+def _current_power_plan():
+    state = st.session_state
+    ema = 'EMA' in str(state.get('vbe_regulatory_mode', '')).upper()
+    nti = bool(state.get('vbe_is_nti_drug', False))
+    return plan_be_sample_size(
+        int(state.get('vbe_n_subjects', 24)), float(state.get('vbe_target_power_pct', 80.)),
+        float(state.get('vbe_expected_gmr_pct', 95.)), float(state.get('vbe_planning_cv_pct', 20.)),
+        float(state.get('vbe_dropout_pct', 0.)), str(state.get('vbe_study_design', STUDY_DESIGN_OPTIONS[0])),
+        str(state.get('vbe_allocation_ratio', '1:1')),
+        90. if nti and ema else 80., 10000. / 90. if nti and ema else 125.,
+        scaled=bool(state.get('vbe_enable_rsabe_hvd', False)) or (nti and not ema))
 
 
 def ensure_tab7_initialized() -> None:
@@ -96,7 +110,7 @@ def run_full_vbe_pipeline(show_progress: bool = False) -> None:
         regulatory_mode=reg_mode,
         apply_85_rule=use_85_rule,
         individual_info=val_res["individual_info"],
-        n_boot=400,
+        n_boot=5000,
         seed=int(st.session_state.get("vbe_random_seed", 2026)),
     )
 
@@ -131,6 +145,9 @@ def run_full_vbe_pipeline(show_progress: bool = False) -> None:
         allocation_ratio_str=alloc_str,
         seed=seed_val,
     )
+    des_preview['power_plan'] = dict(_current_power_plan(),
+                                    endpoint=st.session_state.get('vbe_planning_endpoint', 'Cmax'))
+    des_preview['target_power_pct'] = float(st.session_state.get('vbe_target_power_pct', 80.))
 
     locked_ivivc = st.session_state.get("locked_ivivc_model")
     locked_uir = st.session_state.get("locked_uir_model")
@@ -143,6 +160,12 @@ def run_full_vbe_pipeline(show_progress: bool = False) -> None:
         t_model_info=t_model_info,
         washout_days=washout_d,
     )
+    if not app_check["is_applicable"]:
+        st.session_state["vbe_stage"] = {
+            "is_ready": False, "step1_validation": val_res,
+            "step5_applicability": app_check,
+        }
+        return
 
     # Bước 5: Mô phỏng C_plasma cá thể qua Level A IVIVC
     n_trials = int(st.session_state.get("vbe_n_trials", 10))
@@ -235,6 +258,7 @@ def run_full_vbe_pipeline(show_progress: bool = False) -> None:
     st.session_state["vbe_sensitivity_df"] = None
     st.session_state["vbe_stage"] = {
         "is_ready": True,
+        "regulatory_ready": app_check["validation_status"] != "UNVALIDATED",
         "step1_validation": val_res,
         "step2_f1f2": f1f2_res,
         "step3_fitting": fit_res,
@@ -293,6 +317,12 @@ def render_tab7() -> None:
             f"P(BE) = {be_st['P_BE_pct']:.1f}%",
             f"Đạt {be_st['n_passing']}/{be_st['n_evaluable']} thử nghiệm (95% CI: {be_st['P_BE_ci95_low']:.1f}–{be_st['P_BE_ci95_high']:.1f}%)",
         )
+        if not vbe.get("regulatory_ready", False):
+            st.warning("Exploratory VBE only: internal IVIVC validation is not established. "
+                       "The BE statistics and P(BE) are simulations, not validated regulatory conclusions.")
+    elif vbe.get("step5_applicability", {}).get("errors"):
+        for issue in vbe["step5_applicability"]["errors"]:
+            st.error(issue)
 
     sub_tabs = st.tabs(
         [
@@ -926,6 +956,53 @@ def render_tab7() -> None:
                 )
                 st.session_state["vbe_residual_error_cv"] = float(res_in)
 
+        st.markdown("##### Power TOST mục tiêu & lập cỡ mẫu dự kiến")
+        pc1, pc2, pc3, pc4 = st.columns(4)
+        with pc1:
+            st.session_state['vbe_target_power_pct'] = st.number_input(
+                "Power TOST mong muốn (%):", min_value=50., max_value=99.9,
+                value=float(st.session_state.get('vbe_target_power_pct', 80.)), step=5., key='ui_vbe_target_power')
+        with pc2:
+            st.session_state['vbe_expected_gmr_pct'] = st.number_input(
+                "GMR T/R dự kiến (%):", min_value=50., max_value=150.,
+                value=float(st.session_state.get('vbe_expected_gmr_pct', 95.)), step=1., key='ui_vbe_expected_gmr',
+                help="Giả định từ pilot/tài liệu trước nghiên cứu; không lấy GMR quan sát để thay thế giả định thiết kế.")
+        with pc3:
+            options = ['Cmax', 'AUC0-t', 'AUC0-inf']
+            st.session_state['vbe_planning_endpoint'] = st.selectbox(
+                "Chỉ tiêu quyết định cỡ mẫu:", options,
+                index=options.index(st.session_state.get('vbe_planning_endpoint', 'Cmax')), key='ui_vbe_planning_endpoint')
+        with pc4:
+            st.session_state['vbe_planning_cv_pct'] = st.number_input(
+                "CV PK dự kiến của chỉ tiêu (%):", min_value=1., max_value=150.,
+                value=float(st.session_state.get('vbe_planning_cv_pct', 20.)), step=1., key='ui_vbe_planning_cv',
+                help="Crossover: CV nội cá thể của endpoint; parallel: CV tổng giữa người của endpoint. Đây là CV PK tổng từ pilot, không phải CV của riêng CL/V trong mô phỏng.")
+        plan = _current_power_plan()
+        if st.session_state['vbe_target_power_pct'] < 80.:
+            st.warning("Power mục tiêu dưới 80%; cần xem lại mục tiêu trước khi chốt thiết kế BE.")
+        st.caption("α = 0,05 mỗi phía (CI 90%); giới hạn ABE 80–125%, hoặc 90–111,11% cho giả định NTI EMA. Power theo từng endpoint, không phải xác suất đồng thời tất cả endpoint đạt BE.")
+        if plan['supported']:
+            pp1, pp2, pp3 = st.columns(3)
+            pp1.metric("Power dự kiến với N đang chọn", f"{plan['power_pct']:.1f}%")
+            pp2.metric("N cần hoàn tất", str(plan['required_completers'] or 'Chưa xác định'))
+            pp3.metric("N cần tuyển sau bù bỏ cuộc", str(plan['recommended_recruits'] or 'Chưa xác định'))
+            if plan['adequate']:
+                st.success(f"Power dự kiến đạt mục tiêu {plan['target_power_pct']:.1f}% với khoảng {plan['expected_completers']} người hoàn tất.")
+            else:
+                st.warning(f"Power dự kiến chưa đạt mục tiêu {plan['target_power_pct']:.1f}%. Điều chỉnh N hoặc xem lại giả định GMR/CV.")
+            st.caption("Áp dụng sàn 12 người hoàn tất cho đề xuất N. N cần tuyển làm tròn theo tỷ lệ phân bổ; bù dropout theo số hoàn tất kỳ vọng, không bảo đảm đủ người ở từng trình tự. Giới hạn tìm kiếm: 240 người hoàn tất; GMR ngoài giới hạn BE không cho đề xuất N. Nếu đề xuất tuyển >240, vượt mức N hiện được hỗ trợ trong giao diện.")
+        else:
+            st.info(plan['reason'])
+        with st.expander("Các giả định cần xác định trước khi chốt thiết kế BE"):
+            st.markdown(
+                "- Chọn endpoint chính theo IR/MR; tính riêng GMR/CV cho từng endpoint rồi chọn N lớn nhất.\n"
+                "- Crossover dùng CV nội cá thể; parallel cần CV tổng giữa người. CV inter ảnh hưởng mô phỏng nhưng không thay thế CV nội cá thể trong thiết kế crossover.\n"
+                "- Ghi nguồn pilot/tài liệu và khảo sát kịch bản GMR bất lợi, CV cao hơn; không dùng power sau nghiên cứu để thay cho power thiết kế.\n"
+                "- Xác định tỷ lệ bỏ cuộc/không đánh giá được, phân bổ trình tự, HVD/NTI và quy tắc pháp quy phù hợp sản phẩm.\n"
+                "- Xác định liều, đối tượng, fasted/fed, washout, lấy mẫu quanh Tmax và pha cuối, LLOQ và sai số định lượng.\n"
+                "- Với P(BE) mô phỏng, tăng số thử nghiệm và xem CI Monte Carlo trước khi so với power mục tiêu.")
+            st.markdown("[FDA — Sample Size Determination, mục II.A.3](https://www.fda.gov/media/163638/download)")
+
         if st.button("🚀 Áp dụng Thiết kế & Chạy Mô phỏng Thử nghiệm VBE", type="primary", width="stretch", key="btn_vbe_run_s4"):
             run_full_vbe_pipeline(show_progress=True)
             vbe = st.session_state["vbe_stage"]
@@ -1243,21 +1320,14 @@ def render_tab7() -> None:
                 f"95% CI: [{be_st['P_BE_ci95_low']:.1f}%, {be_st['P_BE_ci95_high']:.1f}%]",
             )
 
-            if p_be >= 80.0:
-                st.success(
-                    f"✅ **TỔNG HỢP ĐA THỬ NGHIỆM ẢO: XÁC SUẤT THÀNH CÔNG CAO ($P(\\text{{BE}}) = {p_be:.1f}\\% \\ge 80\\%$)** — "
-                    f"Có **{be_st['n_passing']}/{be_st['n_evaluable']}** thử nghiệm lâm sàng ảo thỏa mãn đồng thời tất cả các tiêu chí chính ({', '.join(be_st['primary_endpoints'])})."
-                )
-            elif p_be >= 50.0:
-                st.warning(
-                    f"⚠️ **TỔNG HỢP ĐA THỬ NGHIỆM ẢO: XÁC SUẤT THÀNH CÔNG TRUNG BÌNH ($P(\\text{{BE}}) = {p_be:.1f}\\%$)** — "
-                    f"Đạt **{be_st['n_passing']}/{be_st['n_evaluable']}** thử nghiệm. Cân nhắc tăng cỡ mẫu người tình nguyện hoặc tối ưu hóa công thức bào chế."
-                )
+            target = float(vbe.get('step4_design', {}).get('target_power_pct', 80.))
+            st.caption(f"Power mục tiêu đã dùng: {target:.1f}%. P(BE) là xác suất đồng thời các endpoint đạt theo mô hình mô phỏng; GMR/CV lập cỡ mẫu không tự thay đổi đường cong IVIVC.")
+            if be_st['P_BE_ci95_low'] >= target:
+                st.success(f"Cận dưới CI 95% của P(BE) đạt mục tiêu {target:.1f}%.")
+            elif be_st['P_BE_ci95_high'] < target:
+                st.warning(f"CI 95% của P(BE) nằm dưới mục tiêu {target:.1f}%; xem lại N và giả định thiết kế.")
             else:
-                st.error(
-                    f"❌ **TỔNG HỢP ĐA THỬ NGHIỆM ẢO: XÁC SUẤT THÀNH CÔNG THẤP ($P(\\text{{BE}}) = {p_be:.1f}\\% < 50\\%$)** — "
-                    f"Chỉ đạt **{be_st['n_passing']}/{be_st['n_evaluable']}** thử nghiệm hợp lệ."
-                )
+                st.info(f"CI 95% còn chứa mục tiêu {target:.1f}%; cần thêm thử nghiệm mô phỏng để giảm bất định Monte Carlo.")
 
             st.markdown("**1. Bảng Kết quả Hai Kiểm định Một Phía (TOST — Khoảng tin cậy 90%) Chi tiết (Thử nghiệm #1 & Toàn bộ Chỉ tiêu):**")
             st.dataframe(be_st["trial1_endpoint_df"], width="stretch", hide_index=True)
@@ -1341,7 +1411,8 @@ def render_tab7() -> None:
                 cv_in_val = ep_anova.get("cv_intra_pct", np.nan)
                 cv_bet_val = ep_anova.get("cv_inter_pct", np.nan)
                 pow_val = ep_power.get("power_pct", np.nan)
-                pow_ok = ep_power.get("is_adequate", False)
+                power_target = float(vbe.get("step4_design", {}).get("target_power_pct", 80.))
+                pow_ok = np.isfinite(pow_val) and pow_val >= power_target
 
                 with ap1:
                     st.metric(
@@ -1359,14 +1430,14 @@ def render_tab7() -> None:
                     st.metric(
                         f"Lực Thống kê TOST (Power) — {sel_anova_ep}",
                         f"{pow_val:.1f}%" if np.isfinite(pow_val) else "N/A",
-                        f"Chuẩn: ≥ 80.0% ({'ĐẠT' if pow_ok else 'CẢNH BÁO'})",
+                        f"Mục tiêu: ≥ {power_target:.1f}% ({'ĐẠT' if pow_ok else 'CẢNH BÁO'})",
                         help="Lực thống kê tính theo thuật toán tích phân số Phillips (1990) cho Hai kiểm định một phía (TOST)."
                     )
                 with ap4:
-                    if np.isfinite(pow_val) and pow_val >= 80.0:
-                        st.success(f"✅ **Cỡ mẫu Đủ lực:** Power = {pow_val:.1f}% ≥ 80% (Nguy cơ Type II β ≤ 20%).")
+                    if np.isfinite(pow_val) and pow_val >= power_target:
+                        st.success(f"Power ước lượng từ thử nghiệm #1 = {pow_val:.1f}% ≥ mục tiêu {power_target:.1f}%. Đây là chỉ số mô tả sau mô phỏng, không thay power thiết kế.")
                     elif np.isfinite(pow_val):
-                        st.warning(f"⚠️ **Cỡ mẫu Thiếu lực:** Power = {pow_val:.1f}% < 80%. Nguy cơ âm tính giả cao.")
+                        st.warning(f"Power ước lượng từ thử nghiệm #1 = {pow_val:.1f}% < mục tiêu {power_target:.1f}%. Đánh giá thiết kế bằng giả định trước nghiên cứu và P(BE) đa thử nghiệm.")
                     else:
                         st.info("ℹ️ Đang cập nhật lực thống kê...")
 

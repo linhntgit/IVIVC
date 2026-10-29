@@ -8,6 +8,7 @@ Xuất toàn bộ dữ liệu đầu vào, phương trình mô hình đã chọn
 """
 
 import io
+from html import escape
 from datetime import datetime
 from typing import Dict, Any
 import pandas as pd
@@ -25,12 +26,12 @@ def generate_word_report_bytes() -> bytes:
 
 def generate_html_report() -> str:
     """Tạo chuỗi HTML báo cáo thực hành tổng hợp từ Tab 1 đến Tab 6."""
-    inst_name = st.session_state.get("institution_name", "Trường Đại học Dược Hà Nội")
-    dept_name = st.session_state.get("department_name", "Bào chế và Công nghệ dược phẩm")
-    instr_name = st.session_state.get("instructor_name", "Nguyễn Trần Linh")
-    student_name = st.session_state.get("student_name", "Học viên Dược")
-    student_id = st.session_state.get("student_id", "HV-2026")
-    project_title = st.session_state.get("project_title", "Báo cáo Thực hành PK - BE - IVIVC")
+    inst_name = escape(str(st.session_state.get("institution_name", "Trường Đại học Dược Hà Nội")))
+    dept_name = escape(str(st.session_state.get("department_name", "Bào chế và Công nghệ dược phẩm")))
+    instr_name = escape(str(st.session_state.get("instructor_name", "Nguyễn Trần Linh")))
+    student_name = escape(str(st.session_state.get("student_name", "Học viên Dược")))
+    student_id = escape(str(st.session_state.get("student_id", "HV-2026")))
+    project_title = escape(str(st.session_state.get("project_title", "Báo cáo Thực hành PK - BE - IVIVC")))
     now_str = datetime.now().strftime("%d/%m/%Y %H:%M")
 
     sections_html = []
@@ -44,7 +45,7 @@ def generate_html_report() -> str:
         if locked_uir is not None:
             pk = locked_uir["pk_params"]
             uir_info = (
-                f"<p><strong>Mô hình Tham chiếu UIR đã khóa:</strong> {locked_uir['model_name']} ({locked_uir['route']}) | "
+                f"<p><strong>Mô hình Tham chiếu UIR đã khóa:</strong> {escape(str(locked_uir['model_name']))} ({escape(str(locked_uir['route']))}) | "
                 f"Liều D = {locked_uir['dose']} mg | Vc = {pk['Vc']:.2f} L | CL = {pk['CL']:.2f} L/h | "
                 f"k10 = {pk['k10']:.4f} h⁻¹ | k12 = {pk['k12']:.4f} h⁻¹ | k21 = {pk['k21']:.4f} h⁻¹</p>"
             )
@@ -66,7 +67,7 @@ def generate_html_report() -> str:
             f"""
             <div class="section">
                 <h2>2. Phân hệ 2: Dược động học Đường uống (NCA) &amp; Giải chập (Deconvolution)</h2>
-                <p><strong>Phương pháp giải chập chọn cho IVIVC:</strong> {st.session_state.get('selected_deconv_method', 'Loo-Riegelman')}</p>
+                <p><strong>Phương pháp giải chập chọn cho IVIVC:</strong> {escape(str(st.session_state.get('selected_deconv_method', 'Loo-Riegelman')))}</p>
                 {df_nca_html}
             </div>
             """
@@ -209,6 +210,15 @@ def generate_html_report() -> str:
                 <strong>CV liên cá thể (BSV):</strong> {var_info.get('cv_inter_pct', '')}% |
                 <strong>CV nội cá thể (WSV R/T):</strong> {var_info.get('cv_intra_R_pct', '')}% / {var_info.get('cv_intra_T_pct', '')}%</p>
                 <h3>7.4. Kết luận Thống kê Tương đương Sinh học Pháp quy (Regulatory Statistical Conclusions):</h3>
+                <p><strong>Power TOST mục tiêu:</strong> {des_res.get('target_power_pct', 80.0)}%.
+                Chỉ tiêu lập cỡ mẫu: {escape(str(des_res.get('power_plan', {}).get('endpoint', 'N/A')))};
+                GMR dự kiến: {des_res.get('power_plan', {}).get('gmr_pct', 'N/A')}%;
+                CV PK dự kiến: {des_res.get('power_plan', {}).get('cv_pct', 'N/A')}%;
+                Dropout: {des_res.get('power_plan', {}).get('dropout_pct', 'N/A')}%;
+                N hoàn tất / cần tuyển: {des_res.get('power_plan', {}).get('required_completers') or 'Chưa xác định'} /
+                {des_res.get('power_plan', {}).get('recommended_recruits') or 'Chưa xác định'}.
+                {escape(str(des_res.get('power_plan', {}).get('reason', '')))}
+                Power thiết kế theo endpoint và P(BE) đồng thời từ mô phỏng được đánh giá riêng.</p>
                 <p><strong>Xác suất Thành công Đa thử nghiệm P(BE):</strong> {be_res.get('P_BE_pct', 0.0):.1f}%
                 (Đạt {be_res.get('n_passing', 0)}/{be_res.get('n_evaluable', 0)} thử nghiệm; 95% CI: {be_res.get('P_BE_ci95_low', 0.0):.1f}% – {be_res.get('P_BE_ci95_high', 0.0):.1f}%)</p>
                 <h4>7.4.1. Kết quả Hai Kiểm định Một Phía (TOST 90% CI) Thử nghiệm #1:</h4>
@@ -221,6 +231,10 @@ def generate_html_report() -> str:
         )
 
     body_content = "\n".join(sections_html)
+    vbe_stage = st.session_state.get("vbe_stage")
+    if isinstance(vbe_stage, dict) and vbe_stage.get("is_ready") and not vbe_stage.get("regulatory_ready", False):
+        body_content = ("<p><strong>EXPLORATORY VBE:</strong> Internal IVIVC validation is not established; "
+                        "BE results and P(BE) are simulation outputs only.</p>" + body_content)
     html = f"""<!DOCTYPE html>
 <html lang="vi">
 <head>
@@ -316,6 +330,9 @@ def generate_excel_report_bytes() -> bytes:
             st.session_state["df_vbe_diss"].to_excel(writer, sheet_name="7_VBE_Hoa_Tan_RT", index=False)
         vbe_stage = st.session_state.get("vbe_stage")
         if isinstance(vbe_stage, dict):
+            plan_export = vbe_stage.get('step4_design', {}).get('power_plan')
+            if plan_export:
+                pd.DataFrame([plan_export]).to_excel(writer, sheet_name='7_VBE_Thiet_Ke_Power', index=False)
             be_res = vbe_stage.get("step7_be_stats", {})
             if isinstance(be_res, dict):
                 if "trial1_endpoint_df" in be_res and isinstance(be_res["trial1_endpoint_df"], pd.DataFrame):
@@ -325,6 +342,10 @@ def generate_excel_report_bytes() -> bytes:
                 if "trial1_tmax_nonpar" in be_res and be_res["trial1_tmax_nonpar"].get("is_valid", False):
                     be_res["trial1_tmax_nonpar"]["summary_df"].to_excel(writer, sheet_name="7_VBE_Tmax_Nonpar", index=False)
             if "step6_nca_df" in vbe_stage and isinstance(vbe_stage["step6_nca_df"], pd.DataFrame):
-                vbe_stage["step6_nca_df"].head(5000).to_excel(writer, sheet_name="7_VBE_NCA_Ca_The", index=False)
+                nca_export = vbe_stage["step6_nca_df"]
+                # Excel permits 1,048,576 rows including the column header.
+                for part, start in enumerate(range(0, len(nca_export), 1048575), 1):
+                    name = "7_VBE_NCA_Ca_The" if part == 1 else f"7_VBE_NCA_{part}"
+                    nca_export.iloc[start:start + 1048575].to_excel(writer, sheet_name=name, index=False)
 
     return buf.getvalue()

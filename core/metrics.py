@@ -103,6 +103,7 @@ def compute_nca_parameters(
     dose_iv: float = None,
     n_terminal_points: int = 4,
     auto_lambda_z: bool = True,
+    is_iv: bool = False,
 ) -> Dict[str, Any]:
     """
     Tính toán đầy đủ các thông số Phân tích Không ngăn (Non-Compartmental Analysis - NCA)
@@ -110,12 +111,16 @@ def compute_nca_parameters(
     """
     t = np.asarray(t, dtype=float)
     c = np.asarray(c, dtype=float)
+    if (t.ndim != 1 or c.ndim != 1 or len(t) != len(c) or len(t) < 2
+            or not np.all(np.isfinite(t)) or not np.all(np.isfinite(c))
+            or np.any(t < 0) or np.any(c < 0) or len(np.unique(t)) != len(t)):
+        raise ValueError("NCA requires paired finite, nonnegative observations at distinct times.")
     order = np.argsort(t)
     t = t[order]
     c = np.maximum(c[order], 0.0)
 
-    # Nếu chưa có mốc t=0, thêm (0, 0) cho đường uống nếu t[0] > 0
-    if len(t) > 0 and t[0] > 0:
+    # Only assume a zero predose concentration for oral data, never an IV bolus.
+    if len(t) > 0 and t[0] > 0 and not is_iv:
         t_calc = np.insert(t, 0, 0.0)
         c_calc = np.insert(c, 0, 0.0)
     else:
@@ -140,10 +145,8 @@ def compute_nca_parameters(
 
     # Ước lượng hằng số tốc độ thải trừ pha cuối lambda_z thông minh (Smart lambda_z Selection theo R2_adj & AIC)
     pos_after_tmax = np.where((t_calc > t_max) & (c_calc > 0))[0]
-    if len(pos_after_tmax) < 3:
-        pos_after_tmax = np.where(c_calc > 0)[0]
 
-    lambda_z = 0.1
+    lambda_z = np.nan
     r2_lz = np.nan
     r2_adj_lz = np.nan
     aic_lz = np.nan
@@ -192,50 +195,33 @@ def compute_nca_parameters(
             aic_lz = best_cand["AIC"]
             n_pts_used = best_cand["k"]
             t_term = best_cand["t_term"]
-        else:
-            k_pts = min(max(n_terminal_points, 3), len(pos_after_tmax))
-            sub_idx = pos_after_tmax[-k_pts:]
-            t_term = t_calc[sub_idx]
-            ln_c_term = np.log(c_calc[sub_idx])
-            slope, intercept = np.polyfit(t_term, ln_c_term, 1)
-            lambda_z = float(max(-slope, 1e-4))
-            ss_res = np.sum((ln_c_term - (slope * t_term + intercept)) ** 2)
-            ss_tot = np.sum((ln_c_term - np.mean(ln_c_term)) ** 2)
-            r2_lz = float(1.0 - ss_res / ss_tot) if ss_tot > 1e-12 else 1.0
-            r2_adj_lz = float(1.0 - ((1.0 - r2_lz) * (k_pts - 1) / max(k_pts - 2, 1)))
-            n_pts_used = k_pts
-    elif len(pos_after_tmax) >= 2:
+    elif len(pos_after_tmax) >= 3:
         k_pts = min(max(n_terminal_points, 3), len(pos_after_tmax))
         sub_idx = pos_after_tmax[-k_pts:]
         t_term = t_calc[sub_idx]
         ln_c_term = np.log(c_calc[sub_idx])
         slope, intercept = np.polyfit(t_term, ln_c_term, 1)
-        lambda_z = float(max(-slope, 1e-4))
+        lambda_z = float(-slope) if slope < -1e-5 else np.nan
         ss_res = np.sum((ln_c_term - (slope * t_term + intercept)) ** 2)
         ss_tot = np.sum((ln_c_term - np.mean(ln_c_term)) ** 2)
         r2_lz = float(1.0 - ss_res / ss_tot) if ss_tot > 1e-12 else 1.0
         r2_adj_lz = float(1.0 - ((1.0 - r2_lz) * (k_pts - 1) / max(k_pts - 2, 1)))
-        n_pts_used = k_pts
-    else:
-        lambda_z = 0.1
-        r2_lz = np.nan
-        r2_adj_lz = np.nan
-        n_pts_used = 0
+        n_pts_used = k_pts if np.isfinite(lambda_z) else 0
 
-    t_half = float(np.log(2.0) / lambda_z)
+    t_half = float(np.log(2.0) / lambda_z) if np.isfinite(lambda_z) else np.nan
     t_last = float(t_calc[-1])
     c_last = float(c_calc[-1])
 
-    auc_extrap = c_last / lambda_z
+    auc_extrap = c_last / lambda_z if np.isfinite(lambda_z) else np.nan
     auc_0_inf = auc_0_t + auc_extrap
-    pct_auc_extrap = (auc_extrap / auc_0_inf * 100.0) if auc_0_inf > 0 else 0.0
+    pct_auc_extrap = (auc_extrap / auc_0_inf * 100.0) if auc_0_inf > 0 else np.nan
 
-    aumc_extrap = (t_last * c_last / lambda_z) + (c_last / (lambda_z ** 2))
+    aumc_extrap = ((t_last * c_last / lambda_z) + (c_last / (lambda_z ** 2))) if np.isfinite(lambda_z) else np.nan
     aumc_0_inf = aumc_0_t + aumc_extrap
 
     mrt = (aumc_0_inf / auc_0_inf) if auc_0_inf > 0 else np.nan
     cl_f = (dose / auc_0_inf) if auc_0_inf > 0 else np.nan
-    vz_f = (cl_f / lambda_z) if lambda_z > 0 else np.nan
+    vz_f = (cl_f / lambda_z) if np.isfinite(lambda_z) and lambda_z > 0 else np.nan
 
     if auc_inf_iv is not None and auc_inf_iv > 0 and dose_iv is not None and dose > 0:
         f_abs_bioavail = float((auc_0_inf * dose_iv) / (auc_inf_iv * dose))
@@ -310,10 +296,10 @@ def compute_f1_f2(
         merged = pd.DataFrame({"t": t_pos, "R": r_vals, "T": t_vals})
 
     if apply_fda_85_cutoff:
-        # Quy tắc FDA: lấy tối đa 1 điểm sau khi cả 2 công thức đều đạt > 85%
-        both_over_85 = np.where((merged["R"].values > 85.0) & (merged["T"].values > 85.0))[0]
-        if len(both_over_85) > 1:
-            cutoff_idx = both_over_85[0] + 1
+        # Include the first time either product exceeds 85% (EMA Q&A 3.11).
+        either_over_85 = np.where((merged["R"].values > 85.0) | (merged["T"].values > 85.0))[0]
+        if len(either_over_85) > 0:
+            cutoff_idx = either_over_85[0] + 1
             merged_used = merged.iloc[:cutoff_idx].copy()
         else:
             merged_used = merged.copy()

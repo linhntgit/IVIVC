@@ -232,6 +232,55 @@ def evaluate_ivivc_correlation(model_info: Dict[str, Any], x_vals: np.ndarray) -
     return b0 + b1 * x
 
 
+def physical_absorption_fraction(
+    dissolution_pct: np.ndarray,
+    level_a_model_info: Optional[Dict[str, Any]] = None,
+    slope: float = 1.0,
+    intercept: float = 0.0,
+) -> np.ndarray:
+    """Map cumulative dissolution to a physically bounded cumulative absorption fraction.
+
+    Unconstrained Level A regressions may have a nonzero intercept, although
+    release-dependent absorption must start at zero. Subtract the regression
+    value at zero release and rescale its *increment* so that complete release
+    retains the predicted terminal fraction (bounded to 0..100%). This is a
+    boundary correction of the fitted correlation, not an artificial lag.
+
+    A negative Levy time intercept can map t_vivo=0 onto positive in-vitro
+    dissolution. In that case, re-reference the increment to the *initial*
+    mapped release rather than introducing a bolus from a time-axis mismatch.
+    """
+    dissolution = np.asarray(dissolution_pct, dtype=float)
+    if dissolution.ndim != 1 or dissolution.size == 0 or not np.all(np.isfinite(dissolution)):
+        raise ValueError("Dissolution must be a non-empty finite 1D profile.")
+    dissolution = np.maximum.accumulate(np.clip(dissolution, 0.0, 100.0))
+
+    if isinstance(level_a_model_info, dict) and "model_code" in level_a_model_info:
+        raw = evaluate_ivivc_correlation(level_a_model_info, dissolution)
+        origin = float(evaluate_ivivc_correlation(level_a_model_info, np.array([0.0]))[0])
+        terminal_raw = float(evaluate_ivivc_correlation(level_a_model_info, np.array([100.0]))[0])
+    else:
+        raw = float(slope) * dissolution + float(intercept)
+        origin = float(intercept)
+        terminal_raw = 100.0 * float(slope) + float(intercept)
+
+    if not np.all(np.isfinite(raw)) or not np.isfinite(origin) or not np.isfinite(terminal_raw):
+        raise ValueError("Level A correlation produced non-finite absorption percentages.")
+
+    # At t=0, any positive fitted intercept or time-axis offset is a baseline,
+    # not a known, instantaneous dose entering systemic circulation.
+    baseline = max(origin, float(raw[0]))
+    terminal = float(np.clip(terminal_raw, 0.0, 100.0))
+    dynamic_range = terminal_raw - baseline
+    if terminal <= 0.0 or dynamic_range <= 1e-10:
+        return np.zeros_like(dissolution)
+
+    result = terminal * np.maximum(raw - baseline, 0.0) / dynamic_range
+    result = np.maximum.accumulate(np.clip(result, 0.0, terminal))
+    result[0] = 0.0
+    return result
+
+
 def _build_nonlinear_model_result(
     model_name: str,
     model_code: str,

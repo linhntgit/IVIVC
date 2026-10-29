@@ -173,6 +173,10 @@ def init_session_state() -> None:
         "vbe_fit_allow_lag": True,
         "vbe_study_design": "2x2 Crossover (TR / RT)",
         "vbe_n_subjects": 24,
+        "vbe_target_power_pct": 80.0,
+        "vbe_expected_gmr_pct": 95.0,
+        "vbe_planning_cv_pct": 20.0,
+        "vbe_planning_endpoint": "Cmax",
         "vbe_allocation_ratio": "1:1",
         "vbe_random_seed": 202607,
         "vbe_cv_intra_pct": 14.5,
@@ -263,17 +267,18 @@ def reset_all_to_demo() -> None:
 def _serialize_item(obj: Any) -> Any:
     """Tuần tự hóa đệ quy DataFrame, ndarray, số thực sang định dạng JSON-safe."""
     if isinstance(obj, pd.DataFrame):
-        return {"__type__": "DataFrame", "data": obj.to_dict(orient="list")}
+        return {"__type__": "DataFrame", "data": obj.to_dict(orient="split"),
+                "orient": "split", "dtypes": {str(k): str(v) for k, v in obj.dtypes.items()}}
     if isinstance(obj, np.ndarray):
-        return {"__type__": "ndarray", "data": obj.tolist()}
+        return {"__type__": "ndarray", "data": obj.tolist(), "dtype": str(obj.dtype)}
+    if isinstance(obj, (np.bool_, bool)):
+        return bool(obj)
     if isinstance(obj, (np.floating, float)):
         if np.isnan(obj) or np.isinf(obj):
             return None
         return float(obj)
     if isinstance(obj, (np.integer, int)):
         return int(obj)
-    if isinstance(obj, (np.bool_, bool)):
-        return bool(obj)
     if isinstance(obj, dict):
         return {str(k): _serialize_item(v) for k, v in obj.items() if not callable(v)}
     if isinstance(obj, (list, tuple)):
@@ -285,9 +290,18 @@ def _deserialize_item(obj: Any) -> Any:
     """Khôi phục đệ quy cấu trúc dữ liệu từ JSON."""
     if isinstance(obj, dict):
         if obj.get("__type__") == "DataFrame":
-            return pd.DataFrame(obj["data"])
+            if obj.get("orient") != "split":  # Legacy v2 archives.
+                return pd.DataFrame(obj["data"])
+            frame = pd.DataFrame(**obj["data"])
+            for col, dtype in obj.get("dtypes", {}).items():
+                if col in frame and dtype not in ("object", "string"):
+                    try:
+                        frame[col] = frame[col].astype(dtype)
+                    except (TypeError, ValueError):
+                        pass  # A legacy nullable/datetime column may not roundtrip.
+            return frame
         if obj.get("__type__") == "ndarray":
-            return np.array(obj["data"], dtype=float)
+            return np.array(obj["data"], dtype=obj.get("dtype", "float64"))
         restored = {k: _deserialize_item(v) for k, v in obj.items()}
         # JSON object keys are strings; compartment models are indexed by int.
         models = restored.get('models')
@@ -367,6 +381,10 @@ EXPORTABLE_KEYS = [
     "vbe_fit_allow_lag",
     "vbe_study_design",
     "vbe_n_subjects",
+    "vbe_target_power_pct",
+    "vbe_expected_gmr_pct",
+    "vbe_planning_cv_pct",
+    "vbe_planning_endpoint",
     "vbe_allocation_ratio",
     "vbe_random_seed",
     "vbe_cv_intra_pct",
@@ -455,6 +473,10 @@ def import_project_json(json_str: str) -> bool:
     """
     data = json.loads(json_str)
     state_dict = data.get("state", data)
+    # An omitted input belongs to the new project's defaults, never the
+    # previously opened project. Stage results are invalidated below.
+    for key in EXPORTABLE_KEYS:
+        st.session_state.pop(key, None)
     for k, v in state_dict.items():
         if k in EXPORTABLE_KEYS:
             val = _deserialize_item(v)
@@ -478,6 +500,8 @@ def import_project_json(json_str: str) -> bool:
     for k in list(st.session_state.keys()):
         if k.startswith("_ver_"):
             st.session_state[k] += 1
+    st.session_state['_state_initialized'] = False
+    init_session_state()
     return True
 
 
@@ -495,8 +519,12 @@ def export_project_zip_bytes() -> bytes:
             if isinstance(nca_df, pd.DataFrame):
                 zf.writestr("vbe_individual_nca.csv", nca_df.to_csv(index=False).encode("utf-8-sig"))
             be_stats = vbe_stage.get("step7_be_stats", {})
-            if isinstance(be_stats, dict) and isinstance(be_stats.get("trial1_endpoint_df"), pd.DataFrame):
-                zf.writestr("vbe_regulatory_be_summary.csv", be_stats["trial1_endpoint_df"].to_csv(index=False).encode("utf-8-sig"))
+            if isinstance(be_stats, dict):
+                for stage_name, csv_name in (("endpoint_details_df", "vbe_regulatory_be_summary.csv"),
+                                             ("trial_summary_df", "vbe_trial_summary.csv")):
+                    df = be_stats.get(stage_name)
+                    if isinstance(df, pd.DataFrame):
+                        zf.writestr(csv_name, df.to_csv(index=False).encode("utf-8-sig"))
     return buf.getvalue()
 
 

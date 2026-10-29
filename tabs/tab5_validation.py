@@ -26,7 +26,12 @@ def ensure_tab5_validated() -> None:
     sel_forms = locked_ivivc["selected_formulations"]
     diss_models_by_form = {f: st.session_state["locked_diss_models"][f] for f in sel_forms}
 
-    if st.session_state.get("validation_internal_stage") is None:
+    # Saved or cached project stages may contain results computed using the
+    # old t=0 derivative rule. Recalculate them on first load after the fix.
+    def _needs_new_absorption_calculation(stage):
+        return not isinstance(stage, dict) or stage.get("absorption_scheme") != "zero_origin_finite_volume_v1"
+
+    if _needs_new_absorption_calculation(st.session_state.get("validation_internal_stage")):
         st.session_state["validation_internal_stage"] = run_internal_validation(
             selected_formulations=sel_forms,
             df_oral_dict=st.session_state["df_oral_dict"],
@@ -45,7 +50,7 @@ def ensure_tab5_validated() -> None:
         st.session_state["ext_selected_formulations"] = list(ext_demo["df_ext_diss_dict"].keys())
 
     ext_stage = st.session_state.get("validation_external_stage")
-    if ext_stage is None or "by_formulation" not in ext_stage:
+    if _needs_new_absorption_calculation(ext_stage):
         st.session_state["validation_external_stage"] = run_external_validation(
             locked_ivivc=locked_ivivc,
             locked_uir_model=locked_uir,
@@ -75,6 +80,12 @@ def render_tab5() -> None:
         f"`{levy_txt}` | `{la_txt}` | "
         f"$F_{{tb}} = {locked_ivivc['mean_F_bioavail']:.3f}$ | Hàm đáp ứng xung: **{locked_uir['model_name']}**."
     )
+    st.caption(
+        "Điều kiện biên vật lý: phần hấp thu phụ thuộc hòa tan bắt đầu từ 0; "
+        "hệ số chặn của hồi quy Level A được loại khỏi lượng hấp thu ban đầu. "
+        "Tốc độ R_in là mức trung bình theo từng khoảng thời gian (ΔA/Δt), "
+        "bảo toàn tổng lượng thuốc hấp thu. Kết quả Cmax/AUC được tính lại theo điều kiện biên này."
+    )
 
     # --- PHẦN 5.1: THẨM ĐỊNH NỘI (INTERNAL PREDICTABILITY) ---
     st.markdown("### 🔬 Phần 5.1: Thẩm định Nội (Internal Predictability - FDA 1997)")
@@ -86,6 +97,11 @@ def render_tab5() -> None:
     int_res = st.session_state["validation_internal_stage"]
     by_form = int_res["by_formulation"]
     form_list = list(by_form.keys())
+    if any(fr.get("initial_dissolution_pct", 0.0) > 1.0 for fr in by_form.values()):
+        st.warning(
+            "Giá trị hòa tan quy đổi tại t=0 lớn hơn 1% (có thể do hàm Levy ngoại suy về thời gian âm). "
+            "Mô hình đã đặt lại gốc hấp thu về 0 để tránh xung số học; cần kiểm tra độ phù hợp Levy gần t=0."
+        )
 
     overall_mean_val = float(int_res.get("overall_mean_PE", (int_res["mean_PE_Cmax"] + int_res["mean_PE_AUC"]) / 2.0))
     overall_bias_val = float(int_res.get("overall_mean_signed_PE", 0.0))
