@@ -72,10 +72,10 @@ def ensure_tab3_fitted() -> None:
 def render_tab3() -> None:
     ensure_tab3_fitted()
 
-    st.markdown("## 🧪 Phân hệ 3: Mô hình hóa Động học Hòa tan In Vitro & Đánh giá Hệ số f2")
+    st.markdown("## 🧪 Phân hệ 3: Mô hình hóa Động học Hòa tan In Vitro")
     st.caption(
-        "Phân tích dữ liệu hòa tan *in vitro* của các công thức thuốc, kiểm định sự khác biệt có ý nghĩa ($f_2 < 50$) theo hướng dẫn FDA, "
-        "tính thời gian hòa tan trung bình $MDT_{vitro}$ và lựa chọn phương trình động học hòa tan tối ưu."
+        "Phân tích dữ liệu hòa tan *in vitro* của các công thức thuốc, "
+        "tính thời gian hòa tan trung bình $MDT_{vitro}$, khớp và lựa chọn mô hình động học hòa tan cho IVIVC."
     )
 
     form_names = list(st.session_state["df_diss_dict"].keys())
@@ -94,10 +94,10 @@ def render_tab3() -> None:
                 ensure_tab3_fitted()
                 st.rerun()
         with btn_c2:
-            if st.button("🚀 Tính f2, MDT & Khớp 6 Mô hình", key="btn_fit_tab3", type="primary", width="stretch"):
+            if st.button("🚀 Tính MDT & Khớp Mô hình", key="btn_fit_tab3", type="primary", width="stretch"):
                 st.session_state["calibration_dissolution_stage"] = None
                 ensure_tab3_fitted()
-                st.toast("Đã tính xong ma trận f2, MDT_vitro và khớp 6 mô hình hòa tan!", icon="✅")
+                st.toast("Đã tính MDT_vitro và khớp các mô hình hòa tan!", icon="✅")
 
         diss_tabs = st.tabs(form_names)
         for idx, f_name in enumerate(form_names):
@@ -152,20 +152,13 @@ def render_tab3() -> None:
 
     st.divider()
 
-    c_f2, c_mdt = st.columns([0.55, 0.45], gap="medium")
-    with c_f2:
-        st.markdown("#### 📏 1. Đánh giá Độ tương đồng và Khác biệt Hòa tan (f1 & f2) theo Hướng dẫn FDA")
-        st.caption("Tiêu chuẩn FDA xây dựng IVIVC: Các công thức cần có tốc độ giải phóng khác biệt rõ rệt (**$f_2 < 50$** hoặc chênh lệch trung bình $\\ge 10\\%$).")
-        st.dataframe(diss_stage["pair_df"], width="stretch", hide_index=True)
-
-    with c_mdt:
-        st.markdown("#### ⏱️ 2. Thời gian Hòa tan Trung bình (MDT_vitro - Phương pháp Diện tích ABC)")
-        st.caption("Giá trị $MDT_{vitro}$ được tự động truyền sang **Phân hệ 4 (Mức B — Level B Correlation)**.")
-        st.dataframe(diss_stage["mdt_summary_df"], width="stretch", hide_index=True)
+    st.markdown("#### ⏱️ 1. Thời gian Hòa tan Trung bình (MDT_vitro - Phương pháp Diện tích ABC)")
+    st.caption("Giá trị $MDT_{vitro}$ được tự động truyền sang **Phân hệ 4 (Mức B — Level B Correlation)**.")
+    st.dataframe(diss_stage["mdt_summary_df"], width="stretch", hide_index=True)
 
     st.divider()
 
-    st.markdown("#### 🏆 3. Bảng Xếp hạng 6 Mô hình Động học Hòa tan & Chọn Hàm Đại diện cho Phân hệ 4")
+    st.markdown("#### 🏆 2. Bảng Xếp hạng Mô hình Động học Hòa tan & Chọn Hàm Đại diện cho Phân hệ 4")
     sel_col1, sel_col2 = st.columns([0.36, 0.64], gap="medium")
 
     with sel_col1:

@@ -26,7 +26,7 @@ from core.unit_converter import get_unit_conversion_info
 HELP_TOPICS = (
     ("Phân hệ 1", "PK tĩnh mạch, mô hình ngăn, UIR, IV bolus, infusion", "liều, truyền tĩnh mạch, clearance, thể tích phân bố, k10, k12, k21"),
     ("Phân hệ 2", "PK đường uống, NCA, giải chập (deconvolution)", "AUC, Cmax, Tmax, tikhonov, hấp thu, đường uống"),
-    ("Phân hệ 3", "Hòa tan in vitro, f1, f2, Weibull, Hill", "dissolution, similarity, fitting, đường cong hòa tan"),
+    ("Phân hệ 3", "Động học hòa tan in vitro, MDT, Weibull, Hill", "dissolution, kinetics, fitting, đường cong hòa tan"),
     ("Phân hệ 4", "IVIVC mức A, B, C, D, Levy scaling", "tương quan, hiệu chỉnh, fraction absorbed, correlation"),
     ("Phân hệ 5", "Thẩm định nội/ngoại, sai số dự đoán %PE", "validation, internal, external, prediction error"),
     ("Phân hệ 6", "Dự đoán nồng độ, đa liều, biên hòa tan", "prediction, concentration, safe space, multiple dose"),
@@ -367,24 +367,21 @@ def _render_tab2_help(is_fullscreen: bool = False) -> None:
 
 
 # ==============================================================================
-# PHÂN HỆ 3: ĐỘNG HỌC HÒA TAN IN VITRO, HỆ SỐ f1/f2 & 6 MÔ HÌNH ĐỘNG HỌC HÒA TAN
+# PHÂN HỆ 3: MÔ HÌNH HÓA ĐỘNG HỌC HÒA TAN IN VITRO
 # ==============================================================================
 def _render_tab3_help(is_fullscreen: bool = False) -> None:
     with st.expander("1. Sơ đồ Minh họa & Vai trò trong Chuỗi IVIVC (Visual Diagrams)", expanded=True):
         st.markdown(get_ivivc_pipeline_svg(), unsafe_allow_html=True)
         st.caption(
             "**Bước 1 trong chuỗi IVIVC:** Đặc trưng hóa động học giải phóng dược chất *In Vitro* (*Dissolution Kinetics*), "
-            "kiểm định khả năng phân biệt (*Discriminative Power*) giữa các công thức qua hệ số $f_1, f_2$ và tính Thời gian Hòa tan Trung bình ($MDT_{vitro}$)."
+            "khớp các mô hình giải phóng và tính Thời gian Hòa tan Trung bình ($MDT_{vitro}$)."
         )
 
     with st.expander("2. Phương trình Toán học & Giải thích Biến số (Equations & Nomenclature)", expanded=True):
-        st.markdown("**1. Hệ số Khác biệt (*Difference Factor*, $f_1$) và Hệ số Tương đồng (*Similarity Factor*, $f_2$ — Moore & Flanner 1996):**")
-        st.latex(r"f_1 = \left( \frac{\sum_{t=1}^{n} |R_t - T_t|}{\sum_{t=1}^{n} R_t} \right) \times 100 \quad ; \quad f_2 = 50 \cdot \log_{10} \left\{ \left[ 1 + \frac{1}{n}\sum_{t=1}^{n} (R_t - T_t)^2 \right]^{-0.5} \times 100 \right\}")
-
-        st.markdown("**2. Thời gian Hòa tan Trung bình (*Mean Dissolution Time — $MDT_{vitro}$*, Phương pháp Diện tích Phần bù $ABC$):**")
+        st.markdown("**1. Thời gian Hòa tan Trung bình (*Mean Dissolution Time — $MDT_{vitro}$*, Phương pháp Diện tích Phần bù $ABC$):**")
         st.latex(r"MDT_{vitro} = \frac{\int_{0}^{\infty} t \cdot dF_{diss}(t)}{\int_{0}^{\infty} dF_{diss}(t)} = \frac{\int_{0}^{t_{last}} \left[F_{\infty} - F_{diss}(t)\right] dt}{F_{\infty}} = \frac{ABC}{F_{\infty}}")
 
-        st.markdown("**3. Sáu Mô hình Động học Hòa tan Chuẩn (*6 Mechanistic & Empirical Dissolution Models*):**")
+        st.markdown("**2. Các Mô hình Động học Hòa tan (*Mechanistic & Empirical Dissolution Models*):**")
         st.latex(r"\text{1. Weibull (Langenbucher 1972): } F_{diss}(t) = F_{max} \left[ 1 - \exp\left( -\frac{(t - T_{lag})^\beta}{\alpha} \right) \right]")
         st.latex(r"\text{2. Hill / Sigmoid } E_{max}\text{: } F_{diss}(t) = F_{max} \frac{(t - T_{lag})^\gamma}{t_{50}^\gamma + (t - T_{lag})^\gamma}")
         st.latex(r"\text{3. Wagner / Bậc 1 (First-Order): } F_{diss}(t) = F_{max} \left[ 1 - \exp\left( -k_d (t - T_{lag}) \right) \right]")
@@ -395,7 +392,6 @@ def _render_tab3_help(is_fullscreen: bool = False) -> None:
             """
 | Thông số & Thuật ngữ (*Parameter*) | Đơn vị | Ý nghĩa Vật lý & Cơ chế Giải phóng Dược chất |
 | :--- | :--- | :--- |
-| $R_t, T_t$ — *Reference & Test Dissolution* | $\%$ | Phần trăm hòa tan trung bình của công thức Đối chiếu ($R$) và Thử nghiệm ($T$) tại mốc $t$ |
 | $MDT_{vitro}$ — *Mean Dissolution Time* | $\\text{h}$ | Thời gian trung bình một phân tử dược chất cần để giải phóng khỏi dạng bào chế *in vitro* |
 | $ABC$ — *Area Between Curves* | $\\%\\cdot\\text{h}$ | Diện tích phần bù nằm giữa đường tiệm cận ngang $F_{\\infty}$ và đường cong hòa tan $F_{diss}(t)$ |
 | $\\alpha, \\beta$ — *Weibull Scale & Shape Factors* | $\\text{h}^\\beta$, — | Tham số tỷ lệ thời gian ($\\alpha$) và tham số hình dạng đường cong giải phóng ($\\beta$) |
@@ -407,9 +403,7 @@ def _render_tab3_help(is_fullscreen: bool = False) -> None:
     with st.expander("3. Tóm tắt Lý thuyết & Tiêu chuẩn Pháp quy (Theory & Regulatory Criteria)", expanded=is_fullscreen):
         st.markdown(
             """
-- **Tiêu chuẩn Pháp quy của US FDA & EMA về Hệ số $f_1 / f_2$:**
-  - **Để chứng minh Tương đồng Hòa tan (*Dissolution Similarity*, ví dụ ở Phân hệ 7):** Cần **$f_2 \\in [50, 100]$** và **$f_1 \\in [0, 15]$**. Điều kiện hợp lệ: tối thiểu $12$ viên/công thức, tối thiểu $3$ thời điểm lấy mẫu ($t > 0$), chỉ lấy **tối đa $1$ thời điểm sau khi đạt $> 85\\%$ hòa tan**, và độ biến thiên giữa các viên phải đạt **$CV \\le 20\\%$ ở các mốc sớm ($\\le 15$ phút)** và **$CV \\le 10\\%$ ở các mốc sau**.
-  - **Để xây dựng Mô hình IVIVC (Tại Phân hệ 3 & Phân hệ 4):** US FDA (1997) yêu cầu sử dụng tối thiểu $2$ (khuyến nghị **$\\ge 3$ công thức**: Chậm *Slow*, Trung bình *Medium*, Nhanh *Fast*) có tốc độ giải phóng **khác biệt có ý nghĩa**, nghĩa là giữa các cặp công thức phải có **$f_2 < 50$** (hoặc chênh lệch độ hòa tan trung bình $\\ge 10\\%$).
+- **Lựa chọn dữ liệu phục vụ IVIVC:** Sử dụng các công thức có tốc độ hòa tan khác nhau để khảo sát mối quan hệ giữa tốc độ giải phóng *in vitro* và hấp thu *in vivo*. Đánh giá tương đồng hòa tan theo f1/f2 thuộc Phân hệ 7.
 - **Ý nghĩa Cơ chế Bào chế của Tham số Hình dạng Weibull ($\\beta$) và Số mũ Korsmeyer-Peppas ($n$):**
   - **Tham số Weibull $\\beta$:**
     - $\\beta = 1$: Phương trình Weibull suy biến chính xác về **động học bậc 1 (*First-Order*)** với $k_d = 1/\\alpha$.

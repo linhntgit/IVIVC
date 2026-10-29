@@ -40,7 +40,7 @@ init_session_state()
 TAB_NAMES = [
     "Phân hệ 1: PK Tĩnh mạch / Tham chiếu (UIR)",
     "Phân hệ 2: PK Đường uống & Giải chập",
-    "Phân hệ 3: Hòa tan In Vitro & Hệ số f2",
+    "Phân hệ 3: Mô hình hóa Động học Hòa tan In Vitro",
     "Phân hệ 4: Thiết lập IVIVC (Mức A, B, C, D)",
     "Phân hệ 5: Thẩm định Nội & Ngoại (%PE)",
     "Phân hệ 6: Dự đoán Nồng độ & Biên Hòa tan",
@@ -355,7 +355,7 @@ with st.sidebar:
 # --- THANH TIÊU ĐỀ TRÊN CÙNG & NÚT GẠT TRỢ GIÚP ---
 top_c1, top_c2 = st.columns([0.72, 0.28], vertical_alignment="center")
 with top_c1:
-    st.markdown("# 🎓 Phần mềm Mô phỏng & Thực hành Dược động học (PK) – Tương đương Sinh học (BE) – IVIVC")
+    st.markdown("# 🎓 Phần mềm Mô phỏng & Thực hành Dược động học (PK) – Tương đương Sinh học (BE) – Tương quan in vitro - in vivo (IVIVC)")
 with top_c2:
     help_on = bool(st.session_state.get("show_help_pane", True))
     help_mode = st.session_state.get("help_view_mode", "side")
