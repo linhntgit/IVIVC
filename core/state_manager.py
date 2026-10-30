@@ -311,11 +311,12 @@ def clear_all_data() -> None:
     st.session_state["df_ext_diss"] = pd.DataFrame({"Thời gian (h)": pd.Series(dtype=float), "% Hòa tan": pd.Series(dtype=float)})
     st.session_state["df_ext_plasma"] = pd.DataFrame({"Thời gian (h)": pd.Series(dtype=float), "Nồng độ (mg/L)": pd.Series(dtype=float)})
 
-    st.session_state["df_pred_diss"] = pd.DataFrame({"Thời gian (h)": pd.Series(dtype=float), "% Hòa tan": pd.Series(dtype=float)})
+    st.session_state["df_pred_diss"] = pd.DataFrame({"Thời gian (h)": pd.Series(dtype=float), "% Hòa tan (Test)": pd.Series(dtype=float)})
     st.session_state["df_spec_limits"] = pd.DataFrame({
         "Thời gian (h)": pd.Series(dtype=float),
-        "Giới hạn dưới (%)": pd.Series(dtype=float),
-        "Giới hạn trên (%)": pd.Series(dtype=float),
+        "Giới hạn Dưới (%)": pd.Series(dtype=float),
+        "Hòa tan Đích (%)": pd.Series(dtype=float),
+        "Giới hạn Trên (%)": pd.Series(dtype=float),
     })
     st.session_state["df_vbe_diss"] = pd.DataFrame({
         "Thời gian (h)": pd.Series(dtype=float),

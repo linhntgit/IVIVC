@@ -63,14 +63,23 @@ def predict_plasma_from_dissolution(
     if diss_model_info is not None:
         f_diss_grid = evaluate_dissolution_model(diss_model_info, t_vitro_equiv)
     else:
+        if t_vitro_obs is None or f_diss_obs is None:
+            raise ValueError("Cần cung cấp t_vitro_obs và f_diss_obs khi không có mô hình hòa tan.")
         t_v = np.asarray(t_vitro_obs, dtype=float)
         f_v = np.asarray(f_diss_obs, dtype=float)
+        mask = np.isfinite(t_v) & np.isfinite(f_v)
+        t_v = t_v[mask]
+        f_v = f_v[mask]
+        if len(t_v) < 2:
+            raise ValueError("Dữ liệu hòa tan in vitro thực nghiệm cần tối thiểu 2 điểm thời gian hợp lệ.")
         order = np.argsort(t_v)
         t_u, idx_u = np.unique(t_v[order], return_index=True)
         f_u = np.clip(np.maximum.accumulate(f_v[order][idx_u]), 0.0, 100.0)
         if len(t_u) == 0 or t_u[0] > 0.0:
             t_u = np.insert(t_u, 0, 0.0)
             f_u = np.insert(f_u, 0, 0.0)
+        if len(t_u) < 2:
+            raise ValueError("Dữ liệu hòa tan in vitro thực nghiệm cần tối thiểu 2 điểm thời gian phân biệt.")
         pchip = PchipInterpolator(t_u, f_u, extrapolate=True)
         f_diss_grid = np.clip(pchip(np.minimum(t_vitro_equiv, float(t_u[-1]))), 0.0, float(f_u[-1]))
         f_diss_grid[t_vitro_equiv <= 0.0] = 0.0
@@ -643,10 +652,19 @@ def evaluate_safe_space_specifications(
     Chạy phép chập cho Biên dưới (Lower Limit), Đường Đích (Target) và Biên trên (Upper Limit),
     kiểm tra quy định của FDA: Chênh lệch Cmax và AUC dự đoán giữa biên trên và biên dưới <= 20%.
     """
-    t_vit = df_spec_limits.iloc[:, 0].to_numpy(dtype=float)
-    f_lower = df_spec_limits.iloc[:, 1].to_numpy(dtype=float)
-    f_target = df_spec_limits.iloc[:, 2].to_numpy(dtype=float)
-    f_upper = df_spec_limits.iloc[:, 3].to_numpy(dtype=float)
+    if df_spec_limits is None or df_spec_limits.shape[1] < 4:
+        raise ValueError("Bảng biên tiêu chuẩn hòa tan cần đủ 4 cột (Thời gian, Biên Dưới, Đích, Biên Trên).")
+    try:
+        df_clean = df_spec_limits.dropna().astype(float)
+    except Exception as e:
+        raise ValueError("Dữ liệu trong bảng biên tiêu chuẩn hòa tan phải là số hợp lệ.") from e
+    if len(df_clean) < 2:
+        raise ValueError("Bảng biên tiêu chuẩn hòa tan cần tối thiểu 2 hàng dữ liệu hợp lệ.")
+
+    t_vit = df_clean.iloc[:, 0].to_numpy(dtype=float)
+    f_lower = df_clean.iloc[:, 1].to_numpy(dtype=float)
+    f_target = df_clean.iloc[:, 2].to_numpy(dtype=float)
+    f_upper = df_clean.iloc[:, 3].to_numpy(dtype=float)
 
     pred_lower = predict_plasma_from_dissolution(
         locked_ivivc=locked_ivivc,

@@ -434,7 +434,16 @@ def evaluate_dissolution_model(model_info: Dict[str, Any], t: np.ndarray) -> np.
     # Nội suy PCHIP
     t_obs = np.asarray(model_info.get("t_obs", [0.0, 24.0]), dtype=float)
     f_obs = np.asarray(model_info.get("f_obs", [0.0, 100.0]), dtype=float)
+    mask = np.isfinite(t_obs) & np.isfinite(f_obs)
+    t_obs = t_obs[mask]
+    f_obs = f_obs[mask]
+    if len(t_obs) == 0:
+        return np.zeros_like(t)
+    if len(t_obs) == 1:
+        return np.full_like(t, float(f_obs[0]))
     t_u, idx_u = np.unique(t_obs, return_index=True)
+    if len(t_u) < 2:
+        return np.full_like(t, float(f_obs[idx_u[0]]))
     f_u = np.maximum.accumulate(f_obs[idx_u])
     interp = PchipInterpolator(t_u, f_u, extrapolate=True)
     res = np.clip(interp(np.clip(t, float(t_u[0]), float(t_u[-1]))), 0.0, float(f_u[-1]))

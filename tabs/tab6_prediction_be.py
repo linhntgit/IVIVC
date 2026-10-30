@@ -36,7 +36,14 @@ def _compute_tab6_single_dose() -> None:
     locked_ivivc = st.session_state.get("locked_ivivc_model")
     locked_uir = st.session_state.get("locked_uir_model")
     if locked_ivivc is None or locked_uir is None:
+        st.session_state["tab6_single_dose_stage"] = None
         return
+
+    all_forms = list(st.session_state.get("locked_diss_models", {}).keys())
+    if not all_forms:
+        st.session_state["tab6_single_dose_stage"] = None
+        return
+
     dose_test = float(st.session_state.get("tab6_test_dose", 100.0))
 
     mode = st.session_state.get("tab6_input_mode", INPUT_MODES_TAB6[0])
@@ -47,43 +54,74 @@ def _compute_tab6_single_dose() -> None:
         tlag = float(st.session_state.get("tab6_weibull_tlag", 0.0))
         t_v = np.linspace(0.0, 24.0, 49)
         f_v = fn_weibull(t_v, alpha=alpha, beta=beta, fmax=fmax, tlag=tlag)
-        pred_test = predict_plasma_from_dissolution(
-            locked_ivivc=locked_ivivc,
-            locked_uir_model=locked_uir,
-            dose_oral=dose_test,
-            diss_model_info={
-                "model_name": "Weibull",
-                "params": {"alpha": alpha, "beta": beta, "Fmax": fmax, "Tlag": tlag},
-            },
-        )
+        try:
+            pred_test = predict_plasma_from_dissolution(
+                locked_ivivc=locked_ivivc,
+                locked_uir_model=locked_uir,
+                dose_oral=dose_test,
+                diss_model_info={
+                    "model_name": "Weibull",
+                    "params": {"alpha": alpha, "beta": beta, "Fmax": fmax, "Tlag": tlag},
+                },
+            )
+        except Exception:
+            st.session_state["tab6_single_dose_stage"] = None
+            return
         test_diss_curve = (t_v, f_v)
     else:
-        df_p = st.session_state["df_pred_diss"]
-        t_v = df_p.iloc[:, 0].to_numpy(dtype=float)
-        f_v = df_p.iloc[:, 1].to_numpy(dtype=float)
-        pred_test = predict_plasma_from_dissolution(
-            locked_ivivc=locked_ivivc,
-            locked_uir_model=locked_uir,
-            dose_oral=dose_test,
-            t_vitro_obs=t_v,
-            f_diss_obs=f_v,
-        )
+        df_p = st.session_state.get("df_pred_diss")
+        if df_p is None:
+            st.session_state["tab6_single_dose_stage"] = None
+            return
+        try:
+            df_p_clean = df_p.dropna().astype(float)
+        except Exception:
+            st.session_state["tab6_single_dose_stage"] = None
+            return
+        if len(df_p_clean) < 2:
+            st.session_state["tab6_single_dose_stage"] = None
+            return
+
+        t_v = df_p_clean.iloc[:, 0].to_numpy(dtype=float)
+        f_v = df_p_clean.iloc[:, 1].to_numpy(dtype=float)
+        if len(t_v) < 2 or not np.all(np.isfinite(t_v)) or not np.all(np.isfinite(f_v)):
+            st.session_state["tab6_single_dose_stage"] = None
+            return
+
+        try:
+            pred_test = predict_plasma_from_dissolution(
+                locked_ivivc=locked_ivivc,
+                locked_uir_model=locked_uir,
+                dose_oral=dose_test,
+                t_vitro_obs=t_v,
+                f_diss_obs=f_v,
+            )
+        except Exception:
+            st.session_state["tab6_single_dose_stage"] = None
+            return
         test_diss_curve = (t_v, f_v)
 
     ref_name = st.session_state.get("tab6_ref_formulation", "Công thức B (Trung bình)")
-    all_forms = list(st.session_state["locked_diss_models"].keys())
     if ref_name not in all_forms:
         ref_name = all_forms[min(1, len(all_forms) - 1)]
         st.session_state["tab6_ref_formulation"] = ref_name
 
-    ref_diss_model = st.session_state["locked_diss_models"][ref_name]
-    dose_ref = float(st.session_state["oral_doses_dict"].get(ref_name, 100.0))
-    pred_ref = predict_plasma_from_dissolution(
-        locked_ivivc=locked_ivivc,
-        locked_uir_model=locked_uir,
-        dose_oral=dose_ref,
-        diss_model_info=ref_diss_model,
-    )
+    ref_diss_model = st.session_state["locked_diss_models"].get(ref_name)
+    if ref_diss_model is None:
+        st.session_state["tab6_single_dose_stage"] = None
+        return
+
+    dose_ref = float(st.session_state.get("oral_doses_dict", {}).get(ref_name, 100.0))
+    try:
+        pred_ref = predict_plasma_from_dissolution(
+            locked_ivivc=locked_ivivc,
+            locked_uir_model=locked_uir,
+            dose_oral=dose_ref,
+            diss_model_info=ref_diss_model,
+        )
+    except Exception:
+        st.session_state["tab6_single_dose_stage"] = None
+        return
 
     pk_summary_df = pd.DataFrame(
         [
@@ -123,7 +161,8 @@ def _compute_tab6_single_dose() -> None:
 def _compute_tab6_multi_dose() -> None:
     _compute_tab6_single_dose()
     sd = st.session_state.get("tab6_single_dose_stage")
-    if sd is None:
+    if sd is None or "pred_test" not in sd or "pred_ref" not in sd:
+        st.session_state["tab6_multi_dose_stage"] = None
         return
     pred_test = sd["pred_test"]
     pred_ref = sd["pred_ref"]
@@ -134,26 +173,29 @@ def _compute_tab6_multi_dose() -> None:
     tau = float(st.session_state.get("tab6_md_tau", 12.0))
     n_doses = int(st.session_state.get("tab6_md_n_doses", 8))
 
-    md_test = simulate_multiple_dose_superposition(
-        t_single=pred_test["t_grid"],
-        c_single=pred_test["c_pred_grid"],
-        dose_single=d_single,
-        dose_maint=d_maint,
-        dose_load=d_load,
-        tau=tau,
-        n_doses=n_doses,
-    )
-    md_ref = simulate_multiple_dose_superposition(
-        t_single=pred_ref["t_grid"],
-        c_single=pred_ref["c_pred_grid"],
-        dose_single=d_single,
-        dose_maint=d_maint,
-        dose_load=d_load,
-        tau=tau,
-        n_doses=n_doses,
-    )
-    md_test["md_ref"] = md_ref
-    st.session_state["tab6_multi_dose_stage"] = md_test
+    try:
+        md_test = simulate_multiple_dose_superposition(
+            t_single=pred_test["t_grid"],
+            c_single=pred_test["c_pred_grid"],
+            dose_single=d_single,
+            dose_maint=d_maint,
+            dose_load=d_load,
+            tau=tau,
+            n_doses=n_doses,
+        )
+        md_ref = simulate_multiple_dose_superposition(
+            t_single=pred_ref["t_grid"],
+            c_single=pred_ref["c_pred_grid"],
+            dose_single=d_single,
+            dose_maint=d_maint,
+            dose_load=d_load,
+            tau=tau,
+            n_doses=n_doses,
+        )
+        md_test["md_ref"] = md_ref
+        st.session_state["tab6_multi_dose_stage"] = md_test
+    except Exception:
+        st.session_state["tab6_multi_dose_stage"] = None
 
 
 @calculation('spec', memo=True)
@@ -162,15 +204,32 @@ def _compute_tab6_safe_space() -> None:
     locked_ivivc = st.session_state.get("locked_ivivc_model")
     locked_uir = st.session_state.get("locked_uir_model")
     if locked_ivivc is None or locked_uir is None:
+        st.session_state["tab6_safe_space_stage"] = None
         return
+    df_sp = st.session_state.get("df_spec_limits")
+    if df_sp is None or df_sp.shape[1] < 4:
+        st.session_state["tab6_safe_space_stage"] = None
+        return
+    try:
+        df_sp_clean = df_sp.dropna().astype(float)
+    except Exception:
+        st.session_state["tab6_safe_space_stage"] = None
+        return
+    if len(df_sp_clean) < 2:
+        st.session_state["tab6_safe_space_stage"] = None
+        return
+
     dose_test = float(st.session_state.get("tab6_test_dose", 100.0))
 
-    st.session_state["tab6_safe_space_stage"] = evaluate_safe_space_specifications(
-        df_spec_limits=st.session_state["df_spec_limits"],
-        dose_oral=dose_test,
-        locked_ivivc=locked_ivivc,
-        locked_uir_model=locked_uir,
-    )
+    try:
+        st.session_state["tab6_safe_space_stage"] = evaluate_safe_space_specifications(
+            df_spec_limits=df_sp_clean,
+            dose_oral=dose_test,
+            locked_ivivc=locked_ivivc,
+            locked_uir_model=locked_uir,
+        )
+    except Exception:
+        st.session_state["tab6_safe_space_stage"] = None
 
 
 def render_tab6() -> None:
@@ -180,6 +239,10 @@ def render_tab6() -> None:
     locked_uir = st.session_state.get("locked_uir_model")
     if locked_ivivc is None or locked_uir is None:
         st.warning("⚠️ Cần mô hình IVIVC (Phân hệ 4) và mô hình UIR (Phân hệ 1) đã khóa để thực hiện dự đoán nồng độ và thiết lập biên tiêu chuẩn.")
+        return
+    all_forms = list(st.session_state.get("locked_diss_models", {}).keys())
+    if not all_forms:
+        st.warning("⚠️ Cần hoàn tất khớp và khóa mô hình hòa tan ở Phân hệ 3 trước khi thực hiện dự đoán ở Phân hệ 6.")
         return
     st.caption(
         "Ứng dụng mô hình IVIVC Level A đã thiết lập để dự đoán đường cong nồng độ huyết tương $C_{plasma}(t)$ đơn liều từ hồ sơ hòa tan *in vitro*, "
@@ -300,80 +363,88 @@ def render_tab6() -> None:
 
         _compute_tab6_single_dose()
         _compute_tab6_multi_dose()
-        sd = st.session_state["tab6_single_dose_stage"]
-        pred_t = sd["pred_test"]
-        pred_r = sd["pred_ref"]
-        t_vit_test, f_vit_test = sd["test_diss_curve"]
-        ref_diss_m = st.session_state["locked_diss_models"][sd["ref_name"]]
+        sd = st.session_state.get("tab6_single_dose_stage")
+        if sd is None:
+            with plot_right:
+                st.info(
+                    "ℹ️ Bảng số liệu hòa tan của Công thức Mới đang trống hoặc chưa đủ tối thiểu 2 điểm lấy mẫu hợp lệ. "
+                    "Vui lòng nhập liệu ở bảng bên trái (hoặc nhấn '🔄 Nạp Demo' / chuyển sang chế độ 'Thanh trượt tham số Weibull') rồi nhấn '🚀 Chạy Tích chập Dự đoán'."
+                )
+        else:
+            pred_t = sd["pred_test"]
+            pred_r = sd["pred_ref"]
+            t_vit_test, f_vit_test = sd["test_diss_curve"]
+            ref_diss_m = st.session_state["locked_diss_models"].get(sd["ref_name"])
 
-        with plot_right:
-            fig_sd = make_subplots(
-                rows=1,
-                cols=2,
-                subplot_titles=(
-                    "1. Hòa tan In Vitro (%)",
-                    "2. C_plasma Dự đoán qua Tích chập (mg/L)",
-                ),
-                horizontal_spacing=0.18,
-            )
-            fig_sd.add_trace(
-                go.Scatter(
-                    x=ref_diss_m["t_smooth"],
-                    y=ref_diss_m["f_smooth"],
-                    mode="lines",
-                    name=f"Cơ sở: {sd['ref_name']} (In Vitro)",
-                    line=dict(color="#2563eb", width=2.4, dash="dash"),
-                ),
-                row=1,
-                col=1,
-            )
-            fig_sd.add_trace(
-                go.Scatter(
-                    x=t_vit_test,
-                    y=f_vit_test,
-                    mode="lines+markers" if len(t_vit_test) <= 20 else "lines",
-                    name="Công thức Mới (In Vitro)",
-                    line=dict(color="#059669", width=2.5),
-                ),
-                row=1,
-                col=1,
-            )
+            with plot_right:
+                fig_sd = make_subplots(
+                    rows=1,
+                    cols=2,
+                    subplot_titles=(
+                        "1. Hòa tan In Vitro (%)",
+                        "2. C_plasma Dự đoán qua Tích chập (mg/L)",
+                    ),
+                    horizontal_spacing=0.18,
+                )
+                if ref_diss_m is not None:
+                    fig_sd.add_trace(
+                        go.Scatter(
+                            x=ref_diss_m["t_smooth"],
+                            y=ref_diss_m["f_smooth"],
+                            mode="lines",
+                            name=f"Cơ sở: {sd['ref_name']} (In Vitro)",
+                            line=dict(color="#2563eb", width=2.4, dash="dash"),
+                        ),
+                        row=1,
+                        col=1,
+                    )
+                fig_sd.add_trace(
+                    go.Scatter(
+                        x=t_vit_test,
+                        y=f_vit_test,
+                        mode="lines+markers" if len(t_vit_test) <= 20 else "lines",
+                        name="Công thức Mới (In Vitro)",
+                        line=dict(color="#059669", width=2.5),
+                    ),
+                    row=1,
+                    col=1,
+                )
 
-            fig_sd.add_trace(
-                go.Scatter(
-                    x=pred_r["t_grid"],
-                    y=pred_r["c_pred_grid"],
-                    mode="lines",
-                    name=f"Cơ sở: C_pred ({sd['ref_name']})",
-                    line=dict(color="#2563eb", width=2.5, dash="dash"),
-                ),
-                row=1,
-                col=2,
-            )
-            fig_sd.add_trace(
-                go.Scatter(
-                    x=pred_t["t_grid"],
-                    y=pred_t["c_pred_grid"],
-                    mode="lines",
-                    name="Công thức Mới: C_pred(t)",
-                    line=dict(color="#059669", width=2.6),
-                ),
-                row=1,
-                col=2,
-            )
+                fig_sd.add_trace(
+                    go.Scatter(
+                        x=pred_r["t_grid"],
+                        y=pred_r["c_pred_grid"],
+                        mode="lines",
+                        name=f"Cơ sở: C_pred ({sd['ref_name']})",
+                        line=dict(color="#2563eb", width=2.5, dash="dash"),
+                    ),
+                    row=1,
+                    col=2,
+                )
+                fig_sd.add_trace(
+                    go.Scatter(
+                        x=pred_t["t_grid"],
+                        y=pred_t["c_pred_grid"],
+                        mode="lines",
+                        name="Công thức Mới: C_pred(t)",
+                        line=dict(color="#059669", width=2.6),
+                    ),
+                    row=1,
+                    col=2,
+                )
 
-            fig_sd.update_xaxes(title_text="Thời gian t_vitro (h)", row=1, col=1)
-            fig_sd.update_yaxes(title_text="% Hòa tan (%)", range=[0, 105], row=1, col=1)
-            fig_sd.update_xaxes(title_text="Thời gian t_vivo (h)", row=1, col=2)
-            fig_sd.update_yaxes(title_text="C_plasma dự đoán (mg/L)", row=1, col=2)
-            style_plotly_figure(fig_sd, height=400, legend_y=-0.22, bottom_margin=78)
-            st.plotly_chart(fig_sd, width="stretch")
+                fig_sd.update_xaxes(title_text="Thời gian t_vitro (h)", row=1, col=1)
+                fig_sd.update_yaxes(title_text="% Hòa tan (%)", range=[0, 105], row=1, col=1)
+                fig_sd.update_xaxes(title_text="Thời gian t_vivo (h)", row=1, col=2)
+                fig_sd.update_yaxes(title_text="C_plasma dự đoán (mg/L)", row=1, col=2)
+                style_plotly_figure(fig_sd, height=400, legend_y=-0.22, bottom_margin=78)
+                st.plotly_chart(fig_sd, width="stretch")
 
-        st.markdown("**📊 Bảng Tổng hợp Thông số Dược động học Dự đoán Đơn liều:**")
-        st.dataframe(sd["pk_summary_df"], width="stretch", hide_index=True)
+            st.markdown("**📊 Bảng Tổng hợp Thông số Dược động học Dự đoán Đơn liều:**")
+            st.dataframe(sd["pk_summary_df"], width="stretch", hide_index=True)
 
-        with st.expander("🔍 Xem Bảng Chi tiết Từng Thời điểm Tích chập Dự đoán (White-Box Convolution Table)", expanded=False):
-            st.dataframe(pred_t["step_df"], width="stretch", hide_index=True)
+            with st.expander("🔍 Xem Bảng Chi tiết Từng Thời điểm Tích chập Dự đoán (White-Box Convolution Table)", expanded=False):
+                st.dataframe(pred_t["step_df"], width="stretch", hide_index=True)
 
     # --- CHỨC NĂNG 6.2: MÔ PHỎNG ĐA LIỀU (SUPERPOSITION) ---
     with sub2:
@@ -399,51 +470,53 @@ def render_tab6() -> None:
             st.session_state["tab6_mtc"] = float(mtc_val)
 
         _compute_tab6_multi_dose()
-        md = st.session_state["tab6_multi_dose_stage"]
-        md_ref = md["md_ref"]
+        md = st.session_state.get("tab6_multi_dose_stage")
+        if md is None or sd is None:
+            st.info("ℹ️ Cần hoàn tất dự đoán đơn liều ở mục 6.1 (nhập bảng số liệu hòa tan hoặc nạp demo) trước khi mô phỏng chế độ đa liều.")
+        else:
+            md_ref = md["md_ref"]
+            md_left, md_right = st.columns([0.42, 0.58], gap="medium")
+            with md_left:
+                st.markdown("**📊 Bảng Thông số ở Trạng thái Cân bằng (Steady-State):**")
+                st.dataframe(md["ss_table"], width="stretch", hide_index=True)
+                st.latex(rf"C_{{avg,ss}} = \frac{{AUC_{{0-\tau,ss}}}}{{\tau}} = {md['Cavg_ss']:.3f}\text{{ mg/L}}")
+                st.latex(rf"\%\text{{Fluctuation}} = \frac{{C_{{max,ss}} - C_{{min,ss}}}}{{C_{{avg,ss}}}} \times 100\% = {md['Fluctuation_pct']:.1f}\%")
 
-        md_left, md_right = st.columns([0.42, 0.58], gap="medium")
-        with md_left:
-            st.markdown("**📊 Bảng Thông số ở Trạng thái Cân bằng (Steady-State):**")
-            st.dataframe(md["ss_table"], width="stretch", hide_index=True)
-            st.latex(rf"C_{{avg,ss}} = \frac{{AUC_{{0-\tau,ss}}}}{{\tau}} = {md['Cavg_ss']:.3f}\text{{ mg/L}}")
-            st.latex(rf"\%\text{{Fluctuation}} = \frac{{C_{{max,ss}} - C_{{min,ss}}}}{{C_{{avg,ss}}}} \times 100\% = {md['Fluctuation_pct']:.1f}\%")
-
-        with md_right:
-            fig_md = go.Figure()
-            fig_md.add_hrect(
-                y0=float(mec_val),
-                y1=float(mtc_val),
-                fillcolor="rgba(16, 185, 129, 0.10)",
-                line_width=0,
-                annotation_text="Cửa sổ Trị liệu (Therapeutic Window)",
-                annotation_position="top left",
-            )
-            fig_md.add_hline(y=float(mtc_val), line_dash="dash", line_color="#dc2626", annotation_text=f"MTC = {mtc_val:.2f} mg/L")
-            fig_md.add_hline(y=float(mec_val), line_dash="dot", line_color="#d97706", annotation_text=f"MEC = {mec_val:.2f} mg/L")
-
-            fig_md.add_trace(
-                go.Scatter(
-                    x=md_ref["t_multi"],
-                    y=md_ref["c_multi"],
-                    mode="lines",
-                    name=f"Đa liều Cơ sở ({sd['ref_name']})",
-                    line=dict(color="#2563eb", width=2.2, dash="dash"),
+            with md_right:
+                fig_md = go.Figure()
+                fig_md.add_hrect(
+                    y0=float(mec_val),
+                    y1=float(mtc_val),
+                    fillcolor="rgba(16, 185, 129, 0.10)",
+                    line_width=0,
+                    annotation_text="Cửa sổ Trị liệu (Therapeutic Window)",
+                    annotation_position="top left",
                 )
-            )
-            fig_md.add_trace(
-                go.Scatter(
-                    x=md["t_multi"],
-                    y=md["c_multi"],
-                    mode="lines",
-                    name="Đa liều Công thức Mới",
-                    line=dict(color="#059669", width=2.6),
+                fig_md.add_hline(y=float(mtc_val), line_dash="dash", line_color="#dc2626", annotation_text=f"MTC = {mtc_val:.2f} mg/L")
+                fig_md.add_hline(y=float(mec_val), line_dash="dot", line_color="#d97706", annotation_text=f"MEC = {mec_val:.2f} mg/L")
+
+                fig_md.add_trace(
+                    go.Scatter(
+                        x=md_ref["t_multi"],
+                        y=md_ref["c_multi"],
+                        mode="lines",
+                        name=f"Đa liều Cơ sở ({sd['ref_name']})",
+                        line=dict(color="#2563eb", width=2.2, dash="dash"),
+                    )
                 )
-            )
-            fig_md.update_xaxes(title_text="Thời gian điều trị đa liều (h)")
-            fig_md.update_yaxes(title_text="Nồng độ huyết tương C_multi(t) (mg/L)")
-            style_plotly_figure(fig_md, height=390, legend_y=-0.22, bottom_margin=72)
-            st.plotly_chart(fig_md, width="stretch")
+                fig_md.add_trace(
+                    go.Scatter(
+                        x=md["t_multi"],
+                        y=md["c_multi"],
+                        mode="lines",
+                        name="Đa liều Công thức Mới",
+                        line=dict(color="#059669", width=2.6),
+                    )
+                )
+                fig_md.update_xaxes(title_text="Thời gian điều trị đa liều (h)")
+                fig_md.update_yaxes(title_text="Nồng độ huyết tương C_multi(t) (mg/L)")
+                style_plotly_figure(fig_md, height=390, legend_y=-0.22, bottom_margin=72)
+                st.plotly_chart(fig_md, width="stretch")
 
     # --- CHỨC NĂNG 6.3: THIẾT LẬP BIÊN TIÊU CHUẨN HÒA TAN ---
     with sub3:
@@ -465,25 +538,39 @@ def render_tab6() -> None:
             )
             st.session_state["tab6_spec_delta_pct"] = float(delta_pct)
         with sp_c2:
-            if st.button(f"⚡ Tạo Biên Tự động (±{delta_pct:.0f}%)", key="btn_gen_spec_limits", width="stretch"):
-                ref_m = st.session_state["locked_diss_models"][sd["ref_name"]]
-                t_v = st.session_state["df_spec_limits"].iloc[:, 0].to_numpy(dtype=float)
-                f_targ = evaluate_dissolution_model(ref_m, t_v)
-                f_low = np.clip(f_targ - delta_pct, 0.0, 100.0)
-                f_low[t_v <= 0] = 0.0
-                f_up = np.clip(f_targ + delta_pct, 0.0, 100.0)
-                f_up[t_v <= 0] = 0.0
-                st.session_state["df_spec_limits"] = pd.DataFrame(
-                    {
-                        "Thời gian (h)": np.round(t_v, 2),
-                        "Giới hạn Dưới (%)": np.round(f_low, 2),
-                        "Hòa tan Đích (%)": np.round(f_targ, 2),
-                        "Giới hạn Trên (%)": np.round(f_up, 2),
-                    }
-                )
-                bump_editor_version("editor_tab6_spec_limits")
-                _compute_tab6_safe_space()
-                st.rerun()
+            sp_btn_c1, sp_btn_c2 = st.columns(2)
+            with sp_btn_c1:
+                if st.button(f"⚡ Tạo Biên Tự động (±{delta_pct:.0f}%)", key="btn_gen_spec_limits", width="stretch"):
+                    target_ref = st.session_state.get("tab6_ref_formulation") or all_forms[0]
+                    ref_m = st.session_state["locked_diss_models"].get(target_ref)
+                    if ref_m is not None:
+                        df_sp_curr = st.session_state.get("df_spec_limits")
+                        if df_sp_curr is not None and len(df_sp_curr.dropna()) >= 2:
+                            t_v = df_sp_curr.dropna().iloc[:, 0].to_numpy(dtype=float)
+                        else:
+                            t_v = np.array([0.0, 0.5, 1.0, 2.0, 3.0, 4.0, 6.0, 8.0, 10.0, 12.0, 16.0, 20.0, 24.0])
+                        f_targ = evaluate_dissolution_model(ref_m, t_v)
+                        f_low = np.clip(f_targ - delta_pct, 0.0, 100.0)
+                        f_low[t_v <= 0] = 0.0
+                        f_up = np.clip(f_targ + delta_pct, 0.0, 100.0)
+                        f_up[t_v <= 0] = 0.0
+                        st.session_state["df_spec_limits"] = pd.DataFrame(
+                            {
+                                "Thời gian (h)": np.round(t_v, 2),
+                                "Giới hạn Dưới (%)": np.round(f_low, 2),
+                                "Hòa tan Đích (%)": np.round(f_targ, 2),
+                                "Giới hạn Trên (%)": np.round(f_up, 2),
+                            }
+                        )
+                        bump_editor_version("editor_tab6_spec_limits")
+                        _compute_tab6_safe_space()
+                        st.rerun()
+            with sp_btn_c2:
+                if st.button("🔄 Nạp Demo", key="btn_demo_spec_limits", width="stretch"):
+                    st.session_state["df_spec_limits"] = get_demo_tab6_data()["df_spec_limits"]
+                    bump_editor_version("editor_tab6_spec_limits")
+                    _compute_tab6_safe_space()
+                    st.rerun()
         with sp_c3:
             if st.button("🚀 Đánh giá Biên Tiêu chuẩn", key="btn_eval_safe_space", type="primary", width="stretch"):
                 _compute_tab6_safe_space()
@@ -505,82 +592,89 @@ def render_tab6() -> None:
             )
 
         _compute_tab6_safe_space()
-        ss_res = st.session_state["tab6_safe_space_stage"]
-        p_low = ss_res["pred_lower"]
-        p_targ = ss_res["pred_target"]
-        p_up = ss_res["pred_upper"]
-        df_sp = st.session_state["df_spec_limits"]
-
-        with sp_right:
-            fig_ss = make_subplots(
-                rows=1,
-                cols=2,
-                subplot_titles=(
-                    "1. Dải Tiêu chuẩn Hòa tan (%)",
-                    "2. Dải C_plasma Dự đoán (mg/L)",
-                ),
-                horizontal_spacing=0.18,
-            )
-            t_sp = df_sp["Thời gian (h)"].to_numpy(dtype=float)
-            f_l = df_sp["Giới hạn Dưới (%)"].to_numpy(dtype=float)
-            f_t = df_sp["Hòa tan Đích (%)"].to_numpy(dtype=float)
-            f_u = df_sp["Giới hạn Trên (%)"].to_numpy(dtype=float)
-
-            fig_ss.add_trace(
-                go.Scatter(
-                    x=np.concatenate([t_sp, t_sp[::-1]]),
-                    y=np.concatenate([f_u, f_l[::-1]]),
-                    fill="toself",
-                    fillcolor="rgba(59, 130, 246, 0.18)",
-                    line=dict(color="rgba(255,255,255,0)"),
-                    name="Dải Hòa tan Cho phép",
-                ),
-                row=1,
-                col=1,
-            )
-            fig_ss.add_trace(go.Scatter(x=t_sp, y=f_u, mode="lines", name="Biên Trên (Upper)", line=dict(color="#dc2626", dash="dash")), row=1, col=1)
-            fig_ss.add_trace(go.Scatter(x=t_sp, y=f_t, mode="lines", name="Hòa tan Đích (Target)", line=dict(color="#1d4ed8", width=2.4)), row=1, col=1)
-            fig_ss.add_trace(go.Scatter(x=t_sp, y=f_l, mode="lines", name="Biên Dưới (Lower)", line=dict(color="#059669", dash="dash")), row=1, col=1)
-
-            tg = p_targ["t_grid"]
-            cu = p_up["c_pred_grid"]
-            cl = p_low["c_pred_grid"]
-            ct = p_targ["c_pred_grid"]
-
-            fig_ss.add_trace(
-                go.Scatter(
-                    x=np.concatenate([tg, tg[::-1]]),
-                    y=np.concatenate([cu, cl[::-1]]),
-                    fill="toself",
-                    fillcolor="rgba(16, 185, 129, 0.20)",
-                    line=dict(color="rgba(255,255,255,0)"),
-                    name="Dải C_plasma Dự đoán",
-                ),
-                row=1,
-                col=2,
-            )
-            fig_ss.add_trace(go.Scatter(x=tg, y=cu, mode="lines", name="C_pred Biên Trên", line=dict(color="#dc2626", dash="dash"), showlegend=False), row=1, col=2)
-            fig_ss.add_trace(go.Scatter(x=tg, y=ct, mode="lines", name="C_pred Đích", line=dict(color="#1d4ed8", width=2.5), showlegend=False), row=1, col=2)
-            fig_ss.add_trace(go.Scatter(x=tg, y=cl, mode="lines", name="C_pred Biên Dưới", line=dict(color="#059669", dash="dash"), showlegend=False), row=1, col=2)
-
-            fig_ss.update_xaxes(title_text="Thời gian t_vitro (h)", row=1, col=1)
-            fig_ss.update_yaxes(title_text="% Hòa tan (%)", range=[0, 105], row=1, col=1)
-            fig_ss.update_xaxes(title_text="Thời gian t_vivo (h)", row=1, col=2)
-            fig_ss.update_yaxes(title_text="C_plasma dự đoán (mg/L)", row=1, col=2)
-            style_plotly_figure(fig_ss, height=390, legend_y=-0.22, bottom_margin=78)
-            st.plotly_chart(fig_ss, width="stretch")
-
-        if ss_res["fda_pass"]:
-            st.success(
-                f"✅ **ĐẠT TIÊU CHUẨN BIÊN ĐỘ HÒA TAN CỦA FDA (≤ 20%):** "
-                f"Chênh lệch $C_{{max}}$ giữa Biên trên và Biên dưới = **{ss_res['diff_Cmax_pct']:.2f}%** ($\le 20\\%$) | "
-                f"Chênh lệch $AUC_{{0-t}}$ giữa Biên trên và Biên dưới = **{ss_res['diff_AUC_pct']:.2f}%** ($\le 20\\%$). "
-            )
+        ss_res = st.session_state.get("tab6_safe_space_stage")
+        if ss_res is None:
+            with sp_right:
+                st.info(
+                    "ℹ️ Bảng biên tiêu chuẩn hòa tan đang trống hoặc chưa đủ tối thiểu 2 điểm kiểm nghiệm hợp lệ. "
+                    "Vui lòng nhập liệu ở bảng bên trái (hoặc nhấn '⚡ Tạo Biên Tự động' / '🔄 Nạp Demo') rồi nhấn '🚀 Đánh giá Biên Tiêu chuẩn'."
+                )
         else:
-            st.error(
-                f"❌ **VƯỢT NGƯỠNG 20% CỦA FDA:** "
-                f"Chênh lệch $C_{{max}}$ = **{ss_res['diff_Cmax_pct']:.2f}%** | "
-                f"Chênh lệch $AUC_{{0-t}}$ = **{ss_res['diff_AUC_pct']:.2f}%** (> 20%). Cần thu hẹp biên độ tiêu chuẩn hòa tan!"
-            )
+            p_low = ss_res["pred_lower"]
+            p_targ = ss_res["pred_target"]
+            p_up = ss_res["pred_upper"]
+            df_sp = st.session_state["df_spec_limits"]
 
-        st.dataframe(ss_res["spec_summary_df"], width="stretch", hide_index=True)
+            with sp_right:
+                fig_ss = make_subplots(
+                    rows=1,
+                    cols=2,
+                    subplot_titles=(
+                        "1. Dải Tiêu chuẩn Hòa tan (%)",
+                        "2. Dải C_plasma Dự đoán (mg/L)",
+                    ),
+                    horizontal_spacing=0.18,
+                )
+                t_sp = df_sp["Thời gian (h)"].to_numpy(dtype=float)
+                f_l = df_sp["Giới hạn Dưới (%)"].to_numpy(dtype=float)
+                f_t = df_sp["Hòa tan Đích (%)"].to_numpy(dtype=float)
+                f_u = df_sp["Giới hạn Trên (%)"].to_numpy(dtype=float)
+
+                fig_ss.add_trace(
+                    go.Scatter(
+                        x=np.concatenate([t_sp, t_sp[::-1]]),
+                        y=np.concatenate([f_u, f_l[::-1]]),
+                        fill="toself",
+                        fillcolor="rgba(59, 130, 246, 0.18)",
+                        line=dict(color="rgba(255,255,255,0)"),
+                        name="Dải Hòa tan Cho phép",
+                    ),
+                    row=1,
+                    col=1,
+                )
+                fig_ss.add_trace(go.Scatter(x=t_sp, y=f_u, mode="lines", name="Biên Trên (Upper)", line=dict(color="#dc2626", dash="dash")), row=1, col=1)
+                fig_ss.add_trace(go.Scatter(x=t_sp, y=f_t, mode="lines", name="Hòa tan Đích (Target)", line=dict(color="#1d4ed8", width=2.4)), row=1, col=1)
+                fig_ss.add_trace(go.Scatter(x=t_sp, y=f_l, mode="lines", name="Biên Dưới (Lower)", line=dict(color="#059669", dash="dash")), row=1, col=1)
+
+                tg = p_targ["t_grid"]
+                cu = p_up["c_pred_grid"]
+                cl = p_low["c_pred_grid"]
+                ct = p_targ["c_pred_grid"]
+
+                fig_ss.add_trace(
+                    go.Scatter(
+                        x=np.concatenate([tg, tg[::-1]]),
+                        y=np.concatenate([cu, cl[::-1]]),
+                        fill="toself",
+                        fillcolor="rgba(16, 185, 129, 0.20)",
+                        line=dict(color="rgba(255,255,255,0)"),
+                        name="Dải C_plasma Dự đoán",
+                    ),
+                    row=1,
+                    col=2,
+                )
+                fig_ss.add_trace(go.Scatter(x=tg, y=cu, mode="lines", name="C_pred Biên Trên", line=dict(color="#dc2626", dash="dash"), showlegend=False), row=1, col=2)
+                fig_ss.add_trace(go.Scatter(x=tg, y=ct, mode="lines", name="C_pred Đích", line=dict(color="#1d4ed8", width=2.5), showlegend=False), row=1, col=2)
+                fig_ss.add_trace(go.Scatter(x=tg, y=cl, mode="lines", name="C_pred Biên Dưới", line=dict(color="#059669", dash="dash"), showlegend=False), row=1, col=2)
+
+                fig_ss.update_xaxes(title_text="Thời gian t_vitro (h)", row=1, col=1)
+                fig_ss.update_yaxes(title_text="% Hòa tan (%)", range=[0, 105], row=1, col=1)
+                fig_ss.update_xaxes(title_text="Thời gian t_vivo (h)", row=1, col=2)
+                fig_ss.update_yaxes(title_text="C_plasma dự đoán (mg/L)", row=1, col=2)
+                style_plotly_figure(fig_ss, height=390, legend_y=-0.22, bottom_margin=78)
+                st.plotly_chart(fig_ss, width="stretch")
+
+            if ss_res["fda_pass"]:
+                st.success(
+                    f"✅ **ĐẠT TIÊU CHUẨN BIÊN ĐỘ HÒA TAN CỦA FDA (≤ 20%):** "
+                    f"Chênh lệch $C_{{max}}$ giữa Biên trên và Biên dưới = **{ss_res['diff_Cmax_pct']:.2f}%** ($\le 20\\%$) | "
+                    f"Chênh lệch $AUC_{{0-t}}$ giữa Biên trên và Biên dưới = **{ss_res['diff_AUC_pct']:.2f}%** ($\le 20\\%$). "
+                )
+            else:
+                st.error(
+                    f"❌ **VƯỢT NGƯỠNG 20% CỦA FDA:** "
+                    f"Chênh lệch $C_{{max}}$ = **{ss_res['diff_Cmax_pct']:.2f}%** | "
+                    f"Chênh lệch $AUC_{{0-t}}$ = **{ss_res['diff_AUC_pct']:.2f}%** (> 20%). Cần thu hẹp biên độ tiêu chuẩn hòa tan!"
+                )
+
+            st.dataframe(ss_res["spec_summary_df"], width="stretch", hide_index=True)
