@@ -160,30 +160,8 @@ def render_tab1() -> None:
                     if st.session_state.get("iv_fit_stage") is not None:
                         st.toast("Đã khớp xong đồng thời mô hình 1, 2 và 3 ngăn!", icon="✅")
 
-        up_file = st.file_uploader(
-            "Tải lên CSV / Excel (Thời gian, Nồng độ):",
-            type=["csv", "xlsx", "xls"],
-            key="upload_tab1_iv",
-        )
-        if up_file is not None and st.button("📥 Áp dụng file vào bảng", key="apply_tab1_upload"):
-            try:
-                if up_file.name.endswith(".csv"):
-                    df_up = pd.read_csv(up_file, encoding="utf-8-sig")
-                else:
-                    df_up = pd.read_excel(up_file)
-                if df_up.shape[1] >= 2:
-                    df_clean = df_up.iloc[:, :2].copy()
-                    df_clean.columns = ["Thời gian (h)", "Nồng độ (mg/L)"]
-                    df_clean = df_clean.apply(pd.to_numeric, errors="raise")
-                    if df_clean.empty or not np.isfinite(df_clean.to_numpy(dtype=float)).all():
-                        raise ValueError("Bảng phải có đủ giá trị số, không để trống ô.")
-                    st.session_state["df_iv"] = df_clean
-                    bump_editor_version("editor_tab1_iv")
-                    st.session_state["iv_fit_stage"] = None
-                    st.rerun()
-                    st.success("Đã nạp dữ liệu từ file tải lên!")
-            except Exception as e:
-                st.error(f"Không thể đọc tệp dữ liệu: {e}")
+        def _on_iv_commit():
+            st.session_state["iv_fit_stage"] = None
 
         render_persistent_editor(
             state_df_key="df_iv",
@@ -193,6 +171,11 @@ def render_tab1() -> None:
                 f"Nồng độ ({st.session_state.get('conc_unit', 'mg/L')})": st.column_config.NumberColumn(f"Nồng độ ({st.session_state.get('conc_unit', 'mg/L')})", format="%.4f", min_value=0.0),
             },
             height=330,
+            enable_upload=True,
+            upload_key="upload_tab1_iv",
+            apply_upload_key="apply_tab1_upload",
+            min_rows=3,
+            on_commit=_on_iv_commit,
         )
 
     iv_stage = st.session_state.get("iv_fit_stage")

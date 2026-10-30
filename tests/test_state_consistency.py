@@ -16,8 +16,16 @@ from core.state_manager import init_session_state, export_project_json, import_p
 def edit(at, delta, index=0):
     states = at._tree.get_widget_states()
     widget = states.widgets.add()
-    widget.id = at.dataframe[index].proto.id
+    df_proto = at.dataframe[index].proto
+    widget.id = df_proto.id
     widget.string_value = json.dumps(delta)
+    if df_proto.form_id:
+        for btn in at.button:
+            if btn.proto.form_id == df_proto.form_id:
+                sub = states.widgets.add()
+                sub.id = btn.proto.id
+                sub.bool_value = True
+                break
     at._run(states)
     assert not at.exception, [e.message for e in at.exception]
 
@@ -172,6 +180,7 @@ def test_restore_project_updates_visible_widgets_and_export_snapshot():
     at.button(key='btn_restore_json').click().run()
     assert not at.exception
     assert at.number_input(key='ui_tab1_dose').value == 100.
+    at.selectbox(key='export_format_project').set_value('Dự án JSON').run()
     at.button(key='prepare_export_project').click().run()
     exported = json.loads(at.session_state['_export_project'][1])
     assert exported['state']['iv_dose'] == 100.

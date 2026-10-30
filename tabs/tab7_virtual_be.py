@@ -412,17 +412,21 @@ def render_tab7() -> None:
                 if uploaded_file is not None:
                     if st.button("📥 Áp dụng File Tải lên", key="btn_apply_vbe_upload"):
                         try:
-                            if uploaded_file.name.lower().endswith(".csv"):
-                                df_up = pd.read_csv(uploaded_file, encoding="utf-8-sig")
-                            else:
-                                df_up = pd.read_excel(uploaded_file)
+                            from components.persistent_data_editor import validate_and_parse_uploaded_file
+                            target_c = list(st.session_state["df_vbe_diss"].columns)
+                            df_up = validate_and_parse_uploaded_file(
+                                file_obj=uploaded_file,
+                                filename=uploaded_file.name,
+                                target_cols=target_c,
+                                min_rows=3,
+                            )
                             st.session_state["df_vbe_diss"] = df_up
                             bump_editor_version("editor_vbe_diss")
                             run_full_vbe_pipeline(show_progress=False)
-                            st.success("Đã nạp dữ liệu hòa tan R & T thành công!")
+                            st.success("Đã nạp và xác thực dữ liệu hòa tan R & T thành công!")
                             st.rerun()
                         except Exception as exc:
-                            st.error(f"Không thể đọc file: {exc}")
+                            st.error(f"Lỗi kiểm tra tệp: {exc}")
             with up_c2:
                 indiv_file = st.file_uploader(
                     "📂 Dữ liệu từng viên cho Bootstrap f2 (.csv/.xlsx):",
@@ -467,6 +471,9 @@ def render_tab7() -> None:
                     "T n": st.column_config.NumberColumn("T n", format="%d", min_value=1, step=1),
                 },
                 height=340,
+                enable_upload=False,
+                min_rows=3,
+                on_commit=lambda: run_full_vbe_pipeline(show_progress=False),
             )
 
         val_res = validate_and_prepare_vbe_dissolution(
