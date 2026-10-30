@@ -4,7 +4,16 @@ và Tương quan In Vitro - In Vivo (IVIVC) theo Hướng dẫn FDA (1997).
 Điểm khởi chạy chính (app.py).
 """
 
+import sys
+import importlib
 import streamlit as st
+
+# Đảm bảo reload core.state_manager nếu tiến trình Streamlit đang chạy giữ cache module cũ trong bộ nhớ
+if "core.state_manager" in sys.modules and not hasattr(sys.modules["core.state_manager"], "clear_all_data"):
+    try:
+        importlib.reload(sys.modules["core.state_manager"])
+    except Exception:
+        pass
 
 st.set_page_config(
     page_title="Hệ thống Mô phỏng & Phân tích PK - BE - IVIVC (Chuẩn FDA)",
