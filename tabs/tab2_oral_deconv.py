@@ -6,6 +6,7 @@ tính thông số NCA, sinh khả dụng tuyệt đối F, khớp mô hình ngă
 """
 
 from typing import Dict, Any
+import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
@@ -37,33 +38,57 @@ def ensure_tab2_calculated() -> None:
     if locked_uir is None:
         return
     df_oral_dict = st.session_state.get("df_oral_dict", {})
-    if not df_oral_dict or any(len(df) < 3 for df in df_oral_dict.values()):
+    if not df_oral_dict:
         return
+
+    valid_forms = []
+    for f_name, df_o in df_oral_dict.items():
+        if df_o is None:
+            continue
+        try:
+            df_clean = df_o.dropna().astype(float)
+            if len(df_clean) >= 3:
+                valid_forms.append(f_name)
+        except Exception:
+            pass
+    if not valid_forms:
+        st.session_state["oral_nca_stage"] = None
+        st.session_state["deconv_stage"] = None
+        return
+
     pk_iv = locked_uir["pk_params"]
     auc_inf_iv = float(pk_iv["AUC_0_inf"])
     dose_iv = float(locked_uir["dose"])
 
     if st.session_state.get("oral_nca_stage") is None or st.session_state.get("deconv_stage") is None:
-        df_oral_dict: Dict[str, pd.DataFrame] = st.session_state["df_oral_dict"]
-        doses_dict: Dict[str, float] = st.session_state["oral_doses_dict"]
+        doses_dict: Dict[str, float] = st.session_state.get("oral_doses_dict", {})
         tik_lam = float(st.session_state.get("deconv_tikhonov_lambda", 0.02))
 
         nca_by_form: Dict[str, Dict[str, Any]] = {}
         deconv_by_form: Dict[str, Dict[str, Dict[str, Any]]] = {}
         nca_rows = []
 
-        for form_name, df_o in df_oral_dict.items():
+        for form_name in valid_forms:
+            df_o = df_oral_dict[form_name]
             d_oral = float(doses_dict.get(form_name, 100.0))
-            t = df_o.iloc[:, 0].to_numpy(dtype=float)
-            c = df_o.iloc[:, 1].to_numpy(dtype=float)
+            df_clean = df_o.dropna().astype(float)
+            t = df_clean.iloc[:, 0].to_numpy(dtype=float)
+            c = df_clean.iloc[:, 1].to_numpy(dtype=float)
+            if (len(t) < 3 or not np.all(np.isfinite(t)) or not np.all(np.isfinite(c)) or
+                    np.any(t < 0) or np.any(c < 0) or len(np.unique(t)) != len(t)):
+                continue
 
-            nca_res = compute_nca_parameters(
-                t=t,
-                c=c,
-                dose=d_oral,
-                auc_inf_iv=auc_inf_iv,
-                dose_iv=dose_iv,
-            )
+            try:
+                nca_res = compute_nca_parameters(
+                    t=t,
+                    c=c,
+                    dose=d_oral,
+                    auc_inf_iv=auc_inf_iv,
+                    dose_iv=dose_iv,
+                )
+            except Exception:
+                continue
+
             nca_by_form[form_name] = nca_res
 
             nca_rows.append(
@@ -84,19 +109,26 @@ def ensure_tab2_calculated() -> None:
                 }
             )
 
-            deconv_by_form[form_name] = run_all_deconvolutions_for_formulation(
-                df_oral=df_o,
-                dose_oral=d_oral,
-                locked_uir_model=locked_uir,
-                nca_res=nca_res,
-                tikhonov_lambda=tik_lam,
-            )
+            try:
+                deconv_by_form[form_name] = run_all_deconvolutions_for_formulation(
+                    df_oral=df_clean,
+                    dose_oral=d_oral,
+                    locked_uir_model=locked_uir,
+                    nca_res=nca_res,
+                    tikhonov_lambda=tik_lam,
+                )
+            except Exception:
+                pass
 
-        st.session_state["oral_nca_stage"] = {
-            "by_formulation": nca_by_form,
-            "summary_df": pd.DataFrame(nca_rows),
-        }
-        st.session_state["deconv_stage"] = deconv_by_form
+        if nca_rows:
+            st.session_state["oral_nca_stage"] = {
+                "by_formulation": nca_by_form,
+                "summary_df": pd.DataFrame(nca_rows),
+            }
+            st.session_state["deconv_stage"] = deconv_by_form
+        else:
+            st.session_state["oral_nca_stage"] = None
+            st.session_state["deconv_stage"] = None
 
 
 def render_tab2() -> None:
@@ -193,51 +225,67 @@ def render_tab2() -> None:
 
     with plot_col:
         st.markdown(r"#### 📈 Đồ thị Nồng độ Huyết tương Đường uống $C_{\mathrm{oral}}(t)$")
-        fig_oral = make_subplots(
-            rows=1,
-            cols=2,
-            subplot_titles=("Thang Tuyến tính (Linear)", "Thang Bán Lôgarit (Semi-log)"),
-            horizontal_spacing=0.14,
-        )
-        palette = ["#2563eb", "#059669", "#dc2626", "#9333ea", "#d97706"]
-        for i, f_name in enumerate(form_names):
-            df_o = st.session_state["df_oral_dict"][f_name]
-            t_v = df_o.iloc[:, 0]
-            c_v = df_o.iloc[:, 1]
-            col_hex = palette[i % len(palette)]
-            fig_oral.add_trace(
-                go.Scatter(x=t_v, y=c_v, mode="lines+markers", name=f_name, line=dict(color=col_hex, width=2.4), marker=dict(size=6)),
-                row=1,
-                col=1,
+        has_any_data = any(len(st.session_state["df_oral_dict"][f].dropna()) > 0 for f in form_names if f in st.session_state["df_oral_dict"])
+        if not has_any_data:
+            st.info("ℹ️ Nhập số liệu nồng độ - thời gian ở bảng bên trái để hiển thị đồ thị $C_{\\mathrm{oral}}(t)$.")
+        else:
+            fig_oral = make_subplots(
+                rows=1,
+                cols=2,
+                subplot_titles=("Thang Tuyến tính (Linear)", "Thang Bán Lôgarit (Semi-log)"),
+                horizontal_spacing=0.14,
             )
-            mask_pos = c_v > 0
-            fig_oral.add_trace(
-                go.Scatter(
-                    x=t_v[mask_pos],
-                    y=c_v[mask_pos],
-                    mode="lines+markers",
-                    name=f_name,
-                    line=dict(color=col_hex, width=2.4),
-                    marker=dict(size=6),
-                    showlegend=False,
-                ),
-                row=1,
-                col=2,
-            )
+            palette = ["#2563eb", "#059669", "#dc2626", "#9333ea", "#d97706"]
+            for i, f_name in enumerate(form_names):
+                df_o = st.session_state["df_oral_dict"][f_name].dropna()
+                if len(df_o) == 0:
+                    continue
+                t_v = df_o.iloc[:, 0].to_numpy(dtype=float)
+                c_v = df_o.iloc[:, 1].to_numpy(dtype=float)
+                col_hex = palette[i % len(palette)]
+                fig_oral.add_trace(
+                    go.Scatter(x=t_v, y=c_v, mode="lines+markers", name=f_name, line=dict(color=col_hex, width=2.4), marker=dict(size=6)),
+                    row=1,
+                    col=1,
+                )
+                mask_pos = c_v > 0
+                if np.any(mask_pos):
+                    fig_oral.add_trace(
+                        go.Scatter(
+                            x=t_v[mask_pos],
+                            y=c_v[mask_pos],
+                            mode="lines+markers",
+                            name=f_name,
+                            line=dict(color=col_hex, width=2.4),
+                            marker=dict(size=6),
+                            showlegend=False,
+                        ),
+                        row=1,
+                        col=2,
+                    )
 
-        fig_oral.update_yaxes(type="log", row=1, col=2)
-        fig_oral.update_xaxes(title_text="Thời gian (h)", row=1, col=1)
-        fig_oral.update_xaxes(title_text="Thời gian (h)", row=1, col=2)
-        fig_oral.update_yaxes(title_text="C_plasma (mg/L)", row=1, col=1)
-        fig_oral.update_yaxes(title_text="log10 C_plasma (mg/L)", row=1, col=2)
-        style_plotly_figure(fig_oral, height=400, legend_y=-0.22, bottom_margin=72)
-        st.plotly_chart(fig_oral, width="stretch")
+            fig_oral.update_yaxes(type="log", row=1, col=2)
+            fig_oral.update_xaxes(title_text="Thời gian (h)", row=1, col=1)
+            fig_oral.update_xaxes(title_text="Thời gian (h)", row=1, col=2)
+            fig_oral.update_yaxes(title_text="C_plasma (mg/L)", row=1, col=1)
+            fig_oral.update_yaxes(title_text="log10 C_plasma (mg/L)", row=1, col=2)
+            style_plotly_figure(fig_oral, height=400, legend_y=-0.22, bottom_margin=72)
+            st.plotly_chart(fig_oral, width="stretch")
 
     st.divider()
 
+    nca_stage = st.session_state.get("oral_nca_stage")
+    deconv_stage = st.session_state.get("deconv_stage")
+
+    if nca_stage is None or deconv_stage is None or not nca_stage.get("by_formulation"):
+        st.info(
+            "ℹ️ Bảng dữ liệu nồng độ đường uống đang trống hoặc chưa đủ tối thiểu 3 điểm lấy mẫu hợp lệ. "
+            "Vui lòng nhập liệu ở bảng bên trái (hoặc nhấn '🔄 Nạp lại 3 công thức mẫu') rồi nhấn '🚀 Cập nhật NCA & Giải chập'."
+        )
+        return
+
     # --- PHẦN 2.1: PHÂN TÍCH KHÔNG NGĂN (NCA) & MÔ HÌNH HÓA NGĂN ĐƯỜNG UỐNG ---
     st.markdown("### 📊 Phần 2.1: Phân tích Dược động học Không ngăn (NCA) & Mô hình Ngăn Đường uống")
-    nca_stage = st.session_state["oral_nca_stage"]
     nca_summary_df = nca_stage["summary_df"]
 
     st.dataframe(
@@ -272,32 +320,37 @@ def render_tab2() -> None:
         with oc4:
             run_oral_fit = st.button("Khớp Mô hình Ngăn", key="btn_fit_oral_comp", type="secondary", width="stretch")
 
-        fit_key = f"{sel_form_comp}_{sel_n_comp_oral}_{use_tlag_oral}"
-        if run_oral_fit or fit_key not in st.session_state["oral_comp_fit_stage"]:
-            df_target = st.session_state["df_oral_dict"][sel_form_comp]
-            st.session_state["oral_comp_fit_stage"][fit_key] = fit_oral_compartmental_model(
-                df_target.iloc[:, 0].to_numpy(dtype=float),
-                df_target.iloc[:, 1].to_numpy(dtype=float),
-                n_comp=int(sel_n_comp_oral),
-                use_tlag=bool(use_tlag_oral),
-            )
+        df_target = st.session_state["df_oral_dict"].get(sel_form_comp)
+        if df_target is None or len(df_target.dropna()) < 4:
+            st.warning(f"⚠️ Công thức {sel_form_comp} cần tối thiểu 4 điểm dữ liệu hợp lệ để khớp mô hình ngăn.")
+        else:
+            fit_key = f"{sel_form_comp}_{sel_n_comp_oral}_{use_tlag_oral}"
+            if run_oral_fit or fit_key not in st.session_state["oral_comp_fit_stage"]:
+                df_clean = df_target.dropna().astype(float)
+                st.session_state["oral_comp_fit_stage"][fit_key] = fit_oral_compartmental_model(
+                    df_clean.iloc[:, 0].to_numpy(dtype=float),
+                    df_clean.iloc[:, 1].to_numpy(dtype=float),
+                    n_comp=int(sel_n_comp_oral),
+                    use_tlag=bool(use_tlag_oral),
+                )
 
-        o_fit = st.session_state["oral_comp_fit_stage"][fit_key]
-        og = o_fit["gof"]
-        m1, m2, m3, m4, m5 = st.columns(5)
-        m1.metric("Hằng số hấp thu k_a", f"{o_fit['ka']:.4f} h⁻¹")
-        m2.metric("Thời gian trễ hấp thu T_lag", f"{o_fit['Tlag']:.3f} h")
-        m3.metric("Hệ số xác định R²", f"{og['R2']:.4f}")
-        m4.metric("R² hiệu chỉnh", f"{og['R2_adj']:.4f}")
-        m5.metric("Tiêu chuẩn AIC", f"{og['AIC']:.2f}")
+            o_fit = st.session_state["oral_comp_fit_stage"].get(fit_key)
+            if o_fit:
+                og = o_fit["gof"]
+                m1, m2, m3, m4, m5 = st.columns(5)
+                m1.metric("Hằng số hấp thu k_a", f"{o_fit['ka']:.4f} h⁻¹")
+                m2.metric("Thời gian trễ hấp thu T_lag", f"{o_fit['Tlag']:.3f} h")
+                m3.metric("Hệ số xác định R²", f"{og['R2']:.4f}")
+                m4.metric("R² hiệu chỉnh", f"{og['R2_adj']:.4f}")
+                m5.metric("Tiêu chuẩn AIC", f"{og['AIC']:.2f}")
 
-        fig_ofit = go.Figure()
-        fig_ofit.add_trace(go.Scatter(x=o_fit["t_obs"], y=o_fit["c_obs"], mode="markers", name="Thực nghiệm", marker=dict(size=8, color="#111827")))
-        fig_ofit.add_trace(go.Scatter(x=o_fit["t_smooth"], y=o_fit["c_smooth"], mode="lines", name=f"Đường khớp {sel_n_comp_oral} ngăn", line=dict(color="#2563eb", width=2.5)))
-        fig_ofit.update_xaxes(title_text="Thời gian (h)")
-        fig_ofit.update_yaxes(title_text="Nồng độ (mg/L)")
-        style_plotly_figure(fig_ofit, height=320, legend_y=-0.22, bottom_margin=65)
-        st.plotly_chart(fig_ofit, width="stretch")
+                fig_ofit = go.Figure()
+                fig_ofit.add_trace(go.Scatter(x=o_fit["t_obs"], y=o_fit["c_obs"], mode="markers", name="Thực nghiệm", marker=dict(size=8, color="#111827")))
+                fig_ofit.add_trace(go.Scatter(x=o_fit["t_smooth"], y=o_fit["c_smooth"], mode="lines", name=f"Đường khớp {sel_n_comp_oral} ngăn", line=dict(color="#2563eb", width=2.5)))
+                fig_ofit.update_xaxes(title_text="Thời gian (h)")
+                fig_ofit.update_yaxes(title_text="Nồng độ (mg/L)")
+                style_plotly_figure(fig_ofit, height=320, legend_y=-0.22, bottom_margin=65)
+                st.plotly_chart(fig_ofit, width="stretch")
 
     st.divider()
 
@@ -335,14 +388,15 @@ def render_tab2() -> None:
             st.session_state["deconv_stage"] = None
             ensure_tab2_calculated()
 
+    active_deconv_forms = [f for f in form_names if f in deconv_stage]
     with dc3:
+        comp_idx = active_deconv_forms.index(compare_form) if 'compare_form' in locals() and compare_form in active_deconv_forms else 0
         compare_form = st.selectbox(
             "Chọn công thức để so sánh 3 phương pháp:",
-            options=form_names,
+            options=active_deconv_forms,
+            index=comp_idx,
             key="ui_tab2_compare_form",
         )
-
-    deconv_stage = st.session_state["deconv_stage"]
 
     fig_dec_all = make_subplots(
         rows=1,
@@ -354,7 +408,7 @@ def render_tab2() -> None:
         ),
         horizontal_spacing=0.09,
     )
-    for i, f_name in enumerate(form_names):
+    for i, f_name in enumerate(active_deconv_forms):
         d_res = deconv_stage[f_name][sel_dm]
         col_hex = palette[i % len(palette)]
         fig_dec_all.add_trace(
@@ -455,7 +509,7 @@ def render_tab2() -> None:
     with st.expander("🔍 Xem chi tiết các bước tính trung gian (Hộp trắng Toán học - Đối chiếu tính tay)"):
         wb_col1, wb_col2 = st.columns(2)
         with wb_col1:
-            wb_form = st.selectbox("Chọn công thức cần xem bảng trung gian:", options=form_names, key="ui_tab2_wb_form")
+            wb_form = st.selectbox("Chọn công thức cần xem bảng trung gian:", options=active_deconv_forms, key="ui_tab2_wb_form")
         with wb_col2:
             wb_table_type = st.selectbox(
                 "Chọn bảng tính chi tiết:",
