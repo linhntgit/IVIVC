@@ -161,18 +161,34 @@ def run_internal_validation(
         if form_name not in df_oral_dict or form_name not in diss_models_by_form:
             continue
         df_o = df_oral_dict[form_name]
-        t_obs = df_o.iloc[:, 0].to_numpy(dtype=float)
-        c_obs = df_o.iloc[:, 1].to_numpy(dtype=float)
+        if df_o is None:
+            continue
+        try:
+            df_o_clean = df_o.dropna().astype(float)
+        except Exception:
+            continue
+        if len(df_o_clean) < 2:
+            continue
+
+        t_obs = df_o_clean.iloc[:, 0].to_numpy(dtype=float)
+        c_obs = df_o_clean.iloc[:, 1].to_numpy(dtype=float)
+        if (len(t_obs) < 2 or not np.all(np.isfinite(t_obs)) or
+                not np.all(np.isfinite(c_obs)) or len(np.unique(t_obs)) != len(t_obs)):
+            continue
+
         dose_o = float(oral_doses_dict.get(form_name, 100.0))
 
-        nca_obs = compute_nca_parameters(t_obs, c_obs, dose=dose_o)
-        pred_res = predict_plasma_from_dissolution(
-            locked_ivivc=locked_ivivc,
-            locked_uir_model=locked_uir_model,
-            dose_oral=dose_o,
-            diss_model_info=diss_models_by_form[form_name],
-            t_sample_eval=t_obs,
-        )
+        try:
+            nca_obs = compute_nca_parameters(t_obs, c_obs, dose=dose_o)
+            pred_res = predict_plasma_from_dissolution(
+                locked_ivivc=locked_ivivc,
+                locked_uir_model=locked_uir_model,
+                dose_oral=dose_o,
+                diss_model_info=diss_models_by_form[form_name],
+                t_sample_eval=t_obs,
+            )
+        except Exception:
+            continue
 
         cmax_obs = float(nca_obs["Cmax"])
         cmax_pred = float(pred_res["Cmax_pred"])
@@ -319,25 +335,44 @@ def run_external_validation(
     rows: List[Dict[str, Any]] = []
 
     for f_name in eval_keys:
-        df_d = df_ext_diss_dict[f_name]
-        df_p = df_ext_plasma_dict[f_name]
+        df_d = df_ext_diss_dict.get(f_name)
+        df_p = df_ext_plasma_dict.get(f_name)
+        if df_d is None or df_p is None:
+            continue
+        try:
+            df_d_clean = df_d.dropna().astype(float)
+            df_p_clean = df_p.dropna().astype(float)
+        except Exception:
+            continue
+        if len(df_d_clean) < 2 or len(df_p_clean) < 2:
+            continue
+
+        t_vit = df_d_clean.iloc[:, 0].to_numpy(dtype=float)
+        f_vit = df_d_clean.iloc[:, 1].to_numpy(dtype=float)
+        t_obs = df_p_clean.iloc[:, 0].to_numpy(dtype=float)
+        c_obs = df_p_clean.iloc[:, 1].to_numpy(dtype=float)
+
+        if (len(t_obs) < 2 or len(t_vit) < 2 or
+                not np.all(np.isfinite(t_obs)) or not np.all(np.isfinite(c_obs)) or
+                not np.all(np.isfinite(t_vit)) or not np.all(np.isfinite(f_vit)) or
+                len(np.unique(t_obs)) != len(t_obs)):
+            continue
+
         d_val = float(ext_val_doses_dict.get(f_name, dose_oral))
 
-        t_vit = df_d.iloc[:, 0].to_numpy(dtype=float)
-        f_vit = df_d.iloc[:, 1].to_numpy(dtype=float)
-        t_obs = df_p.iloc[:, 0].to_numpy(dtype=float)
-        c_obs = df_p.iloc[:, 1].to_numpy(dtype=float)
-
-        nca_obs = compute_nca_parameters(t_obs, c_obs, dose=d_val)
-        pred_res = predict_plasma_from_dissolution(
-            locked_ivivc=locked_ivivc,
-            locked_uir_model=locked_uir_model,
-            dose_oral=d_val,
-            diss_model_info=None,
-            t_vitro_obs=t_vit,
-            f_diss_obs=f_vit,
-            t_sample_eval=t_obs,
-        )
+        try:
+            nca_obs = compute_nca_parameters(t_obs, c_obs, dose=d_val)
+            pred_res = predict_plasma_from_dissolution(
+                locked_ivivc=locked_ivivc,
+                locked_uir_model=locked_uir_model,
+                dose_oral=d_val,
+                diss_model_info=None,
+                t_vitro_obs=t_vit,
+                f_diss_obs=f_vit,
+                t_sample_eval=t_obs,
+            )
+        except Exception:
+            continue
 
         cmax_obs = float(nca_obs["Cmax"])
         cmax_pred = float(pred_res["Cmax_pred"])

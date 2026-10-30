@@ -99,7 +99,10 @@ def render_tab5() -> None:
         "(đồng thời $\\text{Mean }\\%PE \\le 10\\%$ cho cả $C_{max}$ và $AUC_{0-t}$) VÀ **không có công thức đơn lẻ nào có $\\%PE > 15\\%$**."
     )
 
-    int_res = st.session_state["validation_internal_stage"]
+    int_res = st.session_state.get("validation_internal_stage")
+    if int_res is None or not int_res.get("by_formulation"):
+        st.info("ℹ️ Chưa có đủ dữ liệu công thức đường uống để thẩm định nội. Vui lòng kiểm tra lại dữ liệu và mô hình ở Phân hệ 2 & 4.")
+        return
     by_form = int_res["by_formulation"]
     form_list = list(by_form.keys())
     if any(fr.get("initial_dissolution_pct", 0.0) > 1.0 for fr in by_form.values()):
@@ -373,159 +376,166 @@ def render_tab5() -> None:
                     )
 
     ensure_tab5_validated()
-    ext_res = st.session_state["validation_external_stage"]
-    ext_by_form = ext_res["by_formulation"]
+    ext_res = st.session_state.get("validation_external_stage")
+    ext_by_form = ext_res["by_formulation"] if ext_res else {}
     ext_form_list = list(ext_by_form.keys())
 
     with ext_right:
         st.markdown("#### 📈 Đồ thị Dự đoán Ngoại qua Tích chập (So sánh Đa Công thức)")
-        ext_plot_tab1, ext_plot_tab2 = st.tabs(
-            [
-                "📈 1. Đối chiếu C_obs & C_pred (Các Công thức Ngoại)",
-                "🧪 2. Hòa tan In Vitro & Tốc độ Hấp thu R_in,pred(t)",
-            ]
-        )
-        ext_palette = ["#dc2626", "#2563eb", "#059669", "#9333ea", "#d97706"]
-
-        with ext_plot_tab1:
-            fig_ext1 = go.Figure()
-            for i_e, f_ext in enumerate(ext_form_list):
-                er = ext_by_form[f_ext]
-                col_hex = ext_palette[i_e % len(ext_palette)]
-                fig_ext1.add_trace(
-                    go.Scatter(
-                        x=er["t_obs"],
-                        y=er["c_obs"],
-                        mode="markers",
-                        name=f"{f_ext} (C_obs)",
-                        marker=dict(size=8, color=col_hex, symbol="circle"),
-                    )
-                )
-                fig_ext1.add_trace(
-                    go.Scatter(
-                        x=er["t_grid"],
-                        y=er["c_pred_grid"],
-                        mode="lines",
-                        name=f"{f_ext} (C_pred)",
-                        line=dict(color=col_hex, width=2.5),
-                    )
-                )
-            fig_ext1.update_xaxes(title_text="Thời gian t_vivo (h)")
-            fig_ext1.update_yaxes(title_text="Nồng độ C_plasma (mg/L)")
-            style_plotly_figure(fig_ext1, height=380, legend_y=-0.22, bottom_margin=78)
-            st.plotly_chart(fig_ext1, width="stretch")
-
-        with ext_plot_tab2:
-            fig_ext2 = make_subplots(
-                rows=1,
-                cols=2,
-                subplot_titles=(
-                    "1. Hòa tan In Vitro (%F_diss)",
-                    "2. Động học Tốc độ Hấp thu Dự đoán R_in,pred (mg/h)",
-                ),
-                horizontal_spacing=0.16,
+        if not ext_form_list:
+            st.info("ℹ️ Vui lòng nhập số liệu đo hòa tan và nồng độ huyết tương thực nghiệm (tối thiểu 2 điểm quan sát hữu hạn) ở bảng bên trái để vẽ đồ thị đối chiếu và mô phỏng tốc độ hấp thu.")
+        else:
+            ext_plot_tab1, ext_plot_tab2 = st.tabs(
+                [
+                    "📈 1. Đối chiếu C_obs & C_pred (Các Công thức Ngoại)",
+                    "🧪 2. Hòa tan In Vitro & Tốc độ Hấp thu R_in,pred(t)",
+                ]
             )
-            max_rin_52 = 10.0
-            ext_rgba_palette = [
-                "rgba(220, 38, 38, 0.12)",
-                "rgba(37, 99, 235, 0.12)",
-                "rgba(5, 150, 105, 0.12)",
-                "rgba(147, 51, 234, 0.12)",
-                "rgba(217, 119, 6, 0.12)",
-            ]
-            for i_e, f_ext in enumerate(ext_form_list):
-                er = ext_by_form[f_ext]
-                col_hex = ext_palette[i_e % len(ext_palette)]
-                col_rgba = ext_rgba_palette[i_e % len(ext_rgba_palette)]
-                cur_max = float(np.max(er["R_in_grid"])) if len(er["R_in_grid"]) > 0 else 0.0
-                if cur_max > max_rin_52:
-                    max_rin_52 = cur_max
+            ext_palette = ["#dc2626", "#2563eb", "#059669", "#9333ea", "#d97706"]
 
-                fig_ext2.add_trace(
-                    go.Scatter(
-                        x=er["t_vit"],
-                        y=er["f_vit"],
-                        mode="lines+markers",
-                        name=f"{f_ext} (%F_diss)",
-                        legendgroup=f_ext,
-                        line=dict(color=col_hex, width=2.2),
-                        marker=dict(size=6, color=col_hex),
-                        hovertemplate="<b>" + f_ext + " (Hòa tan)</b><br>t_vitro: %{x:.2f} h<br>%Diss: %{y:.1f}%<extra></extra>",
+            with ext_plot_tab1:
+                fig_ext1 = go.Figure()
+                for i_e, f_ext in enumerate(ext_form_list):
+                    er = ext_by_form[f_ext]
+                    col_hex = ext_palette[i_e % len(ext_palette)]
+                    fig_ext1.add_trace(
+                        go.Scatter(
+                            x=er["t_obs"],
+                            y=er["c_obs"],
+                            mode="markers",
+                            name=f"{f_ext} (C_obs)",
+                            marker=dict(size=8, color=col_hex, symbol="circle"),
+                        )
+                    )
+                    fig_ext1.add_trace(
+                        go.Scatter(
+                            x=er["t_grid"],
+                            y=er["c_pred_grid"],
+                            mode="lines",
+                            name=f"{f_ext} (C_pred)",
+                            line=dict(color=col_hex, width=2.5),
+                        )
+                    )
+                fig_ext1.update_xaxes(title_text="Thời gian t_vivo (h)")
+                fig_ext1.update_yaxes(title_text="Nồng độ C_plasma (mg/L)")
+                style_plotly_figure(fig_ext1, height=380, legend_y=-0.22, bottom_margin=78)
+                st.plotly_chart(fig_ext1, width="stretch")
+
+            with ext_plot_tab2:
+                fig_ext2 = make_subplots(
+                    rows=1,
+                    cols=2,
+                    subplot_titles=(
+                        "1. Hòa tan In Vitro (%F_diss)",
+                        "2. Động học Tốc độ Hấp thu Dự đoán R_in,pred (mg/h)",
                     ),
-                    row=1,
-                    col=1,
+                    horizontal_spacing=0.16,
                 )
-                fig_ext2.add_trace(
-                    go.Scatter(
-                        x=er["t_grid"],
-                        y=er["R_in_grid"],
-                        mode="lines",
-                        name=f"{f_ext} (R_in)",
-                        legendgroup=f_ext,
-                        line=dict(color=col_hex, width=2.3),
-                        fill="tozeroy",
-                        fillcolor=col_rgba,
-                        hovertemplate="<b>" + f_ext + " (R_in,pred)</b><br>t_vivo: %{x:.2f} h<br>R_in: %{y:.2f} mg/h<extra></extra>",
-                    ),
+                max_rin_52 = 10.0
+                ext_rgba_palette = [
+                    "rgba(220, 38, 38, 0.12)",
+                    "rgba(37, 99, 235, 0.12)",
+                    "rgba(5, 150, 105, 0.12)",
+                    "rgba(147, 51, 234, 0.12)",
+                    "rgba(217, 119, 6, 0.12)",
+                ]
+                for i_e, f_ext in enumerate(ext_form_list):
+                    er = ext_by_form[f_ext]
+                    col_hex = ext_palette[i_e % len(ext_palette)]
+                    col_rgba = ext_rgba_palette[i_e % len(ext_rgba_palette)]
+                    cur_max = float(np.max(er["R_in_grid"])) if len(er["R_in_grid"]) > 0 else 0.0
+                    if cur_max > max_rin_52:
+                        max_rin_52 = cur_max
+
+                    fig_ext2.add_trace(
+                        go.Scatter(
+                            x=er["t_vit"],
+                            y=er["f_vit"],
+                            mode="lines+markers",
+                            name=f"{f_ext} (%F_diss)",
+                            legendgroup=f_ext,
+                            line=dict(color=col_hex, width=2.2),
+                            marker=dict(size=6, color=col_hex),
+                            hovertemplate="<b>" + f_ext + " (Hòa tan)</b><br>t_vitro: %{x:.2f} h<br>%Diss: %{y:.1f}%<extra></extra>",
+                        ),
+                        row=1,
+                        col=1,
+                    )
+                    fig_ext2.add_trace(
+                        go.Scatter(
+                            x=er["t_grid"],
+                            y=er["R_in_grid"],
+                            mode="lines",
+                            name=f"{f_ext} (R_in)",
+                            legendgroup=f_ext,
+                            line=dict(color=col_hex, width=2.3),
+                            fill="tozeroy",
+                            fillcolor=col_rgba,
+                            hovertemplate="<b>" + f_ext + " (R_in,pred)</b><br>t_vivo: %{x:.2f} h<br>R_in: %{y:.2f} mg/h<extra></extra>",
+                        ),
+                        row=1,
+                        col=2,
+                    )
+                fig_ext2.update_xaxes(title_text="Thời gian t_vitro (h)", row=1, col=1)
+                fig_ext2.update_yaxes(title_text="% Hòa tan (%)", range=[0, 105], row=1, col=1)
+                fig_ext2.update_xaxes(title_text="Thời gian t_vivo (h)", row=1, col=2)
+                fig_ext2.update_yaxes(
+                    title_text="R_in,pred (mg/h)",
                     row=1,
                     col=2,
+                    range=[0, max_rin_52 * 1.18],
                 )
-            fig_ext2.update_xaxes(title_text="Thời gian t_vitro (h)", row=1, col=1)
-            fig_ext2.update_yaxes(title_text="% Hòa tan (%)", range=[0, 105], row=1, col=1)
-            fig_ext2.update_xaxes(title_text="Thời gian t_vivo (h)", row=1, col=2)
-            fig_ext2.update_yaxes(
-                title_text="R_in,pred (mg/h)",
-                row=1,
-                col=2,
-                range=[0, max_rin_52 * 1.18],
-            )
-            style_plotly_figure(fig_ext2, height=390, legend_y=-0.24, bottom_margin=88)
-            st.plotly_chart(fig_ext2, width="stretch")
+                style_plotly_figure(fig_ext2, height=390, legend_y=-0.24, bottom_margin=88)
+                st.plotly_chart(fig_ext2, width="stretch")
 
-    ext_overall_mean_val = float(ext_res.get("overall_mean_PE", (ext_res["mean_PE_Cmax"] + ext_res["mean_PE_AUC"]) / 2.0))
-    ext_bias_val = float(ext_res.get("overall_mean_signed_PE", 0.0))
+    if ext_res is not None and ext_form_list:
+        ext_overall_mean_val = float(ext_res.get("overall_mean_PE", (ext_res["mean_PE_Cmax"] + ext_res["mean_PE_AUC"]) / 2.0))
+        ext_bias_val = float(ext_res.get("overall_mean_signed_PE", 0.0))
 
-    ec1, ec2, ec3, ec4, ec5 = st.columns(5)
-    ec1.metric(
-        "%MAPE / Mean %PE (Cmax) Ngoại [≤ 10%]",
-        f"{ext_res['mean_PE_Cmax']:.2f}%",
-        f"Max cá biệt: {ext_res['max_PE_Cmax']:.2f}%",
-    )
-    ec2.metric(
-        "%MAPE / Mean %PE (AUC_0-t) Ngoại [≤ 10%]",
-        f"{ext_res['mean_PE_AUC']:.2f}%",
-        f"Max cá biệt: {ext_res['max_PE_AUC']:.2f}%",
-    )
-    ec3.metric(
-        "🎯 Sai số TB Chung Ngoại [≤ 10%]",
-        f"{ext_overall_mean_val:.2f}%",
-        f"Bias (MPE): {ext_bias_val:+.2f}%",
-    )
-    ec4.metric(
-        "Max %PE Cá biệt Ngoại",
-        f"{ext_res['overall_max_PE']:.2f}%",
-        f"{len(ext_form_list)} công thức ngoại",
-    )
-    ec5.metric(
-        "Kết luận Thẩm định Ngoại (FDA)",
-        "ĐẠT (PASS)"
-        if ext_res["status_code"] == "PASS"
-        else ("CHƯA KẾT LUẬN (10–20%)" if ext_res["status_code"] == "INCONCLUSIVE" else "KHÔNG ĐẠT (FAIL)"),
-    )
-
-    if ext_res["status_code"] == "PASS":
-        st.success(f"✅ **KẾT LUẬN THẨM ĐỊNH NGOẠI (FDA 1997):** {ext_res['conclusion_vi']}")
-    elif ext_res["status_code"] == "INCONCLUSIVE":
-        st.warning(f"⚠️ **KẾT LUẬN THẨM ĐỊNH NGOẠI (FDA 1997):** {ext_res['conclusion_vi']}")
-    else:
-        st.error(f"❌ **KẾT LUẬN THẨM ĐỊNH NGOẠI (FDA 1997):** {ext_res['conclusion_vi']}")
-
-    st.dataframe(ext_res["summary_df"], width="stretch", hide_index=True)
-
-    with st.expander("🔍 Xem bảng tính chi tiết từng bước: Chuỗi Tích chập Dự đoán Công thức Kiểm định Ngoại (Hộp trắng Toán học)"):
-        sel_wb_ext = st.selectbox(
-            "Chọn công thức kiểm định ngoại để xem các bước tính tích chập tại từng thời điểm lấy mẫu:",
-            options=ext_form_list,
-            key="ui_tab5_wb_ext",
+        ec1, ec2, ec3, ec4, ec5 = st.columns(5)
+        ec1.metric(
+            "%MAPE / Mean %PE (Cmax) Ngoại [≤ 10%]",
+            f"{ext_res['mean_PE_Cmax']:.2f}%",
+            f"Max cá biệt: {ext_res['max_PE_Cmax']:.2f}%",
         )
-        st.dataframe(ext_by_form[sel_wb_ext]["step_df"], width="stretch", hide_index=True)
+        ec2.metric(
+            "%MAPE / Mean %PE (AUC_0-t) Ngoại [≤ 10%]",
+            f"{ext_res['mean_PE_AUC']:.2f}%",
+            f"Max cá biệt: {ext_res['max_PE_AUC']:.2f}%",
+        )
+        ec3.metric(
+            "🎯 Sai số TB Chung Ngoại [≤ 10%]",
+            f"{ext_overall_mean_val:.2f}%",
+            f"Bias (MPE): {ext_bias_val:+.2f}%",
+        )
+        ec4.metric(
+            "Max %PE Cá biệt Ngoại",
+            f"{ext_res['overall_max_PE']:.2f}%",
+            f"{len(ext_form_list)} công thức ngoại",
+        )
+        ec5.metric(
+            "Kết luận Thẩm định Ngoại (FDA)",
+            "ĐẠT (PASS)"
+            if ext_res["status_code"] == "PASS"
+            else ("CHƯA KẾT LUẬN (10–20%)" if ext_res["status_code"] == "INCONCLUSIVE" else "KHÔNG ĐẠT (FAIL)"),
+        )
+
+        if ext_res["status_code"] == "PASS":
+            st.success(f"✅ **KẾT LUẬN THẨM ĐỊNH NGOẠI (FDA 1997):** {ext_res['conclusion_vi']}")
+        elif ext_res["status_code"] == "INCONCLUSIVE":
+            st.warning(f"⚠️ **KẾT LUẬN THẨM ĐỊNH NGOẠI (FDA 1997):** {ext_res['conclusion_vi']}")
+        else:
+            st.error(f"❌ **KẾT LUẬN THẨM ĐỊNH NGOẠI (FDA 1997):** {ext_res['conclusion_vi']}")
+
+        st.dataframe(ext_res["summary_df"], width="stretch", hide_index=True)
+
+        with st.expander("🔍 Xem bảng tính chi tiết từng bước: Chuỗi Tích chập Dự đoán Công thức Kiểm định Ngoại (Hộp trắng Toán học)"):
+            sel_wb_ext = st.selectbox(
+                "Chọn công thức kiểm định ngoại để xem các bước tính tích chập tại từng thời điểm lấy mẫu:",
+                options=ext_form_list,
+                key="ui_tab5_wb_ext",
+            )
+            if sel_wb_ext and sel_wb_ext in ext_by_form:
+                st.dataframe(ext_by_form[sel_wb_ext]["step_df"], width="stretch", hide_index=True)
+    else:
+        st.info("ℹ️ " + (ext_res.get("conclusion_vi") if ext_res else "Chưa có dữ liệu công thức kiểm định ngoại."))
