@@ -16,7 +16,7 @@ if "core.state_manager" in sys.modules and not hasattr(sys.modules["core.state_m
         pass
 
 st.set_page_config(
-    page_title="Hệ thống Mô phỏng & Phân tích PK - BE - IVIVC (Chuẩn FDA)",
+    page_title="Hệ thống Mô phỏng & Phân tích PK - IVIVC - VBE (Chuẩn FDA)",
     page_icon="🧬",
     layout="wide",
     initial_sidebar_state="expanded",
@@ -262,7 +262,7 @@ def _on_top_help_change() -> None:
 
 # --- SIDEBAR: ĐIỀU KHIỂN CHUNG, ĐƠN VỊ, LƯU/MỞ DỰ ÁN JSON & XUẤT BÁO CÁO ---
 with st.sidebar:
-    st.markdown("## 🧬 Hệ thống PK - BE - IVIVC")
+    st.markdown("## 🧬 Hệ thống PK - IVIVC - VBE")
     st.caption("Phần mềm Giảng dạy Đại học & Sau đại học")
     st.divider()
     with st.expander("🏫 Cơ sở Đào tạo & Giảng viên hướng dẫn", expanded=True):
@@ -373,7 +373,7 @@ with st.sidebar:
 # --- THANH TIÊU ĐỀ TRÊN CÙNG & NÚT GẠT TRỢ GIÚP ---
 top_c1, top_c2 = st.columns([0.82, 0.18], vertical_alignment="center")
 with top_c1:
-    st.markdown("# 🎓 Phần mềm Mô phỏng & Thực hành Dược động học (PK) – Tương đương Sinh học (BE) – Tương quan in vitro - in vivo (IVIVC)")
+    st.markdown("# 🎓 Phần mềm mô phỏng & thực hành Dược động học (PK) – Tương quan in vitro - in vivo (IVIVC) – Tương đương sinh học ảo (VBE)")
 with top_c2:
     help_on = bool(st.session_state.get("show_help_pane", True))
     st.toggle(
