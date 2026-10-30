@@ -790,6 +790,8 @@ def generate_word_report_bytes() -> bytes:
     instr_name = st.session_state.get("instructor_name", "Nguyễn Trần Linh")
     student_name = st.session_state.get("student_name", "Học viên Nghiên cứu")
     student_id = st.session_state.get("student_id", "HV-2026")
+    student_class = st.session_state.get("student_class", "")
+    student_course = st.session_state.get("student_course", "")
     project_title = st.session_state.get("project_title", "Báo cáo Nghiên cứu Mô hình hóa Dược động học, Thiết lập IVIVC & Tương đương Sinh học Ảo")
     now_str = datetime.now().strftime("%d/%m/%Y %H:%M")
     dose_u = st.session_state.get("dose_unit", "mg")
@@ -820,11 +822,20 @@ def generate_word_report_bytes() -> bytes:
     r_sub.font.color.rgb = RGB_MUTED
 
     # Hộp thông tin siêu dữ liệu (Metadata Callout Box)
+    student_label = f"{student_name} (Mã số: {student_id})"
+    extra_student = []
+    if student_class:
+        extra_student.append(f"Lớp: {student_class}")
+    if student_course:
+        extra_student.append(f"Khoá: {student_course}")
+    if extra_student:
+        student_label += f" — {' | '.join(extra_student)}"
+
     meta_df = pd.DataFrame([
         ["Đề tài / Dự án Nghiên cứu:", project_title],
         ["Cơ quan / Cơ sở Đào tạo:", f"{inst_name} — {dept_name}"],
         ["Chuyên gia / Cán bộ hướng dẫn:", instr_name],
-        ["Nghiên cứu viên / Học viên thực hiện:", f"{student_name} (Mã số: {student_id})"],
+        ["Nghiên cứu viên / Học viên thực hiện:", student_label],
         ["Thời điểm kết xuất báo cáo:", now_str],
         ["Quy chuẩn Đơn vị Đo lường:", f"Liều: {dose_u} | Nồng độ: {conc_u} | Thời gian: {time_u}"],
     ], columns=["Hạng mục Thông tin", "Nội dung Chi tiết"])

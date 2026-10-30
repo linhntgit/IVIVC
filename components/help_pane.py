@@ -172,14 +172,10 @@ def render_help_pane(mode: str = "side") -> None:
                     st.rerun()
     else:
         with st.container(border=True):
-            col_h1, col_h2, col_h3 = st.columns([0.42, 0.32, 0.26], vertical_alignment="center")
+            col_h1, col_h2 = st.columns([0.65, 0.35], vertical_alignment="center")
             with col_h1:
                 st.markdown("### 📘 Cẩm nang")
             with col_h2:
-                if st.button("⛶ Toàn màn hình", key="btn_help_popout_side", help="Mở rộng cẩm nang ra toàn màn hình", use_container_width=True):
-                    st.session_state["help_view_mode"] = "fullscreen"
-                    st.rerun()
-            with col_h3:
                 if hasattr(st, "dialog") and st.button("↗️ Cửa sổ nổi", key="btn_help_modal_side", help="Mở cẩm nang dưới dạng cửa sổ nổi", use_container_width=True):
                     _show_help_modal_dialog(active_tab, unit_info)
 

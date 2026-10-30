@@ -21,8 +21,10 @@ from tabs.tab4_ivivc_levels import ensure_tab4_calculated
 def ensure_tab5_validated() -> None:
     """Đảm bảo kết quả Thẩm định Nội và Thẩm định Ngoại luôn sẵn sàng."""
     ensure_tab4_calculated()
-    locked_ivivc = st.session_state["locked_ivivc_model"]
-    locked_uir = st.session_state["locked_uir_model"]
+    locked_ivivc = st.session_state.get("locked_ivivc_model")
+    locked_uir = st.session_state.get("locked_uir_model")
+    if locked_ivivc is None or locked_uir is None:
+        return
     sel_forms = locked_ivivc["selected_formulations"]
     diss_models_by_form = {f: st.session_state["locked_diss_models"][f] for f in sel_forms}
 
@@ -65,8 +67,11 @@ def render_tab5() -> None:
     ensure_tab5_validated()
 
     st.markdown("## 🛡️ Phân hệ 5: Thẩm định Nội & Ngoại Mô hình IVIVC qua Tích chập (Convolution)")
-    locked_ivivc = st.session_state["locked_ivivc_model"]
-    locked_uir = st.session_state["locked_uir_model"]
+    locked_ivivc = st.session_state.get("locked_ivivc_model")
+    locked_uir = st.session_state.get("locked_uir_model")
+    if locked_ivivc is None or locked_uir is None:
+        st.warning("⚠️ Chưa có mô hình IVIVC Mức A đã khóa từ Phân hệ 4. Hãy thiết lập và khóa mô hình IVIVC ở Phân hệ 4 trước.")
+        return
     levy_txt = locked_ivivc.get("levy_reg", {}).get(
         "formula_text", f"t_vivo = {locked_ivivc['levy_a']:.3f} + {locked_ivivc['levy_b']:.3f}·t_vitro"
     )

@@ -33,8 +33,10 @@ INPUT_MODES_TAB6 = [
 @calculation('single', memo=True)
 def _compute_tab6_single_dose() -> None:
     ensure_tab4_calculated()
-    locked_ivivc = st.session_state["locked_ivivc_model"]
-    locked_uir = st.session_state["locked_uir_model"]
+    locked_ivivc = st.session_state.get("locked_ivivc_model")
+    locked_uir = st.session_state.get("locked_uir_model")
+    if locked_ivivc is None or locked_uir is None:
+        return
     dose_test = float(st.session_state.get("tab6_test_dose", 100.0))
 
     mode = st.session_state.get("tab6_input_mode", INPUT_MODES_TAB6[0])
@@ -120,7 +122,9 @@ def _compute_tab6_single_dose() -> None:
 @calculation('multi', memo=True)
 def _compute_tab6_multi_dose() -> None:
     _compute_tab6_single_dose()
-    sd = st.session_state["tab6_single_dose_stage"]
+    sd = st.session_state.get("tab6_single_dose_stage")
+    if sd is None:
+        return
     pred_test = sd["pred_test"]
     pred_ref = sd["pred_ref"]
 
@@ -155,8 +159,10 @@ def _compute_tab6_multi_dose() -> None:
 @calculation('spec', memo=True)
 def _compute_tab6_safe_space() -> None:
     ensure_tab4_calculated()
-    locked_ivivc = st.session_state["locked_ivivc_model"]
-    locked_uir = st.session_state["locked_uir_model"]
+    locked_ivivc = st.session_state.get("locked_ivivc_model")
+    locked_uir = st.session_state.get("locked_uir_model")
+    if locked_ivivc is None or locked_uir is None:
+        return
     dose_test = float(st.session_state.get("tab6_test_dose", 100.0))
 
     st.session_state["tab6_safe_space_stage"] = evaluate_safe_space_specifications(
@@ -168,10 +174,13 @@ def _compute_tab6_safe_space() -> None:
 
 
 def render_tab6() -> None:
-    # Populate model choices before creating widgets. An empty selectbox would
-    # otherwise keep returning None and repeatedly reset the reference input.
     ensure_tab4_calculated()
     st.markdown("## 🎯 Phân hệ 6: Dự đoán Nồng độ Huyết tương (Đơn liều, Đa liều) & Biên Tiêu chuẩn Hòa tan")
+    locked_ivivc = st.session_state.get("locked_ivivc_model")
+    locked_uir = st.session_state.get("locked_uir_model")
+    if locked_ivivc is None or locked_uir is None:
+        st.warning("⚠️ Cần mô hình IVIVC (Phân hệ 4) và mô hình UIR (Phân hệ 1) đã khóa để thực hiện dự đoán nồng độ và thiết lập biên tiêu chuẩn.")
+        return
     st.caption(
         "Ứng dụng mô hình IVIVC Level A đã thiết lập để dự đoán đường cong nồng độ huyết tương $C_{plasma}(t)$ đơn liều từ hồ sơ hòa tan *in vitro*, "
         "mô phỏng chế độ đa liều ở trạng thái cân bằng (Steady-State) theo Nguyên lý Chồng chất và đánh giá giới hạn tiêu chuẩn kiểm nghiệm hòa tan. "

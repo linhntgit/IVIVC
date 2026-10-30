@@ -31,6 +31,8 @@ def generate_html_report() -> str:
     instr_name = escape(str(st.session_state.get("instructor_name", "Nguyễn Trần Linh")))
     student_name = escape(str(st.session_state.get("student_name", "Học viên Dược")))
     student_id = escape(str(st.session_state.get("student_id", "HV-2026")))
+    student_class = escape(str(st.session_state.get("student_class", "")))
+    student_course = escape(str(st.session_state.get("student_course", "")))
     project_title = escape(str(st.session_state.get("project_title", "Báo cáo Thực hành PK - BE - IVIVC")))
     now_str = datetime.now().strftime("%d/%m/%Y %H:%M")
 
@@ -235,6 +237,12 @@ def generate_html_report() -> str:
     if isinstance(vbe_stage, dict) and vbe_stage.get("is_ready") and not vbe_stage.get("regulatory_ready", False):
         body_content = ("<p><strong>EXPLORATORY VBE:</strong> Internal IVIVC validation is not established; "
                         "BE results and P(BE) are simulation outputs only.</p>" + body_content)
+    extra_student_html = ""
+    if student_class:
+        extra_student_html += f" &nbsp;|&nbsp; <strong>Lớp:</strong> {student_class}"
+    if student_course:
+        extra_student_html += f" &nbsp;|&nbsp; <strong>Khoá:</strong> {student_course}"
+
     html = f"""<!DOCTYPE html>
 <html lang="vi">
 <head>
@@ -258,7 +266,7 @@ def generate_html_report() -> str:
     <p><strong>Cơ sở đào tạo:</strong> {inst_name} &nbsp;|&nbsp; <strong>Khoa:</strong> {dept_name}</p>
     <p><strong>Giảng viên hướng dẫn:</strong> {instr_name}</p>
     <p><strong>Đề tài / Bài thực hành:</strong> {project_title}</p>
-    <p><strong>Học viên / Người thực hiện:</strong> {student_name} &nbsp;|&nbsp; <strong>Mã số:</strong> {student_id}</p>
+    <p><strong>Học viên / Người thực hiện:</strong> {student_name} &nbsp;|&nbsp; <strong>Mã số:</strong> {student_id}{extra_student_html}</p>
     <p><strong>Thời gian xuất báo cáo:</strong> {now_str}</p>
   </div>
   {body_content}
@@ -281,6 +289,8 @@ def generate_excel_report_bytes() -> bytes:
                 {"Trường thông tin": "Tên Dự án / Bài thực hành", "Giá trị": st.session_state.get("project_title", "")},
                 {"Trường thông tin": "Họ tên Sinh viên / Học viên", "Giá trị": st.session_state.get("student_name", "")},
                 {"Trường thông tin": "Mã số Học viên", "Giá trị": st.session_state.get("student_id", "")},
+                {"Trường thông tin": "Lớp", "Giá trị": st.session_state.get("student_class", "")},
+                {"Trường thông tin": "Khoá", "Giá trị": st.session_state.get("student_course", "")},
                 {"Trường thông tin": "Đơn vị Liều / Nồng độ / Thời gian", "Giá trị": f"{st.session_state.get('dose_unit')}, {st.session_state.get('conc_unit')}, {st.session_state.get('time_unit')}"},
             ]
         )

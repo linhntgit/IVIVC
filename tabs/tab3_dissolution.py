@@ -33,7 +33,9 @@ DISS_MODEL_CHOICES = [
 def ensure_tab3_fitted() -> None:
     """Đảm bảo ma trận f1/f2 và 6 mô hình động học hòa tan đã được khớp sẵn."""
     if st.session_state.get("calibration_dissolution_stage") is None:
-        df_diss_dict: Dict[str, pd.DataFrame] = st.session_state["df_diss_dict"]
+        df_diss_dict: Dict[str, pd.DataFrame] = st.session_state.get("df_diss_dict", {})
+        if not df_diss_dict or any(len(df) < 3 for df in df_diss_dict.values()):
+            return
         f2_mat, f1_mat, pair_df = compute_f1_f2_matrix(df_diss_dict)
 
         by_form: Dict[str, Dict[str, Any]] = {}
@@ -113,7 +115,11 @@ def render_tab3() -> None:
                     height=300,
                 )
 
-    diss_stage = st.session_state["calibration_dissolution_stage"]
+    diss_stage = st.session_state.get("calibration_dissolution_stage")
+    if diss_stage is None:
+        with right_col:
+            st.info("ℹ️ Bảng hòa tan đang trống hoặc chưa được khớp mô hình. Hãy nhập dữ liệu ở bảng bên trái hoặc nhấn 'Nạp dữ liệu mẫu hòa tan'.")
+        return
     by_form = diss_stage["by_formulation"]
 
     with right_col:

@@ -16,6 +16,7 @@ st.set_page_config(
 from core.state_manager import (
     init_session_state,
     reset_all_to_demo,
+    clear_all_data,
     export_project_json,
     import_project_json,
     export_project_zip_bytes,
@@ -278,9 +279,13 @@ with st.sidebar:
     with st.expander("👤 Thông tin Sinh viên / Học viên", expanded=False):
         s_name = st.text_input("Họ và tên:", value=st.session_state.get("student_name", ""), key="ui_student_name")
         s_id = st.text_input("Mã học viên / MSSV:", value=st.session_state.get("student_id", ""), key="ui_student_id")
+        s_class = st.text_input("Lớp:", value=st.session_state.get("student_class", ""), key="ui_student_class")
+        s_course = st.text_input("Khoá:", value=st.session_state.get("student_course", ""), key="ui_student_course")
         p_title = st.text_input("Tên bài thực hành:", value=st.session_state.get("project_title", ""), key="ui_proj_title")
         st.session_state["student_name"] = s_name
         st.session_state["student_id"] = s_id
+        st.session_state["student_class"] = s_class
+        st.session_state["student_course"] = s_course
         st.session_state["project_title"] = p_title
 
     with st.expander("📐 Đơn vị nhập liệu tham chiếu (Phân hệ 1)", expanded=False):
@@ -329,6 +334,10 @@ with st.sidebar:
     report_export_slot = st.container()
 
     st.divider()
+    if st.button("🗑️ Xóa rỗng tất cả dữ liệu (Clear all data)", key="btn_clear_all_data", width="stretch", help="Xóa rỗng toàn bộ dữ liệu bảng và kết quả tính toán để bắt đầu nhập liệu dự án mới"):
+        clear_all_data()
+        st.rerun()
+
     if st.button("🔄 Khôi phục dữ liệu mẫu chuẩn (Phân hệ 1 → 7)", key="btn_reset_all_demo", width="stretch"):
         reset_all_to_demo()
         for stage_k in [
@@ -353,30 +362,17 @@ with st.sidebar:
 
 
 # --- THANH TIÊU ĐỀ TRÊN CÙNG & NÚT GẠT TRỢ GIÚP ---
-top_c1, top_c2 = st.columns([0.72, 0.28], vertical_alignment="center")
+top_c1, top_c2 = st.columns([0.82, 0.18], vertical_alignment="center")
 with top_c1:
     st.markdown("# 🎓 Phần mềm Mô phỏng & Thực hành Dược động học (PK) – Tương đương Sinh học (BE) – Tương quan in vitro - in vivo (IVIVC)")
 with top_c2:
     help_on = bool(st.session_state.get("show_help_pane", True))
-    help_mode = st.session_state.get("help_view_mode", "side")
-    t_c1, t_c2 = st.columns([0.55, 0.45], vertical_alignment="center")
-    with t_c1:
-        st.toggle(
-            "📘 Trợ giúp",
-            value=help_on,
-            key="ui_top_help_toggle",
-            on_change=_on_top_help_change,
-        )
-    with t_c2:
-        if help_on:
-            if help_mode == "fullscreen":
-                if st.button("🗗 Co lại", key="btn_top_toggle_view_mode", help="Co cẩm nang về lại thanh bên 32%"):
-                    st.session_state["help_view_mode"] = "side"
-                    st.rerun()
-            else:
-                if st.button("⛶ Toàn màn hình", key="btn_top_toggle_view_mode", help="Mở rộng cẩm nang ra toàn màn hình"):
-                    st.session_state["help_view_mode"] = "fullscreen"
-                    st.rerun()
+    st.toggle(
+        "📘 Trợ giúp",
+        value=help_on,
+        key="ui_top_help_toggle",
+        on_change=_on_top_help_change,
+    )
 
 if "persist_active_tab_radio" not in st.session_state or st.session_state["persist_active_tab_radio"] not in TAB_NAMES:
     cur_active = st.session_state.get("active_tab", TAB_NAMES[0])
@@ -418,14 +414,11 @@ def _render_active_tab_content(tab_label: str) -> None:
     # Controls inside tab render directly.
 
 
-# --- BỐ CỤC MÀN HÌNH (MAIN WORKSPACE 68% + RIGHT PANE 32% HOẶC TOÀN MÀN HÌNH 100%) ---
+# --- BỐ CỤC MÀN HÌNH (MAIN WORKSPACE 68% + RIGHT PANE 32%) ---
 show_help = bool(st.session_state.get("show_help_pane", True))
-help_mode = st.session_state.get("help_view_mode", "side")
 
 if not show_help:
     _render_active_tab_content(selected_tab)
-elif help_mode == "fullscreen":
-    render_help_pane(mode="fullscreen")
 else:
     main_col, help_col = st.columns([0.68, 0.32], gap="medium")
     with main_col:
@@ -439,10 +432,13 @@ with consistency_slot:
     unsynced = render_consistency_status()
 
 
-def _render_export_controls(slot, formats, namespace):
+def _render_export_controls(slot, formats, namespace, default_format=None):
     from core.state_manager import EXPORTABLE_KEYS
     with slot:
-        selected = st.selectbox("Định dạng xuất:", list(formats), key=f"export_format_{namespace}")
+        options = list(formats)
+        current_val = st.session_state.get(f"export_format_{namespace}", default_format or options[0])
+        default_idx = options.index(current_val) if current_val in options else 0
+        selected = st.selectbox("Định dạng xuất:", options, index=default_idx, key=f"export_format_{namespace}")
         pending = any(st.session_state[k] for k in st.session_state if k.startswith('_editor_invalid_'))
         blocked = pending or (namespace == 'report' and unsynced)
         if blocked:
@@ -471,9 +467,9 @@ def _render_export_controls(slot, formats, namespace):
 
 
 _render_export_controls(project_export_slot, {
-    'Dự án JSON': (export_project_json, 'du_an_pk_be_ivivc.json', 'application/json'),
     'Gói dự án ZIP': (export_project_zip_bytes, 'du_an_vbe_project.vbeproject.zip', 'application/zip'),
-}, 'project')
+    'Dự án JSON': (export_project_json, 'du_an_pk_be_ivivc.json', 'application/json'),
+}, 'project', default_format='Gói dự án ZIP')
 _render_export_controls(report_export_slot, {
     'MS Word (.docx)': (generate_word_report_bytes, 'Bao_Cao_Khoa_Hoc_PK_BE_IVIVC.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'),
     'Excel (.xlsx)': (generate_excel_report_bytes, 'Ket_Qua_Nghien_Cuu_PK_BE_IVIVC.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'),

@@ -36,20 +36,28 @@ def compute_all_ivivc_levels() -> None:
     """Tính toán đồng thời cả 4 mức IVIVC (A, B, C, D) và cập nhật mô hình Level A đã khóa."""
     ensure_tab2_calculated()
     ensure_tab3_fitted()
+    if st.session_state.get("deconv_stage") is None or st.session_state.get("calibration_dissolution_stage") is None:
+        return
 
-    sel_forms = st.session_state.get("ivivc_selected_formulations", [])
+    all_oral = list(st.session_state["df_oral_dict"].keys())
+    locked_diss = st.session_state.get("locked_diss_models", {})
+    sel_forms = [f for f in st.session_state.get("ivivc_selected_formulations", []) if f in all_oral and f in locked_diss]
     if len(sel_forms) < 2:
-        sel_forms = list(st.session_state["df_oral_dict"].keys())
+        sel_forms = [f for f in all_oral if f in locked_diss]
         st.session_state["ivivc_selected_formulations"] = sel_forms
 
     deconv_src = st.session_state.get("ivivc_deconv_source", DECONV_METHODS[0])
-    deconv_stage = st.session_state["deconv_stage"]
+    deconv_stage = st.session_state.get("deconv_stage")
+    if deconv_stage is None:
+        return
     deconv_by_form = {
         f: deconv_stage[f].get(deconv_src, list(deconv_stage[f].values())[0])
         for f in sel_forms
         if f in deconv_stage
     }
-    diss_models_by_form = {f: st.session_state["locked_diss_models"][f] for f in sel_forms}
+    diss_models_by_form = {f: locked_diss[f] for f in sel_forms if f in locked_diss}
+    if len(diss_models_by_form) < 2 or len(deconv_by_form) < 2:
+        return
     diss_stage_by_form = st.session_state["calibration_dissolution_stage"]["by_formulation"]
     oral_nca_by_form = st.session_state["oral_nca_stage"]["by_formulation"]
     mrt_iv = float(st.session_state["locked_uir_model"]["pk_params"].get("MRT_iv", 6.0))
@@ -133,6 +141,9 @@ def render_tab4() -> None:
     ensure_tab4_calculated()
 
     st.markdown("## 🔗 Phân hệ 4: Thiết lập và Phân tích Tương quan In Vitro - In Vivo (IVIVC Mức A, B, C, D)")
+    if st.session_state.get("ivivc_stage") is None:
+        st.warning("⚠️ Chưa có đủ dữ liệu từ Phân hệ 2 (Giải chập) và Phân hệ 3 (Hòa tan) để thiết lập tương quan IVIVC. Vui lòng hoàn thành các phân hệ trước.")
+        return
     st.caption(
         "Thiết lập và đối chiếu toàn diện 4 mức tương quan IVIVC theo hướng dẫn của **FDA (1997)** và tài liệu học thuật quốc tế "
         "(**Polli et al. 1996, Dunne et al. 1997**), hỗ trợ cả **Hồi quy Tuyến tính (Linear)** và các **Phương trình Tương quan Phi tuyến (Nonlinear IVIVC)**: "

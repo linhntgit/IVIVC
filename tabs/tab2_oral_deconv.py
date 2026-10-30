@@ -33,7 +33,12 @@ DECONV_METHODS = [
 def ensure_tab2_calculated() -> None:
     """Đảm bảo kết quả NCA và Giải chập cho tất cả công thức đường uống đã được tính toán."""
     ensure_tab1_fitted()
-    locked_uir = st.session_state["locked_uir_model"]
+    locked_uir = st.session_state.get("locked_uir_model")
+    if locked_uir is None:
+        return
+    df_oral_dict = st.session_state.get("df_oral_dict", {})
+    if not df_oral_dict or any(len(df) < 3 for df in df_oral_dict.values()):
+        return
     pk_iv = locked_uir["pk_params"]
     auc_inf_iv = float(pk_iv["AUC_0_inf"])
     dose_iv = float(locked_uir["dose"])
@@ -98,7 +103,10 @@ def render_tab2() -> None:
     ensure_tab2_calculated()
 
     st.markdown("## 💊 Phân hệ 2: Dược động học Đường uống (NCA, Mô hình Ngăn) & Giải chập (Deconvolution)")
-    locked_uir = st.session_state["locked_uir_model"]
+    locked_uir = st.session_state.get("locked_uir_model")
+    if locked_uir is None:
+        st.warning("⚠️ Chưa có mô hình tham chiếu UIR từ Phân hệ 1. Hãy nhập liệu và hoàn tất phân tích ở Phân hệ 1 trước khi thực hiện Giải chập.")
+        return
     pk_iv = locked_uir["pk_params"]
     st.info(
         f"**Tham chiếu Hệ thống từ Phân hệ 1 đang áp dụng:** {locked_uir['model_name']} | "

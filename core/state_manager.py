@@ -73,7 +73,10 @@ def init_session_state() -> None:
         "instructor_name": "Nguyễn Trần Linh",
         "student_name": "Học viên Cao học Dược",
         "student_id": "HV-2026-01",
+        "student_class": "CH31",
+        "student_course": "Khóa 31 (2024 - 2026)",
         "project_title": "Nghiên cứu Thiết lập & Thẩm định Tương quan IVIVC Viên nén Giải phóng Kéo dài",
+        "export_format_project": "Gói dự án ZIP",
 
         # Hệ thống đơn vị
         "dose_unit": "mg",
@@ -227,7 +230,10 @@ def reset_all_to_demo() -> None:
     st.session_state["instructor_name"] = "Nguyễn Trần Linh"
     st.session_state["student_name"] = "Học viên Cao học Dược"
     st.session_state["student_id"] = "HV-2026-01"
+    st.session_state["student_class"] = "CH31"
+    st.session_state["student_course"] = "Khóa 31 (2024 - 2026)"
     st.session_state["project_title"] = "Nghiên cứu Thiết lập & Thẩm định Tương quan IVIVC Viên nén Giải phóng Kéo dài"
+    st.session_state["export_format_project"] = "Gói dự án ZIP"
 
     # Xóa các widget keys đã khởi tạo để tránh StreamlitAPIException; khi rerun các widget sẽ tự lấy lại base state
     st.session_state['_reset_ui_pending'] = True
@@ -243,6 +249,11 @@ def reset_all_to_demo() -> None:
         "Công thức C (Nhanh)": 100.0,
     }
     st.session_state["df_diss_dict"] = get_demo_dissolution_dict()
+    st.session_state["ivivc_selected_formulations"] = [
+        "Công thức A (Chậm)",
+        "Công thức B (Trung bình)",
+        "Công thức C (Nhanh)",
+    ]
     ext_data = get_demo_external_validation_data()
     st.session_state["df_ext_diss_dict"] = ext_data["df_ext_diss_dict"]
     st.session_state["df_ext_plasma_dict"] = ext_data["df_ext_plasma_dict"]
@@ -262,6 +273,92 @@ def reset_all_to_demo() -> None:
     for k in list(st.session_state.keys()):
         if k.startswith("_ver_"):
             st.session_state[k] += 1
+
+
+def clear_all_data() -> None:
+    """Xóa rỗng toàn bộ dữ liệu bảng, mô hình và kết quả tính toán để người dùng bắt đầu dự án mới."""
+    st.session_state["project_title"] = ""
+    st.session_state["student_name"] = ""
+    st.session_state["student_id"] = ""
+    st.session_state["student_class"] = ""
+    st.session_state["student_course"] = ""
+
+    # Dữ liệu bảng trống cho các phân hệ
+    st.session_state["df_iv"] = pd.DataFrame({
+        "Thời gian (h)": pd.Series(dtype=float),
+        "Nồng độ (mg/L)": pd.Series(dtype=float),
+    })
+    st.session_state["df_oral_dict"] = {
+        "Công thức A": pd.DataFrame({"Thời gian (h)": pd.Series(dtype=float), "Nồng độ (mg/L)": pd.Series(dtype=float)}),
+        "Công thức B": pd.DataFrame({"Thời gian (h)": pd.Series(dtype=float), "Nồng độ (mg/L)": pd.Series(dtype=float)}),
+    }
+    st.session_state["oral_doses_dict"] = {
+        "Công thức A": 100.0,
+        "Công thức B": 100.0,
+    }
+    st.session_state["df_diss_dict"] = {
+        "Công thức A": pd.DataFrame({"Thời gian (h)": pd.Series(dtype=float), "% Hòa tan": pd.Series(dtype=float)}),
+        "Công thức B": pd.DataFrame({"Thời gian (h)": pd.Series(dtype=float), "% Hòa tan": pd.Series(dtype=float)}),
+    }
+    st.session_state["df_ext_diss_dict"] = {
+        "Lô Ngoại 1": pd.DataFrame({"Thời gian (h)": pd.Series(dtype=float), "% Hòa tan": pd.Series(dtype=float)}),
+    }
+    st.session_state["df_ext_plasma_dict"] = {
+        "Lô Ngoại 1": pd.DataFrame({"Thời gian (h)": pd.Series(dtype=float), "Nồng độ (mg/L)": pd.Series(dtype=float)}),
+    }
+    st.session_state["ext_val_doses_dict"] = {"Lô Ngoại 1": 100.0}
+    st.session_state["ext_selected_formulations"] = ["Lô Ngoại 1"]
+    st.session_state["df_ext_diss"] = pd.DataFrame({"Thời gian (h)": pd.Series(dtype=float), "% Hòa tan": pd.Series(dtype=float)})
+    st.session_state["df_ext_plasma"] = pd.DataFrame({"Thời gian (h)": pd.Series(dtype=float), "Nồng độ (mg/L)": pd.Series(dtype=float)})
+
+    st.session_state["df_pred_diss"] = pd.DataFrame({"Thời gian (h)": pd.Series(dtype=float), "% Hòa tan": pd.Series(dtype=float)})
+    st.session_state["df_spec_limits"] = pd.DataFrame({
+        "Thời gian (h)": pd.Series(dtype=float),
+        "Giới hạn dưới (%)": pd.Series(dtype=float),
+        "Giới hạn trên (%)": pd.Series(dtype=float),
+    })
+    st.session_state["df_vbe_diss"] = pd.DataFrame({
+        "Thời gian (h)": pd.Series(dtype=float),
+        "R_Mean (%)": pd.Series(dtype=float),
+        "R_SD (%)": pd.Series(dtype=float),
+        "T_Mean (%)": pd.Series(dtype=float),
+        "T_SD (%)": pd.Series(dtype=float),
+    })
+    st.session_state["df_vbe_indiv_units"] = None
+
+    # Xóa sạch toàn bộ kết quả tính toán và mô hình đã khóa
+    st.session_state["iv_fit_stage"] = None
+    st.session_state["locked_uir_model"] = None
+    st.session_state["oral_nca_stage"] = None
+    st.session_state["oral_comp_fit_stage"] = {}
+    st.session_state["deconv_stage"] = None
+    st.session_state["calibration_dissolution_stage"] = None
+    st.session_state["locked_diss_models"] = {}
+    st.session_state["ivivc_selected_formulations"] = ["Công thức A", "Công thức B"]
+    st.session_state["ivivc_stage"] = None
+    st.session_state["locked_ivivc_model"] = None
+    st.session_state["validation_internal_stage"] = None
+    st.session_state["validation_external_stage"] = None
+    st.session_state["tab6_single_dose_stage"] = None
+    st.session_state["tab6_multi_dose_stage"] = None
+    st.session_state["tab6_safe_space_stage"] = None
+    st.session_state["vbe_stage"] = None
+    st.session_state["vbe_sensitivity_df"] = None
+
+    # Xóa cache và reset UI
+    st.session_state["_calculation_versions"] = {}
+    st.session_state["_numerical_cache"] = {}
+    st.session_state["_reset_ui_pending"] = True
+
+    for k in list(st.session_state.keys()):
+        if k.startswith(("_editor_draft_", "_editor_invalid_", "_export_")):
+            st.session_state.pop(k, None)
+        elif k.startswith("_ver_"):
+            st.session_state[k] += 1
+
+    # Điều hướng về Tab 1
+    st.session_state["active_tab"] = "Phân hệ 1: PK Tĩnh mạch / Tham chiếu (UIR)"
+    st.session_state["persist_active_tab_radio"] = "Phân hệ 1: PK Tĩnh mạch / Tham chiếu (UIR)"
 
 
 def _serialize_item(obj: Any) -> Any:
@@ -319,6 +416,8 @@ EXPORTABLE_KEYS = [
     "instructor_name",
     "student_name",
     "student_id",
+    "student_class",
+    "student_course",
     "project_title",
     "dose_unit",
     "conc_unit",

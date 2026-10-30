@@ -282,6 +282,10 @@ def run_full_vbe_pipeline(show_progress: bool = False) -> None:
 
 def render_tab7() -> None:
     ensure_tab7_initialized()
+    if st.session_state.get("locked_ivivc_model") is None:
+        st.markdown("## 🔬 Phân hệ 7: Thử nghiệm Tương đương Sinh học Ảo (Virtual BE - VBE)")
+        st.warning("⚠️ Thử nghiệm VBE cần mô hình IVIVC Mức A từ Phân hệ 4 để mô phỏng tích chập nồng độ in vivo. Hãy hoàn tất Phân hệ 4 trước.")
+        return
     vbe = st.session_state["vbe_stage"]
 
     st.markdown("## 🧬 Phân hệ 7: Mô phỏng Thử nghiệm Tương đương Sinh học Ảo (Virtual Bioequivalence - VBE)")

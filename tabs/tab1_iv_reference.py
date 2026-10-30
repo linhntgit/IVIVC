@@ -35,6 +35,15 @@ WEIGHT_OPTIONS = [
 def ensure_tab1_fitted() -> None:
     """Đảm bảo kết quả khớp Tab 1 và mô hình UIR đã khóa luôn sẵn sàng khi khởi chạy."""
     if st.session_state.get("iv_fit_stage") is None:
+        df_iv = st.session_state.get("df_iv")
+        if df_iv is None or len(df_iv) < 3:
+            return
+        try:
+            arr = df_iv.iloc[:, :2].to_numpy(dtype=float)
+            if not np.isfinite(arr).all():
+                return
+        except Exception:
+            return
         unit_info = get_unit_conversion_info(
             st.session_state.get("dose_unit", "mg"),
             st.session_state.get("conc_unit", "mg/L"),
@@ -142,9 +151,14 @@ def render_tab1() -> None:
 
         with b_col2:
             if st.button("🚀 Khớp 1, 2, 3 Ngăn", key="btn_fit_tab1", type="primary", width="stretch"):
-                st.session_state["iv_fit_stage"] = None
-                ensure_tab1_fitted()
-                st.toast("Đã khớp xong đồng thời mô hình 1, 2 và 3 ngăn!", icon="✅")
+                df_curr = st.session_state.get("df_iv")
+                if df_curr is None or len(df_curr) < 3:
+                    st.error("Bảng dữ liệu cần tối thiểu 3 điểm thời gian - nồng độ để khớp mô hình.")
+                else:
+                    st.session_state["iv_fit_stage"] = None
+                    ensure_tab1_fitted()
+                    if st.session_state.get("iv_fit_stage") is not None:
+                        st.toast("Đã khớp xong đồng thời mô hình 1, 2 và 3 ngăn!", icon="✅")
 
         up_file = st.file_uploader(
             "Tải lên CSV / Excel (Thời gian, Nồng độ):",
@@ -181,7 +195,12 @@ def render_tab1() -> None:
             height=330,
         )
 
-    iv_stage = st.session_state["iv_fit_stage"]
+    iv_stage = st.session_state.get("iv_fit_stage")
+    if iv_stage is None:
+        with right_col:
+            st.markdown("#### 📈 Đồ thị So sánh Mô hình 1, 2, 3 Ngăn & Chẩn đoán Phần dư")
+            st.info("ℹ️ Bảng dữ liệu tham chiếu đang trống hoặc chưa đủ điểm (yêu cầu tối thiểu 3 điểm $t - C$). Hãy nhập liệu vào bảng bên trái, nạp tệp CSV/Excel, hoặc nhấn '🔄 Nạp dữ liệu mẫu'.")
+        return
     models = iv_stage["models"]
     summary_df = iv_stage["summary_df"]
     best_n_comp = iv_stage["best_n_comp"]

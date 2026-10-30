@@ -430,17 +430,23 @@ def test_institution_and_instructor_metadata_in_sidebar_and_reports():
     assert st.session_state.get("institution_name") == "Trường Đại học Dược Hà Nội"
     assert st.session_state.get("department_name") == "Bào chế và Công nghệ dược phẩm"
     assert st.session_state.get("instructor_name") == "Nguyễn Trần Linh"
+    assert st.session_state.get("student_class") == "CH31"
+    assert st.session_state.get("student_course") == "Khóa 31 (2024 - 2026)"
 
     # Người dùng chỉnh sửa các giá trị mặc định
     st.session_state["institution_name"] = "Đại học Y Dược TP.HCM"
     st.session_state["department_name"] = "Bộ môn Công nghiệp Dược"
     st.session_state["instructor_name"] = "TS. Dược sĩ A"
+    st.session_state["student_class"] = "Dược K75"
+    st.session_state["student_course"] = "Khóa 75"
 
     # Kiểm tra xuất báo cáo HTML và Excel
     html_rep = generate_html_report()
     assert "Đại học Y Dược TP.HCM" in html_rep
     assert "Bộ môn Công nghiệp Dược" in html_rep
     assert "TS. Dược sĩ A" in html_rep
+    assert "Dược K75" in html_rep
+    assert "Khóa 75" in html_rep
 
     excel_bytes = generate_excel_report_bytes()
     assert len(excel_bytes) > 1000
@@ -448,15 +454,21 @@ def test_institution_and_instructor_metadata_in_sidebar_and_reports():
     # Kiểm tra xuất / nhập dự án JSON
     proj_json = export_project_json()
     assert "Đại học Y Dược TP.HCM" in proj_json
+    assert "Dược K75" in proj_json
+    assert "Khóa 75" in proj_json
     st.session_state["institution_name"] = "Khác"
     import_project_json(proj_json)
     assert st.session_state["institution_name"] == "Đại học Y Dược TP.HCM"
+    assert st.session_state["student_class"] == "Dược K75"
+    assert st.session_state["student_course"] == "Khóa 75"
 
     # Kiểm tra khôi phục về Demo
     reset_all_to_demo()
     assert st.session_state["institution_name"] == "Trường Đại học Dược Hà Nội"
     assert st.session_state["department_name"] == "Bào chế và Công nghệ dược phẩm"
     assert st.session_state["instructor_name"] == "Nguyễn Trần Linh"
+    assert st.session_state["student_class"] == "CH31"
+    assert st.session_state["student_course"] == "Khóa 31 (2024 - 2026)"
 
 
 def test_all_six_dissolution_models_fitting_evaluation_and_cv_stochastic_simulation():
