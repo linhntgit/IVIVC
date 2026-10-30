@@ -8,12 +8,13 @@ import sys
 import importlib
 import streamlit as st
 
-# Đảm bảo reload core.state_manager nếu tiến trình Streamlit đang chạy giữ cache module cũ trong bộ nhớ
-if "core.state_manager" in sys.modules and not hasattr(sys.modules["core.state_manager"], "clear_all_data"):
-    try:
-        importlib.reload(sys.modules["core.state_manager"])
-    except Exception:
-        pass
+# Đảm bảo reload các module tabs và core nếu tiến trình Streamlit đang chạy giữ cache module cũ trong bộ nhớ
+for _mod in ("core.state_manager", "core.convolution", "core.dissolution", "core.ivivc", "tabs.tab6_prediction_be"):
+    if _mod in sys.modules:
+        try:
+            importlib.reload(sys.modules[_mod])
+        except Exception:
+            pass
 
 st.set_page_config(
     page_title="Hệ thống Mô phỏng & Phân tích PK - IVIVC - VBE (Chuẩn FDA)",

@@ -342,7 +342,23 @@ def render_tab6() -> None:
                 st.session_state["tab6_weibull_tlag"] = float(w_tlag)
             else:
                 st.markdown("**📋 Bảng số liệu Hòa tan In Vitro của Công thức Mới:**")
-                b1, b2 = st.columns(2)
+                st.markdown(
+                    """
+                    <style>
+                    div.st-key-btn_demo_tab6_test button,
+                    div.st-key-btn_run_tab6_pred button {
+                        white-space: nowrap !important;
+                        min-height: 40px !important;
+                        height: 40px !important;
+                        display: flex !important;
+                        align-items: center !important;
+                        justify-content: center !important;
+                    }
+                    </style>
+                    """,
+                    unsafe_allow_html=True,
+                )
+                b1, b2 = st.columns([0.8, 1.2], vertical_alignment="center")
                 with b1:
                     if st.button("🔄 Nạp Demo", key="btn_demo_tab6_test", width="stretch"):
                         st.session_state["df_pred_diss"] = get_demo_tab6_data()["df_pred_diss"]
@@ -526,8 +542,26 @@ def render_tab6() -> None:
             "**Chênh lệch $C_{max}$ và $AUC$ dự đoán giữa Biên trên (Upper Limit) và Biên dưới (Lower Limit) không vượt quá $20\\%$** so với công thức đích."
         )
 
-        sp_c1, sp_c2, sp_c3 = st.columns([1.3, 1.0, 1.0], vertical_alignment="bottom")
-        with sp_c1:
+        st.markdown(
+            """
+            <style>
+            div.st-key-btn_gen_spec_limits button,
+            div.st-key-btn_demo_spec_limits button,
+            div.st-key-btn_eval_safe_space button {
+                white-space: nowrap !important;
+                min-height: 42px !important;
+                height: 42px !important;
+                display: flex !important;
+                align-items: center !important;
+                justify-content: center !important;
+            }
+            </style>
+            """,
+            unsafe_allow_html=True,
+        )
+
+        sp_cfg1, sp_cfg2 = st.columns([1.3, 1.0], vertical_alignment="center")
+        with sp_cfg1:
             delta_pct = st.slider(
                 "Biên độ dung sai hòa tan tự động ±Δ% xung quanh công thức đích:",
                 min_value=3.0,
@@ -537,42 +571,45 @@ def render_tab6() -> None:
                 key="ui_tab6_spec_delta",
             )
             st.session_state["tab6_spec_delta_pct"] = float(delta_pct)
-        with sp_c2:
-            sp_btn_c1, sp_btn_c2 = st.columns(2)
-            with sp_btn_c1:
-                if st.button(f"⚡ Tạo Biên Tự động (±{delta_pct:.0f}%)", key="btn_gen_spec_limits", width="stretch"):
-                    target_ref = st.session_state.get("tab6_ref_formulation") or all_forms[0]
-                    ref_m = st.session_state["locked_diss_models"].get(target_ref)
-                    if ref_m is not None:
-                        df_sp_curr = st.session_state.get("df_spec_limits")
-                        if df_sp_curr is not None and len(df_sp_curr.dropna()) >= 2:
-                            t_v = df_sp_curr.dropna().iloc[:, 0].to_numpy(dtype=float)
-                        else:
-                            t_v = np.array([0.0, 0.5, 1.0, 2.0, 3.0, 4.0, 6.0, 8.0, 10.0, 12.0, 16.0, 20.0, 24.0])
-                        f_targ = evaluate_dissolution_model(ref_m, t_v)
-                        f_low = np.clip(f_targ - delta_pct, 0.0, 100.0)
-                        f_low[t_v <= 0] = 0.0
-                        f_up = np.clip(f_targ + delta_pct, 0.0, 100.0)
-                        f_up[t_v <= 0] = 0.0
-                        st.session_state["df_spec_limits"] = pd.DataFrame(
-                            {
-                                "Thời gian (h)": np.round(t_v, 2),
-                                "Giới hạn Dưới (%)": np.round(f_low, 2),
-                                "Hòa tan Đích (%)": np.round(f_targ, 2),
-                                "Giới hạn Trên (%)": np.round(f_up, 2),
-                            }
-                        )
-                        bump_editor_version("editor_tab6_spec_limits")
-                        _compute_tab6_safe_space()
-                        st.rerun()
-            with sp_btn_c2:
-                if st.button("🔄 Nạp Demo", key="btn_demo_spec_limits", width="stretch"):
-                    st.session_state["df_spec_limits"] = get_demo_tab6_data()["df_spec_limits"]
+        with sp_cfg2:
+            target_ref = st.session_state.get("tab6_ref_formulation") or (all_forms[0] if all_forms else "Công thức Cơ sở")
+            st.info(f"🎯 **Công thức đích:** {target_ref} &nbsp;|&nbsp; 📏 **Dải biên độ:** Target ±{delta_pct:.0f}%")
+
+        sp_btn1, sp_btn2, sp_btn3 = st.columns([1.15, 0.85, 1.3], vertical_alignment="center")
+        with sp_btn1:
+            if st.button(f"⚡ Tạo Biên Tự động (±{delta_pct:.0f}%)", key="btn_gen_spec_limits", width="stretch", help="Tự động tính dải trên/dưới quanh công thức đích"):
+                target_ref = st.session_state.get("tab6_ref_formulation") or all_forms[0]
+                ref_m = st.session_state["locked_diss_models"].get(target_ref)
+                if ref_m is not None:
+                    df_sp_curr = st.session_state.get("df_spec_limits")
+                    if df_sp_curr is not None and len(df_sp_curr.dropna()) >= 2:
+                        t_v = df_sp_curr.dropna().iloc[:, 0].to_numpy(dtype=float)
+                    else:
+                        t_v = np.array([0.0, 0.5, 1.0, 2.0, 3.0, 4.0, 6.0, 8.0, 10.0, 12.0, 16.0, 20.0, 24.0])
+                    f_targ = evaluate_dissolution_model(ref_m, t_v)
+                    f_low = np.clip(f_targ - delta_pct, 0.0, 100.0)
+                    f_low[t_v <= 0] = 0.0
+                    f_up = np.clip(f_targ + delta_pct, 0.0, 100.0)
+                    f_up[t_v <= 0] = 0.0
+                    st.session_state["df_spec_limits"] = pd.DataFrame(
+                        {
+                            "Thời gian (h)": np.round(t_v, 2),
+                            "Giới hạn Dưới (%)": np.round(f_low, 2),
+                            "Hòa tan Đích (%)": np.round(f_targ, 2),
+                            "Giới hạn Trên (%)": np.round(f_up, 2),
+                        }
+                    )
                     bump_editor_version("editor_tab6_spec_limits")
                     _compute_tab6_safe_space()
                     st.rerun()
-        with sp_c3:
-            if st.button("🚀 Đánh giá Biên Tiêu chuẩn", key="btn_eval_safe_space", type="primary", width="stretch"):
+        with sp_btn2:
+            if st.button("🔄 Nạp Demo", key="btn_demo_spec_limits", width="stretch", help="Nạp lại bộ dữ liệu biên tiêu chuẩn mẫu chuẩn"):
+                st.session_state["df_spec_limits"] = get_demo_tab6_data()["df_spec_limits"]
+                bump_editor_version("editor_tab6_spec_limits")
+                _compute_tab6_safe_space()
+                st.rerun()
+        with sp_btn3:
+            if st.button("🚀 Đánh giá Biên Tiêu chuẩn", key="btn_eval_safe_space", type="primary", width="stretch", help="Chạy tích chập và đánh giá tiêu chí FDA 20%"):
                 _compute_tab6_safe_space()
                 st.toast("Đã chạy tích chập đánh giá giới hạn tiêu chuẩn hòa tan!", icon="🛡️")
 
