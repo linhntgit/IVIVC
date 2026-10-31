@@ -2431,6 +2431,8 @@ def _analyze_endpoint_single_trial(
     enable_rsabe_hvd: bool = False,
     is_nti_drug: bool = False,
     skip_outlier_recurse: bool = False,
+    theta_low: Optional[float] = None,
+    theta_high: Optional[float] = None,
 ) -> Dict[str, Any]:
     """
     Phân tích thống kê BE cho 1 thông số PK (Cmax, AUC0-t, hoặc AUC0-inf) trong 1 thử nghiệm ảo:
@@ -2597,40 +2599,55 @@ def _analyze_endpoint_single_trial(
     ci_up_pct = float(100.0 * np.exp(ci_up_log))
 
     # Xác định giới hạn chấp nhận BE và phương pháp đánh giá theo FDA / EMA
-    lower_lim = 80.00
-    upper_lim = 125.00
-    method_label = "Average BE (80.00% - 125.00%)"
+    if theta_low is not None and theta_high is not None and theta_low > 0 and theta_high > theta_low:
+        lower_lim = float(theta_low)
+        upper_lim = float(theta_high)
+    elif is_nti_drug and is_ema:
+        lower_lim = 90.00
+        upper_lim = 111.11
+    else:
+        lower_lim = 80.00
+        upper_lim = 125.00
+    method_label = f"Average BE ({lower_lim:.2f}% - {upper_lim:.2f}%)"
     scaled_upper_95 = np.nan
     variance_ratio_upper_90 = np.nan
     regulatory_evaluable = True
 
     if is_nti_drug:
         if is_ema:
-            lower_lim, upper_lim = 90.00, 111.11
-            method_label = "EMA NTI Narrow Limits (90.00% - 111.11%)"
+            lower_lim = float(theta_low) if theta_low is not None else 90.00
+            upper_lim = float(theta_high) if theta_high is not None else 111.11
+            method_label = f"EMA NTI Narrow Limits ({lower_lim:.2f}% - {upper_lim:.2f}%)"
             pass_be = (ci_low_pct >= lower_lim) and (ci_up_pct <= upper_lim)
         else:
             # FDA May 2026 Appendix F: full replicate only, scaled 95% upper
             # bound + ordinary 80-125% ABE + 90% upper CI of sWT/sWR <= 2.5.
-            lower_lim, upper_lim = 80.00, 125.00
-            method_label = "FDA NTI: scaled UCB95 + ABE 80-125 + sWT/sWR UCL90"
-            regulatory_evaluable = "Full Replicate" in des_str and bool(replicate_stats)
-            if regulatory_evaluable:
-                swt2 = replicate_stats["s_wt2"]
-                swr2 = replicate_stats["s_wr2"]
-                regulatory_evaluable = np.isfinite(swt2) and swr2 > 0
-            if regulatory_evaluable:
-                scaled_upper_95 = _fda_scaled_upper_bound(
-                    diff_log, se_diff, swr2, replicate_stats["df_wr"], dof, nti=True
-                )
-                variance_ratio_upper_90 = float(np.sqrt(
-                    (swt2 / swr2) / stats.f.ppf(0.05, replicate_stats["df_wt"], replicate_stats["df_wr"])
-                ))
-                pass_be = bool(np.isfinite(scaled_upper_95) and scaled_upper_95 <= 0.0
-                               and ci_low_pct >= 80.0 and ci_up_pct <= 125.0
-                               and variance_ratio_upper_90 <= 2.5)
+            if "Full Replicate" in des_str and bool(replicate_stats):
+                lower_lim, upper_lim = 80.00, 125.00
+                method_label = "FDA NTI: scaled UCB95 + ABE 80-125 + sWT/sWR UCL90"
+                regulatory_evaluable = bool(replicate_stats)
+                if regulatory_evaluable:
+                    swt2 = replicate_stats["s_wt2"]
+                    swr2 = replicate_stats["s_wr2"]
+                    regulatory_evaluable = np.isfinite(swt2) and swr2 > 0
+                if regulatory_evaluable:
+                    scaled_upper_95 = _fda_scaled_upper_bound(
+                        diff_log, se_diff, swr2, replicate_stats["df_wr"], dof, nti=True
+                    )
+                    variance_ratio_upper_90 = float(np.sqrt(
+                        (swt2 / swr2) / stats.f.ppf(0.05, replicate_stats["df_wt"], replicate_stats["df_wr"])
+                    ))
+                    pass_be = bool(np.isfinite(scaled_upper_95) and scaled_upper_95 <= 0.0
+                                   and ci_low_pct >= 80.0 and ci_up_pct <= 125.0
+                                   and variance_ratio_upper_90 <= 2.5)
+                else:
+                    pass_be = False
             else:
-                pass_be = False
+                # Fallback for FDA NTI when design is not a Full Replicate (e.g. 2x2 Crossover)
+                lower_lim = float(theta_low) if theta_low is not None else 90.00
+                upper_lim = float(theta_high) if theta_high is not None else 111.11
+                method_label = f"FDA NTI Fixed Limits ({lower_lim:.2f}% - {upper_lim:.2f}%)"
+                pass_be = (ci_low_pct >= lower_lim) and (ci_up_pct <= upper_lim)
     elif enable_rsabe_hvd and ("Replicate" in des_str) and np.isfinite(s_wr):
         if is_ema:
             # EMA ABEL chỉ áp dụng cho Cmax khi CV_wR > 30% (s_wR > 0.29356); AUC luôn giữ 80.00 - 125.00%
@@ -2726,6 +2743,8 @@ def evaluate_regulatory_be_statistics(
     dosage_form_type: str = "Modified-Release (MR)",
     enable_rsabe_hvd: bool = False,
     is_nti_drug: bool = False,
+    theta_low: Optional[float] = None,
+    theta_high: Optional[float] = None,
 ) -> Dict[str, Any]:
     """
     Thực hiện phân tích thống kê BE cho toàn bộ các thử nghiệm ảo (Multiple Virtual Trials),
@@ -2779,6 +2798,8 @@ def evaluate_regulatory_be_statistics(
                 regulatory_mode=regulatory_mode,
                 enable_rsabe_hvd=enable_rsabe_hvd,
                 is_nti_drug=is_nti_drug,
+                theta_low=theta_low,
+                theta_high=theta_high,
             )
             ep_res_map[ep] = res_ep
             endpoint_rows.append(

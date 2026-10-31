@@ -57,15 +57,28 @@ def _sync_regulatory_widget(source, target):
 
 def _current_power_plan():
     state = st.session_state
-    ema = 'EMA' in str(state.get('vbe_regulatory_mode', '')).upper()
     nti = bool(state.get('vbe_is_nti_drug', False))
+    study_des = str(state.get('vbe_study_design', STUDY_DESIGN_OPTIONS[0]))
+
+    theta_low = float(state.get('vbe_theta_low', 90.0 if nti else 80.0))
+    theta_high = float(state.get('vbe_theta_high', 10000.0 / 90.0 if nti else 125.0))
+    if theta_low <= 0.0 or theta_high <= theta_low:
+        theta_low, theta_high = (90.0, 111.11) if nti else (80.0, 125.0)
+
+    scaled = bool(state.get('vbe_enable_rsabe_hvd', False)) and ('Replicate' in study_des)
+
     return plan_be_sample_size(
-        int(state.get('vbe_n_subjects', 24)), float(state.get('vbe_target_power_pct', 80.)),
-        float(state.get('vbe_expected_gmr_pct', 95.)), float(state.get('vbe_planning_cv_pct', 20.)),
-        float(state.get('vbe_dropout_pct', 0.)), str(state.get('vbe_study_design', STUDY_DESIGN_OPTIONS[0])),
+        int(state.get('vbe_n_subjects', 24)),
+        float(state.get('vbe_target_power_pct', 80.)),
+        float(state.get('vbe_expected_gmr_pct', 95.)),
+        float(state.get('vbe_planning_cv_pct', 20.)),
+        float(state.get('vbe_dropout_pct', 0.)),
+        study_des,
         str(state.get('vbe_allocation_ratio', '1:1')),
-        90. if nti and ema else 80., 10000. / 90. if nti and ema else 125.,
-        scaled=bool(state.get('vbe_enable_rsabe_hvd', False)) or (nti and not ema))
+        theta_low,
+        theta_high,
+        scaled=scaled
+    )
 
 
 def ensure_tab7_initialized() -> None:
@@ -244,6 +257,8 @@ def run_full_vbe_pipeline(show_progress: bool = False) -> None:
     dosage_type = str(st.session_state.get("vbe_dosage_form_type", "Modified-Release (MR - Giải phóng biến đổi)"))
     enable_hvd = bool(st.session_state.get("vbe_enable_rsabe_hvd", False))
     is_nti = bool(st.session_state.get("vbe_is_nti_drug", False))
+    cur_th_low = float(st.session_state.get("vbe_theta_low", 90.0 if is_nti else 80.0))
+    cur_th_high = float(st.session_state.get("vbe_theta_high", 111.11 if is_nti else 125.0))
 
     be_stats = evaluate_regulatory_be_statistics(
         nca_df=nca_df,
@@ -253,6 +268,8 @@ def run_full_vbe_pipeline(show_progress: bool = False) -> None:
         dosage_form_type=dosage_type,
         enable_rsabe_hvd=enable_hvd,
         is_nti_drug=is_nti,
+        theta_low=cur_th_low,
+        theta_high=cur_th_high,
     )
 
     st.session_state["vbe_sensitivity_df"] = None
@@ -799,35 +816,247 @@ def render_tab7() -> None:
     # ==========================================================================
     with sub_tabs[3]:
         st.markdown("#### 🗂️ Bước 4: Thiết kế Nghiên cứu Tương đương Sinh học Ảo & Cấu hình Các Nguồn Biến thiên")
-        st.info(
-            "💡 **Nguyên tắc Tách biệt 3 Nguồn Biến thiên (Variance Segregation):** \n"
-            "1. **Biến thiên Hòa tan (In Vitro Dissolution Variability):** Biến thiên giữa các viên thuốc tạo ra qua nhiễu có tương quan trên tham số đường cong hòa tan $(\\tau/t_{50}, \\beta/h, D_{max})$. \n"
-            "2. **Biến thiên Liên cá thể (Inter-Subject PK Variability - BSV):** Khác biệt sinh lý giữa các người tình nguyện ($CL_i, V_{c,i}, F_i$), giữ cố định cho cùng một cá thể qua tất cả các giai đoạn. \n"
-            "3. **Biến thiên Nội cá thể (Intra-Subject PK Variability - WSV/IOV):** Dao động sinh học giữa các đợt dùng thuốc trên cùng một người tình nguyện ($\\sigma = \\sqrt{\\ln(1 + CV^2)}$), có tùy chọn khấu trừ phần biến thiên hòa tan để không tính trùng lặp."
-        )
+        # ======================================================================
+        # 4.1: XÁC ĐỊNH CỠ MẪU & POWER TOST MỤC TIÊU (SAMPLE SIZE PLANNING)
+        # ======================================================================
+        st.markdown("##### 1️⃣ Xác định Cỡ Mẫu & Power TOST Mục Tiêu (Live Sample Size Calculator)")
+        st.caption("⚡ Bảng tính tự động cập nhật thời gian thực (Live Calculator) theo chuẩn FDA / EMA / ICH M13A ngay khi bạn thay đổi các giả định pilot.")
 
-        d_r1c1, d_r1c2, d_r1c3, d_r1c4 = st.columns(4, vertical_alignment="bottom")
-        with d_r1c1:
+        p_r1c1, p_r1c2, p_r1c3, p_r1c4 = st.columns(4, vertical_alignment="bottom")
+        with p_r1c1:
             cur_des = st.session_state.get("vbe_study_design", STUDY_DESIGN_OPTIONS[0])
             des_idx = STUDY_DESIGN_OPTIONS.index(cur_des) if cur_des in STUDY_DESIGN_OPTIONS else 0
             sel_des = st.selectbox("Thiết kế Nghiên cứu (Study Design):", options=STUDY_DESIGN_OPTIONS, index=des_idx, key="ui_vbe_design")
+            if sel_des != cur_des:
+                st.session_state["vbe_study_design"] = sel_des
+                st.session_state["vbe_allocation_ratio"] = "1:1:1" if "3-Period" in sel_des else "1:1"
+                st.session_state["_trigger_recalc_schedule"] = True
+                st.rerun()
             st.session_state["vbe_study_design"] = sel_des
-        with d_r1c2:
+        with p_r1c2:
+            options = ['Cmax', 'AUC0-t', 'AUC0-inf']
+            cur_ep = st.session_state.get('vbe_planning_endpoint', 'Cmax')
+            ep_idx = options.index(cur_ep) if cur_ep in options else 0
+            st.session_state['vbe_planning_endpoint'] = st.selectbox(
+                "Chỉ tiêu quyết định cỡ mẫu:", options,
+                index=ep_idx, key='ui_vbe_planning_endpoint')
+        with p_r1c3:
+            st.session_state['vbe_target_power_pct'] = float(st.number_input(
+                "Power TOST mong muốn (%):", min_value=50., max_value=99.9,
+                value=float(st.session_state.get('vbe_target_power_pct', 80.)), step=5., key='ui_vbe_target_power'))
+        with p_r1c4:
+            drop_in = st.number_input(
+                "Tỷ lệ bỏ cuộc dự kiến — Dropout (%):",
+                min_value=0.0,
+                max_value=40.0,
+                value=float(st.session_state.get("vbe_dropout_pct", 0.0)),
+                step=1.0,
+                key="ui_vbe_dropout",
+            )
+            st.session_state["vbe_dropout_pct"] = float(drop_in)
+
+        p_r2c1, p_r2c2, p_r2c3 = st.columns([1.2, 1.2, 1.6], vertical_alignment="bottom")
+        with p_r2c1:
+            st.session_state['vbe_planning_cv_pct'] = float(st.number_input(
+                "CV PK nội cá thể dự kiến từ Pilot (%):", min_value=1., max_value=150.,
+                value=float(st.session_state.get('vbe_planning_cv_pct', 20.)), step=1., key='ui_vbe_planning_cv',
+                help="Crossover: CV nội cá thể của endpoint; parallel: CV tổng giữa người của endpoint. Lấy từ pilot hoặc y văn của thuốc đối chứng R."))
+        with p_r2c2:
+            st.session_state['vbe_expected_gmr_pct'] = float(st.number_input(
+                "GMR T/R dự kiến (%):", min_value=50., max_value=150.,
+                value=float(st.session_state.get('vbe_expected_gmr_pct', 95.)), step=1., key='ui_vbe_expected_gmr',
+                help="Giả định từ pilot/tài liệu trước nghiên cứu; không lấy GMR quan sát để thay thế giả định thiết kế."))
+        with p_r2c3:
+            expected_alloc = "1:1:1" if "3-Period" in sel_des else "1:1"
+            n_seq = 3 if "3-Period" in sel_des else 2
+            cur_alloc = str(st.session_state.get("vbe_allocation_ratio", expected_alloc))
+            if len([x for x in cur_alloc.split(":") if x.strip()]) != n_seq:
+                cur_alloc = expected_alloc
+                st.session_state["vbe_allocation_ratio"] = cur_alloc
+
+            alloc_val = st.text_input(
+                f"Tỷ lệ phân bổ ({n_seq} trình tự):",
+                value=cur_alloc,
+                key=f"ui_vbe_alloc_{n_seq}",
+                help=f"Thiết kế {sel_des} gồm {n_seq} trình tự/nhánh. Mặc định là {expected_alloc}."
+            )
+            st.session_state["vbe_allocation_ratio"] = alloc_val
+
+        crit_options = [
+            "Tiêu chuẩn Thông thường (Standard ABE: 80.00% – 125.00%)",
+            "Thuốc Khoảng trị liệu Hẹp (NTI EMA/FDA: 90.00% – 111.11%)",
+            "Tùy chỉnh Giới hạn BE (Custom Limits [θ₁ - θ₂])",
+        ]
+        cur_mode = st.session_state.get("vbe_be_criteria_mode", crit_options[0])
+        if st.session_state.get("vbe_is_nti_drug", False) and cur_mode == crit_options[0]:
+            cur_mode = crit_options[1]
+            st.session_state["vbe_be_criteria_mode"] = cur_mode
+
+        p_r3c1, p_r3c2, p_r3c3 = st.columns([1.6, 1.2, 1.2], vertical_alignment="bottom")
+        with p_r3c1:
+            mode_idx = crit_options.index(cur_mode) if cur_mode in crit_options else 0
+            sel_mode = st.selectbox(
+                "Tiêu chuẩn Giới hạn Khoảng Tin cậy 90% (BE Criteria):",
+                options=crit_options,
+                index=mode_idx,
+                key="ui_vbe_be_mode",
+                help="Thông thường: 80.00% – 125.00%. Thuốc NTI (Warfarin, Tacrolimus, Levothyroxine...): EMA Mục 4.1.9 & US FDA PSG thắt chặt về 90.00% – 111.11% (100/0.90)."
+            )
+            if sel_mode != st.session_state.get("vbe_be_criteria_mode"):
+                st.session_state["vbe_be_criteria_mode"] = sel_mode
+                if sel_mode == crit_options[0]:
+                    st.session_state["vbe_is_nti_drug"] = False
+                    st.session_state["vbe_theta_low"] = 80.0
+                    st.session_state["vbe_theta_high"] = 125.0
+                elif sel_mode == crit_options[1]:
+                    st.session_state["vbe_is_nti_drug"] = True
+                    st.session_state["vbe_theta_low"] = 90.0
+                    st.session_state["vbe_theta_high"] = 111.11
+                st.rerun()
+
+        is_custom = (sel_mode == crit_options[2])
+        default_low = 90.0 if "NTI" in sel_mode else (80.0 if "Thông thường" in sel_mode else 80.0)
+        default_high = 111.11 if "NTI" in sel_mode else (125.0 if "Thông thường" in sel_mode else 125.0)
+
+        cur_low = float(st.session_state.get("vbe_theta_low", default_low))
+        cur_high = float(st.session_state.get("vbe_theta_high", default_high))
+
+        with p_r3c2:
+            val_low = st.number_input(
+                "Cận dưới 90% CI (θ₁ %):",
+                min_value=50.0,
+                max_value=99.9,
+                value=cur_low,
+                step=0.5,
+                disabled=not is_custom,
+                key="ui_vbe_theta_low",
+                help="Cận dưới khoảng tin cậy 90% của tỷ lệ T/R (Thông thường: 80.00%, NTI: 90.00%)."
+            )
+            st.session_state["vbe_theta_low"] = float(val_low)
+
+        with p_r3c3:
+            val_high = st.number_input(
+                "Cận trên 90% CI (θ₂ %):",
+                min_value=100.1,
+                max_value=200.0,
+                value=cur_high,
+                step=0.5,
+                disabled=not is_custom,
+                key="ui_vbe_theta_high",
+                help="Cận trên khoảng tin cậy 90% của tỷ lệ T/R (Thông thường: 125.00%, NTI: 111.11% = 100/0.90)."
+            )
+            st.session_state["vbe_theta_high"] = float(val_high)
+
+        # Cập nhật flag NTI
+        if "NTI" in sel_mode:
+            st.session_state["vbe_is_nti_drug"] = True
+        elif is_custom:
+            st.session_state["vbe_is_nti_drug"] = (val_low >= 89.0 and val_high <= 112.5)
+        else:
+            st.session_state["vbe_is_nti_drug"] = False
+
+        if st.session_state.get("vbe_is_nti_drug", False):
+            st.info(
+                f"🔬 **Đang áp dụng Tiêu chuẩn Thuốc có Khoảng Trị Liệu Hẹp (NTI): Giới hạn 90% CI ∈ [{st.session_state['vbe_theta_low']:.2f}%, {st.session_state['vbe_theta_high']:.2f}%]**\n\n"
+                "- **EMA (CPMP/EWP/QWP/1401/98 Rev. 1, Mục 4.1.9):** Khoảng tin cậy 90% của AUC (và Cmax nếu liên quan đến an toàn/hiệu quả) "
+                "bắt buộc phải thu hẹp về **90.00% – 111.11%** (đối xứng logarit: $\\exp(\\pm \\ln 0.90)$).\n"
+                "- **US FDA (Product-Specific Guidances cho Warfarin, Tacrolimus, Levothyroxine...):** Khuyến cáo thiết kế Replicate 4 giai đoạn, "
+                "kết hợp kiểm định RSABE với hằng số $\\sigma_{w0} = 0.10$ (co về giới hạn **90.00% – 111.11%** khi biến thiên chuẩn), "
+                "đồng thời yêu cầu tỷ số biến thiên $\\sigma_{wT}/\\sigma_{wR} \\le 2.5$.\n"
+                "- **Tác động đến Cỡ mẫu:** Khoảng chấp nhận bị thu hẹp đáng kể (độ rộng hẹp hơn 50% so với chuẩn 80–125%), "
+                "do đó số người tình nguyện $N$ cần tuyển để đạt cùng mức Power $\\ge 80\\%$ sẽ tăng lên đáng kể nếu $CV_{\\text{intra}}$ lớn hơn 10% hoặc GMR lệch khỏi 100%."
+            )
+
+        plan = _current_power_plan()
+        if st.session_state['vbe_target_power_pct'] < 80.:
+            st.warning("⚠️ Power mục tiêu dưới 80%; cần xem lại mục tiêu trước khi chốt thiết kế BE.")
+        th_l = st.session_state.get('vbe_theta_low', 80.0)
+        th_h = st.session_state.get('vbe_theta_high', 125.0)
+        st.caption(f"α = 0,05 mỗi phía (CI 90%); giới hạn BE áp dụng: [{th_l:.2f}%, {th_h:.2f}%]. Power theo từng endpoint, không phải xác suất đồng thời tất cả endpoint đạt BE.")
+
+        if plan['supported']:
+            pp1, pp2, pp3 = st.columns(3)
+            pp1.metric("Power dự kiến với N đang chọn", f"{plan['power_pct']:.1f}%")
+            pp2.metric("N cần hoàn tất (Completers)", str(plan['required_completers'] or 'Chưa xác định'))
+            pp3.metric("N cần tuyển sau bù bỏ cuộc (Recruits)", str(plan['recommended_recruits'] or 'Chưa xác định'))
+
+            if plan['adequate']:
+                st.success(f"Power dự kiến đạt mục tiêu {plan['target_power_pct']:.1f}% với khoảng {plan['expected_completers']} người hoàn tất.")
+            else:
+                st.warning(f"Power dự kiến chưa đạt mục tiêu {plan['target_power_pct']:.1f}%. Điều chỉnh N hoặc xem lại giả định GMR/CV.")
+
+            rec_n = plan.get('recommended_recruits') or plan.get('required_completers')
+            if rec_n is not None and int(rec_n) > 0:
+                cur_n = int(st.session_state.get("vbe_n_subjects", 24))
+                if cur_n == int(rec_n):
+                    st.success(
+                        f"✅ **Đã chốt & đồng bộ cỡ mẫu:** Sơ đồ nghiên cứu hiện thời đang áp dụng đúng cỡ mẫu đề xuất **N = {rec_n} người** "
+                        f"(Power dự kiến đạt **{plan['power_pct']:.1f}%**)."
+                    )
+                else:
+                    if st.button(
+                        f"🎯 Chốt & Áp dụng Cỡ Mẫu Đề xuất (N = {rec_n}) vào Sơ đồ Nghiên cứu",
+                        type="primary",
+                        width="stretch",
+                        key="btn_apply_rec_n",
+                        help="Tự động cập nhật số người tình nguyện N vào phần thiết lập nghiên cứu bên dưới.",
+                    ):
+                        st.session_state["vbe_n_subjects"] = int(rec_n)
+                        st.session_state["_ver_vbe_nsub"] = st.session_state.get("_ver_vbe_nsub", 0) + 1
+                        st.session_state["_trigger_recalc_schedule"] = True
+                        st.toast(f"Đã cập nhật số người tình nguyện vào thiết kế: N = {rec_n}!", icon="🎯")
+                        st.rerun()
+            st.caption("Áp dụng sàn 12 người hoàn tất cho đề xuất N. N cần tuyển làm tròn theo tỷ lệ phân bổ; bù dropout theo số hoàn tất kỳ vọng, không bảo đảm đủ người ở từng trình tự. Giới hạn tìm kiếm: 240 người hoàn tất; GMR ngoài giới hạn BE không cho đề xuất N.")
+        else:
+            st.info(plan['reason'])
+
+        with st.expander("Các giả định & Cơ sở Pháp quy cần xác định trước khi chốt thiết kế BE"):
+            st.markdown(
+                "##### 1. Cơ sở Pháp quy về Thuốc có Khoảng Trị Liệu Hẹp (Narrow Therapeutic Index - NTI)\n"
+                "- **EMA (CPMP/EWP/QWP/1401/98 Rev. 1/ Corr **, Mục 4.1.9):**\n"
+                "  * Đối với các thuốc NTI, giới hạn chấp nhận BE cho **AUC** bắt buộc phải thu hẹp về **90.00% – 111.11%**.\n"
+                "  * Trường hợp **Cmax** có ý nghĩa đặc biệt quan trọng đối với an toàn hoặc hiệu lực điều trị, khoảng 90.00% – 111.11% cũng phải được áp dụng cho Cmax.\n"
+                "  * Cận trên $111.11\\%$ chính là nghịch đảo của $90\\%$ ($100 / 0.90 = 111.111...\\%$), tạo thành khoảng đối xứng hoàn hảo trên thang logarit: $[-\\ln(1/0.9), +\\ln(1/0.9)]$.\n"
+                "- **US FDA (Product-Specific Guidances cho Warfarin, Tacrolimus, Levothyroxine...):**\n"
+                "  * Khuyến cáo thiết kế Replicate 4 giai đoạn (*Fully Replicated Crossover Design*, ví dụ TRTR / RTRT).\n"
+                "  * Áp dụng phương pháp **Reference-Scaled Average Bioequivalence (RSABE)** dành riêng cho NTI với $\\sigma_{w0} = 0.10$ ($CV_{wR} \\approx 10\\%$). Tại mức biến thiên chuẩn, giới hạn RSABE co về đúng **90.00% – 111.11%**.\n"
+                "  * Đồng thời ràng buộc GMR trung bình nằm trong [80.00%, 125.00%] và tỷ số phương sai $\\sigma_{wT}/\\sigma_{wR} \\le 2.5$.\n"
+                "- **Health Canada (Standards for Critical Dose Drugs):**\n"
+                "  * Yêu cầu khoảng tin cậy 90% của AUC phải nằm trong **90.0% – 112.0%**.\n\n"
+                "##### 2. Các nguyên tắc chung khi lập kế hoạch cỡ mẫu\n"
+                "- Chọn endpoint chính theo IR/MR; tính riêng GMR/CV cho từng endpoint rồi chọn N lớn nhất.\n"
+                "- Crossover dùng CV nội cá thể ($CV_{\\text{intra}}$); parallel cần CV tổng giữa người. CV inter ảnh hưởng mô phỏng nhưng không thay thế CV nội cá thể trong thiết kế crossover.\n"
+                "- Ghi nguồn pilot/tài liệu và khảo sát kịch bản GMR bất lợi, CV cao hơn; không dùng power sau nghiên cứu để thay cho power thiết kế.\n"
+                "- Xác định tỷ lệ bỏ cuộc/không đánh giá được, phân bổ trình tự, HVD/NTI và quy tắc pháp quy phù hợp sản phẩm.\n"
+                "- Xác định liều, đối tượng, fasted/fed, washout, lấy mẫu quanh Tmax và pha cuối, LLOQ và sai số định lượng.\n"
+                "- Với P(BE) mô phỏng, tăng số thử nghiệm và xem CI Monte Carlo trước khi so với power mục tiêu.\n\n"
+                "**Tài liệu tham khảo chính thức:**\n"
+                "- [EMA Guideline on the Investigation of Bioequivalence (CPMP/EWP/QWP/1401/98 Rev. 1)](https://www.ema.europa.eu/en/documents/scientific-guideline/guideline-investigation-bioequivalence-rev1_en.pdf)\n"
+                "- [FDA — Statistical Approaches to Establishing Bioequivalence](https://www.fda.gov/media/163638/download)\n"
+                "- [FDA Draft Guidance on Warfarin Sodium (RSABE for NTI)](https://www.fda.gov/media/85409/download)"
+            )
+
+        st.divider()
+
+        # ======================================================================
+        # 4.2: THIẾT LẬP NGHIÊN CỨU & TẠO SƠ ĐỒ PHÂN BỔ (STUDY SETUP & RANDOMIZATION)
+        # ======================================================================
+        st.markdown("##### 2️⃣ Thiết lập Phác đồ Nghiên cứu & Tạo Sơ đồ Phân bổ (Randomization Schedule)")
+        st.caption("Khởi tạo danh sách phân bổ ngẫu nhiên người tình nguyện vào các trình tự và giai đoạn thử nghiệm lâm sàng.")
+
+        d_r1c1, d_r1c2, d_r1c3, d_r1c4 = st.columns(4, vertical_alignment="bottom")
+        with d_r1c1:
+            ver_n = st.session_state.get("_ver_vbe_nsub", 0)
             n_sub_val = st.number_input(
                 "Số người tình nguyện (N_subjects):",
                 min_value=6,
                 max_value=240,
                 value=int(st.session_state.get("vbe_n_subjects", 24)),
                 step=2,
-                key="ui_vbe_nsub",
+                key=f"ui_vbe_nsub_{ver_n}",
             )
             st.session_state["vbe_n_subjects"] = int(n_sub_val)
-        with d_r1c3:
-            default_alloc = "1:1:1" if "3-Period" in sel_des else "1:1"
-            cur_alloc = st.session_state.get("vbe_allocation_ratio", default_alloc)
-            alloc_val = st.text_input("Tỷ lệ phân bổ trình tự (Allocation Ratio):", value=cur_alloc, key="ui_vbe_alloc")
-            st.session_state["vbe_allocation_ratio"] = alloc_val
-        with d_r1c4:
+        with d_r1c2:
             seed_in = st.number_input(
                 "Hạt giống Ngẫu nhiên (Random Seed):",
                 min_value=1,
@@ -837,39 +1066,7 @@ def render_tab7() -> None:
                 key="ui_vbe_seed",
             )
             st.session_state["vbe_random_seed"] = int(seed_in)
-
-        d_r2c1, d_r2c2, d_r2c3, d_r2c4 = st.columns(4, vertical_alignment="bottom")
-        with d_r2c1:
-            cvi_val = st.number_input(
-                "CV Nội cá thể — Intra-subject CV (%):",
-                min_value=1.0,
-                max_value=80.0,
-                value=float(st.session_state.get("vbe_cv_intra_pct", 12.0)),
-                step=1.0,
-                key="ui_vbe_cv_intra",
-            )
-            st.session_state["vbe_cv_intra_pct"] = float(cvi_val)
-        with d_r2c2:
-            cvb_val = st.number_input(
-                "CV Liên cá thể — Inter-subject CV (%):",
-                min_value=1.0,
-                max_value=100.0,
-                value=float(st.session_state.get("vbe_cv_inter_pct", 20.0)),
-                step=1.0,
-                key="ui_vbe_cv_inter",
-            )
-            st.session_state["vbe_cv_inter_pct"] = float(cvb_val)
-        with d_r2c3:
-            ntrials_val = st.number_input(
-                "Số thử nghiệm lâm sàng ảo (N_trials):",
-                min_value=1,
-                max_value=200,
-                value=int(st.session_state.get("vbe_n_trials", 10)),
-                step=1,
-                key="ui_vbe_ntrials",
-            )
-            st.session_state["vbe_n_trials"] = int(ntrials_val)
-        with d_r2c4:
+        with d_r1c3:
             dose_in = st.number_input(
                 "Liều dùng (mg):",
                 min_value=0.1,
@@ -879,9 +1076,19 @@ def render_tab7() -> None:
                 key="ui_vbe_dose",
             )
             st.session_state["vbe_dose_mg"] = float(dose_in)
+        with d_r1c4:
+            fast_opts = ["Uống lúc đói (Fasted State)", "Uống lúc no (Fed State)"]
+            cur_ff = st.session_state.get("vbe_fasted_fed", fast_opts[0])
+            sel_ff = st.selectbox(
+                "Chế độ dùng thuốc (Fasted / Fed):",
+                options=fast_opts,
+                index=fast_opts.index(cur_ff) if cur_ff in fast_opts else 0,
+                key="ui_vbe_ff",
+            )
+            st.session_state["vbe_fasted_fed"] = sel_ff
 
-        d_r3c1, d_r3c2, d_r3c3 = st.columns([2.0, 1.0, 1.0], vertical_alignment="bottom")
-        with d_r3c1:
+        d_r2c1, d_r2c2, d_r2c3 = st.columns([2.0, 1.0, 1.0], vertical_alignment="bottom")
+        with d_r2c1:
             samp_in = st.text_input(
                 "Lịch lấy mẫu máu PK (giờ, cách nhau bởi dấu phẩy):",
                 value=str(
@@ -893,7 +1100,7 @@ def render_tab7() -> None:
                 key="ui_vbe_pk_sched",
             )
             st.session_state["vbe_pk_sampling_str"] = samp_in
-        with d_r3c2:
+        with d_r2c2:
             wash_in = st.number_input(
                 "Thời gian nghỉ rửa thuốc — Washout (ngày):",
                 min_value=0.5,
@@ -903,19 +1110,128 @@ def render_tab7() -> None:
                 key="ui_vbe_washout",
             )
             st.session_state["vbe_washout_days"] = float(wash_in)
-        with d_r3c3:
-            fast_opts = ["Uống lúc đói (Fasted State)", "Uống lúc no (Fed State)"]
-            cur_ff = st.session_state.get("vbe_fasted_fed", fast_opts[0])
-            sel_ff = st.selectbox(
-                "Chế độ dùng thuốc (Fasted / Fed):",
-                options=fast_opts,
-                index=fast_opts.index(cur_ff) if cur_ff in fast_opts else 0,
-                key="ui_vbe_ff",
-            )
-            st.session_state["vbe_fasted_fed"] = sel_ff
+        with d_r2c3:
+            if st.button("🎲 Tạo Sơ đồ Phân bổ Nghiên cứu", type="secondary", width="stretch", key="btn_vbe_gen_schedule"):
+                st.session_state["vbe_preview_schedule"] = generate_study_design_schedule(
+                    n_subjects=int(st.session_state["vbe_n_subjects"]),
+                    study_design=str(st.session_state["vbe_study_design"]),
+                    allocation_ratio_str=str(st.session_state["vbe_allocation_ratio"]),
+                    seed=int(st.session_state["vbe_random_seed"]),
+                )
+                if vbe.get("is_ready", False) and "step4_design" in vbe:
+                    vbe["step4_design"] = st.session_state["vbe_preview_schedule"]
+                st.toast("Đã tạo mới Sơ đồ Phân bổ Ngẫu nhiên!", icon="🎲")
+                st.rerun()
 
-        with st.expander("⚙️ Cài đặt Nâng cao: CV Nội cá thể riêng cho R/T, Tỷ lệ Bỏ cuộc (Dropout), Nhiễu Định lượng & Khấu trừ Phương sai", expanded=False):
-            adv1, adv2, adv3, adv4 = st.columns(4)
+        # Hiển thị bảng Sơ đồ Phân bổ Ngẫu nhiên
+        sched_obj = st.session_state.get("vbe_preview_schedule")
+        if sched_obj is None and vbe.get("is_ready", False) and "step4_design" in vbe:
+            sched_obj = vbe.get("step4_design")
+        if (
+            sched_obj is None
+            or st.session_state.pop("_trigger_recalc_schedule", False)
+            or sched_obj.get("n_subjects") != int(st.session_state["vbe_n_subjects"])
+            or sched_obj.get("study_design") != str(st.session_state["vbe_study_design"])
+        ):
+            sched_obj = generate_study_design_schedule(
+                n_subjects=int(st.session_state["vbe_n_subjects"]),
+                study_design=str(st.session_state["vbe_study_design"]),
+                allocation_ratio_str=str(st.session_state["vbe_allocation_ratio"]),
+                seed=int(st.session_state["vbe_random_seed"]),
+            )
+            st.session_state["vbe_preview_schedule"] = sched_obj
+
+        sched_df = sched_obj["schedule_df"]
+        st.markdown(
+            f"**📋 Tóm tắt Sơ đồ Phân bổ Ngẫu nhiên (Thử nghiệm #1):** "
+            f"Thiết kế **{sched_obj['study_design']}** | Số giai đoạn = **{sched_obj['n_periods']}** | "
+            f"Phân bổ trình tự: `{sched_obj['sequence_counts']}`"
+        )
+        c_dl, c_cnt = st.columns([0.35, 0.65], vertical_alignment="center")
+        with c_dl:
+            csv_sched = sched_df.to_csv(index=False).encode("utf-8-sig")
+            st.download_button(
+                "⬇️ Tải Sơ đồ Phân bổ (.csv)",
+                data=csv_sched,
+                file_name=f"So_Do_Phan_Bo_VBE_{sched_obj['n_subjects']}N.csv",
+                mime="text/csv",
+                key="btn_dl_sched_csv",
+            )
+        with c_cnt:
+            st.caption(
+                f"Bảng hiển thị toàn bộ {len(sched_df)} lượt phân bổ ({sched_obj['n_subjects']} tình nguyện viên × {sched_obj['n_periods']} giai đoạn)."
+            )
+        st.dataframe(
+            sched_df,
+            column_config={
+                "Subject": st.column_config.TextColumn("Mã Đối tượng (Subject)", help="Mã định danh cá thể duy nhất"),
+                "Sequence": st.column_config.TextColumn("Trình tự (Sequence)", help="Trình tự dùng thuốc"),
+                "Period": st.column_config.NumberColumn("Giai đoạn (Period)", format="%d"),
+                "Treatment": st.column_config.TextColumn("Thuốc sử dụng", help="R: Reference (Đối chứng), T: Test (Thử nghiệm)"),
+            },
+            width="stretch",
+            hide_index=True,
+            height=280,
+        )
+
+        st.divider()
+
+        # ======================================================================
+        # 4.3: CẤU HÌNH BIẾN THIÊN & KHỞI CHẠY MÔ PHỎNG VBE (SIMULATION ENGINE)
+        # ======================================================================
+        st.markdown("##### 3️⃣ Cấu hình Các Nguồn Biến thiên & Khởi chạy Mô phỏng VBE")
+        st.caption("Cấu hình các thành phần phương sai sinh học (BSV, WSV, Nhiễu định lượng) và khởi chạy thử nghiệm ảo qua Level A IVIVC.")
+        st.info(
+            "💡 **Nguyên tắc Tách biệt 3 Nguồn Biến thiên (Variance Segregation):** \n"
+            "1. **Biến thiên Hòa tan (In Vitro Dissolution Variability):** Biến thiên giữa các viên thuốc tạo ra qua nhiễu có tương quan trên tham số đường cong hòa tan $(\\tau/t_{50}, \\beta/h, D_{max})$. \n"
+            "2. **Biến thiên Liên cá thể (Inter-Subject PK Variability - BSV):** Khác biệt sinh lý giữa các người tình nguyện ($CL_i, V_{c,i}, F_i$), giữ cố định cho cùng một cá thể qua tất cả các giai đoạn. \n"
+            "3. **Biến thiên Nội cá thể (Intra-Subject PK Variability - WSV/IOV):** Dao động sinh học giữa các đợt dùng thuốc trên cùng một người tình nguyện ($\\sigma = \\sqrt{\\ln(1 + CV^2)}$), có tùy chọn khấu trừ phần biến thiên hòa tan để không tính trùng lặp."
+        )
+
+        s_r1c1, s_r1c2, s_r1c3, s_r1c4 = st.columns(4, vertical_alignment="bottom")
+        with s_r1c1:
+            ntrials_val = st.number_input(
+                "Số thử nghiệm lâm sàng ảo (N_trials):",
+                min_value=1,
+                max_value=200,
+                value=int(st.session_state.get("vbe_n_trials", 10)),
+                step=1,
+                key="ui_vbe_ntrials",
+            )
+            st.session_state["vbe_n_trials"] = int(ntrials_val)
+        with s_r1c2:
+            cvb_val = st.number_input(
+                "CV Liên cá thể — Inter-subject CV (%):",
+                min_value=1.0,
+                max_value=100.0,
+                value=float(st.session_state.get("vbe_cv_inter_pct", 20.0)),
+                step=1.0,
+                key="ui_vbe_cv_inter",
+            )
+            st.session_state["vbe_cv_inter_pct"] = float(cvb_val)
+        with s_r1c3:
+            cvi_val = st.number_input(
+                "CV Nội cá thể chung — Intra-subject CV (%):",
+                min_value=1.0,
+                max_value=80.0,
+                value=float(st.session_state.get("vbe_cv_intra_pct", 12.0)),
+                step=1.0,
+                key="ui_vbe_cv_intra",
+            )
+            st.session_state["vbe_cv_intra_pct"] = float(cvi_val)
+        with s_r1c4:
+            res_in = st.number_input(
+                "Sai số dư / Phân tích sinh học — Residual Assay CV (%):",
+                min_value=0.0,
+                max_value=15.0,
+                value=float(st.session_state.get("vbe_residual_error_cv", 2.0)),
+                step=0.5,
+                key="ui_vbe_res_err",
+            )
+            st.session_state["vbe_residual_error_cv"] = float(res_in)
+
+        with st.expander("⚙️ Cài đặt Nâng cao: CV Nội cá thể riêng cho R/T, Khấu trừ Biến thiên Hòa tan & Độ nhạy", expanded=False):
+            adv1, adv2, adv3 = st.columns(3)
             with adv1:
                 ded_val = st.checkbox(
                     "Khấu trừ phần biến thiên hòa tan khỏi tổng CV nội cá thể",
@@ -947,72 +1263,6 @@ def render_tab7() -> None:
                     key="ui_vbe_diss_mult",
                 )
                 st.session_state["vbe_diss_cv_multiplier"] = float(d_mult)
-            with adv4:
-                drop_in = st.number_input(
-                    "Tỷ lệ bỏ cuộc — Subject Dropout (%):",
-                    min_value=0.0,
-                    max_value=40.0,
-                    value=float(st.session_state.get("vbe_dropout_pct", 0.0)),
-                    step=1.0,
-                    key="ui_vbe_dropout",
-                )
-                st.session_state["vbe_dropout_pct"] = float(drop_in)
-                res_in = st.number_input(
-                    "Sai số dư / Phân tích sinh học — Residual Assay CV (%):",
-                    min_value=0.0,
-                    max_value=15.0,
-                    value=float(st.session_state.get("vbe_residual_error_cv", 2.0)),
-                    step=0.5,
-                    key="ui_vbe_res_err",
-                )
-                st.session_state["vbe_residual_error_cv"] = float(res_in)
-
-        st.markdown("##### Power TOST mục tiêu & lập cỡ mẫu dự kiến")
-        pc1, pc2, pc3, pc4 = st.columns(4)
-        with pc1:
-            st.session_state['vbe_target_power_pct'] = st.number_input(
-                "Power TOST mong muốn (%):", min_value=50., max_value=99.9,
-                value=float(st.session_state.get('vbe_target_power_pct', 80.)), step=5., key='ui_vbe_target_power')
-        with pc2:
-            st.session_state['vbe_expected_gmr_pct'] = st.number_input(
-                "GMR T/R dự kiến (%):", min_value=50., max_value=150.,
-                value=float(st.session_state.get('vbe_expected_gmr_pct', 95.)), step=1., key='ui_vbe_expected_gmr',
-                help="Giả định từ pilot/tài liệu trước nghiên cứu; không lấy GMR quan sát để thay thế giả định thiết kế.")
-        with pc3:
-            options = ['Cmax', 'AUC0-t', 'AUC0-inf']
-            st.session_state['vbe_planning_endpoint'] = st.selectbox(
-                "Chỉ tiêu quyết định cỡ mẫu:", options,
-                index=options.index(st.session_state.get('vbe_planning_endpoint', 'Cmax')), key='ui_vbe_planning_endpoint')
-        with pc4:
-            st.session_state['vbe_planning_cv_pct'] = st.number_input(
-                "CV PK dự kiến của chỉ tiêu (%):", min_value=1., max_value=150.,
-                value=float(st.session_state.get('vbe_planning_cv_pct', 20.)), step=1., key='ui_vbe_planning_cv',
-                help="Crossover: CV nội cá thể của endpoint; parallel: CV tổng giữa người của endpoint. Đây là CV PK tổng từ pilot, không phải CV của riêng CL/V trong mô phỏng.")
-        plan = _current_power_plan()
-        if st.session_state['vbe_target_power_pct'] < 80.:
-            st.warning("Power mục tiêu dưới 80%; cần xem lại mục tiêu trước khi chốt thiết kế BE.")
-        st.caption("α = 0,05 mỗi phía (CI 90%); giới hạn ABE 80–125%, hoặc 90–111,11% cho giả định NTI EMA. Power theo từng endpoint, không phải xác suất đồng thời tất cả endpoint đạt BE.")
-        if plan['supported']:
-            pp1, pp2, pp3 = st.columns(3)
-            pp1.metric("Power dự kiến với N đang chọn", f"{plan['power_pct']:.1f}%")
-            pp2.metric("N cần hoàn tất", str(plan['required_completers'] or 'Chưa xác định'))
-            pp3.metric("N cần tuyển sau bù bỏ cuộc", str(plan['recommended_recruits'] or 'Chưa xác định'))
-            if plan['adequate']:
-                st.success(f"Power dự kiến đạt mục tiêu {plan['target_power_pct']:.1f}% với khoảng {plan['expected_completers']} người hoàn tất.")
-            else:
-                st.warning(f"Power dự kiến chưa đạt mục tiêu {plan['target_power_pct']:.1f}%. Điều chỉnh N hoặc xem lại giả định GMR/CV.")
-            st.caption("Áp dụng sàn 12 người hoàn tất cho đề xuất N. N cần tuyển làm tròn theo tỷ lệ phân bổ; bù dropout theo số hoàn tất kỳ vọng, không bảo đảm đủ người ở từng trình tự. Giới hạn tìm kiếm: 240 người hoàn tất; GMR ngoài giới hạn BE không cho đề xuất N. Nếu đề xuất tuyển >240, vượt mức N hiện được hỗ trợ trong giao diện.")
-        else:
-            st.info(plan['reason'])
-        with st.expander("Các giả định cần xác định trước khi chốt thiết kế BE"):
-            st.markdown(
-                "- Chọn endpoint chính theo IR/MR; tính riêng GMR/CV cho từng endpoint rồi chọn N lớn nhất.\n"
-                "- Crossover dùng CV nội cá thể; parallel cần CV tổng giữa người. CV inter ảnh hưởng mô phỏng nhưng không thay thế CV nội cá thể trong thiết kế crossover.\n"
-                "- Ghi nguồn pilot/tài liệu và khảo sát kịch bản GMR bất lợi, CV cao hơn; không dùng power sau nghiên cứu để thay cho power thiết kế.\n"
-                "- Xác định tỷ lệ bỏ cuộc/không đánh giá được, phân bổ trình tự, HVD/NTI và quy tắc pháp quy phù hợp sản phẩm.\n"
-                "- Xác định liều, đối tượng, fasted/fed, washout, lấy mẫu quanh Tmax và pha cuối, LLOQ và sai số định lượng.\n"
-                "- Với P(BE) mô phỏng, tăng số thử nghiệm và xem CI Monte Carlo trước khi so với power mục tiêu.")
-            st.markdown("[FDA — Sample Size Determination, mục II.A.3](https://www.fda.gov/media/163638/download)")
 
         if st.button("🚀 Áp dụng Thiết kế & Chạy Mô phỏng Thử nghiệm VBE", type="primary", width="stretch", key="btn_vbe_run_s4"):
             run_full_vbe_pipeline(show_progress=True)
@@ -1020,15 +1270,13 @@ def render_tab7() -> None:
             st.toast("Đã chạy xong mô phỏng thử nghiệm lâm sàng ảo theo thiết kế mới!", icon="🧬")
 
         if vbe.get("is_ready", False):
-            des_obj = vbe["step4_design"]
             var_seg = vbe["step5_simulation"]["variance_segregation_info"]
-            st.markdown(
-                f"**📋 Tóm tắt Sơ đồ Phân bổ Ngẫu nhiên (Thử nghiệm #1):** "
-                f"Thiết kế **{des_obj['study_design']}** | Số giai đoạn = **{des_obj['n_periods']}** | "
-                f"Phân bổ trình tự: `{des_obj['sequence_counts']}` | "
-                f"$\\sigma_{{BSV}} = {var_seg['sigma_bsv']:.4f}$, $\\sigma_{{WSV,R,sys}} = {var_seg['sigma_wsv_R_systemic']:.4f}$, $\\sigma_{{WSV,T,sys}} = {var_seg['sigma_wsv_T_systemic']:.4f}$."
+            st.success(
+                f"✅ **Chuỗi Mô phỏng VBE đã sẵn sàng:** "
+                f"$\\sigma_{{BSV}} = {var_seg['sigma_bsv']:.4f}$, "
+                f"$\\sigma_{{WSV,R,sys}} = {var_seg['sigma_wsv_R_systemic']:.4f}$, "
+                f"$\\sigma_{{WSV,T,sys}} = {var_seg['sigma_wsv_T_systemic']:.4f}$."
             )
-            st.dataframe(des_obj["schedule_df"].head(24), width="stretch", hide_index=True, height=220)
 
     # ==========================================================================
     # BƯỚC 5: MÔ PHỎNG ĐƯỜNG CONG CPLASMA CÁ THỂ QUA MÔ HÌNH LEVEL A IVIVC
@@ -1164,13 +1412,69 @@ def render_tab7() -> None:
             st.plotly_chart(fig_sim, width="stretch")
 
             st.markdown("**📋 Bảng Dữ liệu Nồng độ Huyết tương Mô phỏng Định dạng Chuẩn (Long-Format Simulation Dataset):**")
-            st.dataframe(cp_df.head(300), width="stretch", hide_index=True, height=260)
-            st.download_button(
-                "⬇️ Tải xuống Dữ liệu Nồng độ Cá thể (.csv)",
-                data=cp_df.to_csv(index=False).encode("utf-8-sig"),
-                file_name="VBE_Simulated_Individual_Cplasma.csv",
-                mime="text/csv",
-            )
+            if not cp_df.empty:
+                trials_avail = sorted(list(cp_df["Trial"].unique()))
+                n_req_trials = int(st.session_state.get("vbe_n_trials", 20))
+                st.info(
+                    f"💡 **Tối ưu hóa Bộ nhớ RAM & Hiệu năng Giao diện (Memory & Rendering Optimization):**\n\n"
+                    f"- Hệ thống đã mô phỏng đầy đủ **{n_req_trials} thử nghiệm lâm sàng ảo** để tính toán toàn diện các thông số PK ($C_{{\\max}}, AUC_{{0-t}}, AUC_{{0-\\infty}}$) và xác định xác suất $P(\\mathrm{{BE}})$ ở Bước 6 & Bước 7.\n"
+                    f"- Nhằm đảm bảo trình duyệt không bị quá tải bộ nhớ RAM khi kết xuất hàng chục nghìn điểm nồng độ theo thời gian, Bước 5 lưu trữ và trực quan hóa chi tiết hồ sơ nồng độ từng mốc thời gian ($C_{{\\mathrm{{plasma}}}}(t)$) cho **{len(trials_avail)} thử nghiệm đầu tiên (Trial 1 – {len(trials_avail)})**."
+                )
+                f_c1, f_c2, f_c3 = st.columns([0.35, 0.35, 0.30], vertical_alignment="bottom")
+                with f_c1:
+                    sel_tr_filt = st.selectbox(
+                        "Lọc theo Thử nghiệm (Trial):",
+                        options=["Tất cả các thử nghiệm được lưu"] + [f"Trial #{t}" for t in trials_avail],
+                        index=1 if 1 in trials_avail else 0,
+                        key="ui_vbe_cp_trial_filter",
+                        help=f"Lưu trữ chi tiết {len(trials_avail)} trials đầu tiên để tối ưu hóa hiệu năng bộ nhớ RAM trình duyệt. Toàn bộ {n_req_trials} trials đều được phân tích đầy đủ ở Bước 6 & 7."
+                    )
+                with f_c2:
+                    subjs_avail = sorted([str(s) for s in cp_df["Subject"].unique()])
+                    sel_sub_filt = st.selectbox(
+                        "Lọc theo Người tình nguyện (Subject):",
+                        options=["Tất cả người tình nguyện"] + subjs_avail,
+                        index=0,
+                        key="ui_vbe_cp_subj_filter",
+                    )
+                with f_c3:
+                    csv_cp = cp_df.to_csv(index=False).encode("utf-8-sig")
+                    st.download_button(
+                        "⬇️ Tải Dữ liệu Nồng độ (.csv)",
+                        data=csv_cp,
+                        file_name="VBE_Simulated_Individual_Cplasma.csv",
+                        mime="text/csv",
+                        width="stretch",
+                        key="btn_dl_cplasma_csv",
+                    )
+
+                display_cp = cp_df.copy()
+                if sel_tr_filt != "Tất cả các thử nghiệm được lưu":
+                    tr_val = int(sel_tr_filt.replace("Trial #", "").strip())
+                    display_cp = display_cp[display_cp["Trial"] == tr_val]
+                if sel_sub_filt != "Tất cả người tình nguyện":
+                    display_cp = display_cp[display_cp["Subject"] == sel_sub_filt]
+
+                st.caption(
+                    f"Bảng hiển thị toàn bộ {len(display_cp):,} dòng nồng độ máu ({len(display_cp['Subject'].unique())} người tình nguyện, {len(display_cp['Period'].unique())} giai đoạn, {len(display_cp['Time'].unique())} mốc thời gian)."
+                )
+                st.dataframe(
+                    display_cp,
+                    column_config={
+                        "Trial": st.column_config.NumberColumn("Thử nghiệm", format="%d", help="Số thứ tự thử nghiệm ảo"),
+                        "Subject": st.column_config.TextColumn("Mã Đối tượng (Subject)", help="Mã người tình nguyện"),
+                        "Sequence": st.column_config.TextColumn("Trình tự (Sequence)"),
+                        "Period": st.column_config.NumberColumn("Giai đoạn (Period)", format="%d"),
+                        "Treatment": st.column_config.TextColumn("Thuốc (R/T)", help="R: Reference, T: Test"),
+                        "Time": st.column_config.NumberColumn("Thời gian (h)", format="%.2f"),
+                        "Cplasma": st.column_config.NumberColumn("C_plasma (mg/L)", format="%.4f"),
+                    },
+                    width="stretch",
+                    hide_index=True,
+                    height=300,
+                )
+            else:
+                st.info("Chưa có dữ liệu nồng độ huyết tương mô phỏng.")
 
     # ==========================================================================
     # BƯỚC 6: PHÂN TÍCH DƯỢC ĐỘNG HỌC KHÔNG NGĂN CÁ THỂ (INDIVIDUAL NCA)
@@ -1313,6 +1617,14 @@ def render_tab7() -> None:
             st.session_state["vbe_dosage_form_type"] = sel_dft
             st.session_state["vbe_enable_rsabe_hvd"] = chk_hvd
             st.session_state["vbe_is_nti_drug"] = chk_nti
+            if chk_nti:
+                st.session_state["vbe_be_criteria_mode"] = "Thuốc Khoảng trị liệu Hẹp (NTI EMA/FDA: 90.00% – 111.11%)"
+                st.session_state["vbe_theta_low"] = 90.0
+                st.session_state["vbe_theta_high"] = 111.11
+            else:
+                st.session_state["vbe_be_criteria_mode"] = "Tiêu chuẩn Thông thường (Standard ABE: 80.00% – 125.00%)"
+                st.session_state["vbe_theta_low"] = 80.0
+                st.session_state["vbe_theta_high"] = 125.0
             run_full_vbe_pipeline(show_progress=False)
             vbe = st.session_state["vbe_stage"]
 
