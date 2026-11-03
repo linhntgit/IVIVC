@@ -326,7 +326,6 @@ def _render_tab1_help(is_fullscreen: bool = False) -> None:
 4. US FDA (1997). *Guidance for Industry: Extended Release Oral Dosage Forms: Development, Evaluation, and Application of In Vitro/In Vivo Correlations*. Center for Drug Evaluation and Research (CDER).
 5. Wagner, J. G. (1976). Linear pharmacokinetic equations allowing direct calculation of many needed pharmacokinetic parameters from the coefficients and exponents of polyexponential equations which have been fitted to the data. *Journal of Pharmacokinetics and Biopharmaceutics*, 4(5), 443–467.
 6. Rowland, M., & Tozer, T. N. (2011). *Clinical Pharmacokinetics and Pharmacodynamics: Concepts and Applications* (4th ed.). Lippincott Williams & Wilkins.
-7. Nguyễn Trần Linh (2024). *Bài giảng Tương đương sinh học và tương quan in vitro – in vivo (BE & IVIVC)*. Bộ môn Công nghiệp Dược.
 """
         )
 
@@ -421,7 +420,6 @@ def _render_tab2_help(is_fullscreen: bool = False) -> None:
 4. Verotta, D. (1996). Concepts, properties, and applications of linear systems to describe distribution, identify input, and control endogenous substances and drugs in biological systems. *Critical Reviews in Biomedical Engineering*, 24(2-3), 73–139.
 5. Cutler, D. J. (1978). Numerical deconvolution by least squares: Use of prescribed input functions. *Journal of Pharmacokinetics and Biopharmaceutics*, 6(3), 227–241.
 6. Murthy, C. D., Sunkara, G., & Young, D. (2007). *Pharmaceutical product development: In vitro-in vivo correlation*. CRC Press.
-7. Nguyễn Trần Linh (2024). *Bài giảng Tương đương sinh học và tương quan in vitro – in vivo (BE & IVIVC)*. Bộ môn Công nghiệp Dược.
 """
         )
 
@@ -531,7 +529,6 @@ def _render_tab3_help(is_fullscreen: bool = False) -> None:
 6. Peppas, N. A., & Sahlin, J. J. (1989). A simple equation for the description of solute release. III. Coupling of diffusion and relaxation. *International Journal of Pharmaceutics*, 57(2), 169–172.
 7. Niazi, S. K. (2015). *Handbook of Bioequivalence Testing* (2nd ed.). CRC Press.
 8. Kanfer, I. (2017). *Bioequivalence Requirements in Various Global Jurisdictions*. Springer.
-9. Nguyễn Trần Linh (2024). *Bài giảng Tương đương sinh học và tương quan in vitro – in vivo (BE & IVIVC)*. Bộ môn Công nghiệp Dược.
 """
         )
 
@@ -633,7 +630,6 @@ def _render_tab4_help(is_fullscreen: bool = False) -> None:
 6. Murthy, C. D., Sunkara, G., & Young, D. (2007). *Pharmaceutical product development: In vitro-in vivo correlation*. CRC Press.
 7. Wang, Y., et al. (2009). In Vitro–In Vivo Correlation: Overall Approach and Validation. *Dissolution Technologies*, 8, 6–12.
 8. Young, D. B., Devane, J. G., & Butler, J. (2013). *In vitro-in vivo correlations*. Springer Science & Business Media.
-9. Nguyễn Trần Linh (2024). *Bài giảng Tương đương sinh học và tương quan in vitro – in vivo (BE & IVIVC)*. Bộ môn Công nghiệp Dược.
 """
         )
 
@@ -735,7 +731,6 @@ def _render_tab5_help(is_fullscreen: bool = False) -> None:
 4. Cardot, J. M., & Davit, B. M. (2012). In vitro–in vivo correlations: tricks and traps. *The AAPS Journal*, 14(3), 491–499.
 5. Wang, Y., et al. (2009). In Vitro–In Vivo Correlation: Overall Approach and Validation. *Dissolution Technologies*, 8, 6–12.
 6. Murthy, C. D., Sunkara, G., & Young, D. (2007). *Pharmaceutical product development: In vitro-in vivo correlation*. CRC Press.
-7. Nguyễn Trần Linh (2024). *Bài giảng Tương đương sinh học và tương quan in vitro – in vivo (BE & IVIVC)*. Bộ môn Công nghiệp Dược.
 """
         )
 
@@ -830,7 +825,6 @@ def _render_tab6_help(is_fullscreen: bool = False) -> None:
 5. Pepin, X. J. H., et al. (2021). Justification of drug product dissolution specifications using biopharmaceutics modeling and simulation. *Journal of Pharmaceutical Sciences*, 110(2), 555–569.
 6. Retig, J., et al. (2008). Dissolution in Controlled Release Formulation Development. *Dissolution Technologies*, Feb. 2008, 6–8.
 7. Murthy, C. D., Sunkara, G., & Young, D. (2007). *Pharmaceutical product development: In vitro-in vivo correlation*. CRC Press.
-8. Nguyễn Trần Linh (2024). *Bài giảng Tương đương sinh học và tương quan in vitro – in vivo (BE & IVIVC)*. Bộ môn Công nghiệp Dược.
 """
         )
 
@@ -992,6 +986,5 @@ def _render_tab7_help(is_fullscreen: bool = False) -> None:
 11. Lawrence, X. Y., & Li, B. V. (2014). *FDA Bioequivalence Standards*. Springer.
 12. Niazi, S. K. (2015). *Handbook of Bioequivalence Testing* (2nd ed.). CRC Press.
 13. Schütz, H. *Tài liệu chuyên đề và khóa đào tạo Phân tích Tương đương sinh học* (Tác giả R package PowerTOST & Power2Stage).
-14. Nguyễn Trần Linh (2024). *Bài giảng Tương đương sinh học và tương quan in vitro – in vivo (BE & IVIVC)*. Bộ môn Công nghiệp Dược.
 """
         )
