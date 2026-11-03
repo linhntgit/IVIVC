@@ -1,10 +1,6 @@
 """
 Wrapper Bảng Dữ liệu Bền vững (Persistent Data Editor Component) chuẩn hóa với st.form (Batch Editing).
-Đảm bảo:
-1. Nhập liệu liên tục nhiều ô/dòng mà không bị giật lag, không reload script sau mỗi ô, không mất focus bàn phím.
-2. Xác nhận lưu dữ liệu thông qua nút '💾 Lưu & Áp dụng thay đổi' (st.form_submit_button).
-3. Hỗ trợ nạp dữ liệu từ tệp CSV / Excel kèm kiểm tra tính hợp lệ về cấu trúc bảng trước khi ghi đè.
-4. Bảo toàn tuyệt đối kết quả fit và session state khi số liệu không thay đổi.
+Hỗ trợ đầy đủ: Gõ trực tiếp, Copy/Paste, Upload CSV/Excel kèm Column Mapping, Thêm/Xóa dòng.
 """
 
 from typing import Dict, Any, Optional, List, Callable
@@ -13,63 +9,87 @@ import numpy as np
 import streamlit as st
 
 
-def validate_and_parse_uploaded_file(
-    file_obj: Any,
-    filename: str,
-    target_cols: List[str],
-    min_rows: int = 2,
-) -> pd.DataFrame:
+def read_uploaded_file_raw(file_obj: Any, filename: str) -> pd.DataFrame:
     """
-    Kiểm tra và chuẩn hóa tệp CSV/Excel tải lên:
-    - Kiểm tra định dạng tệp (.csv, .xlsx, .xls)
-    - Kiểm tra số lượng cột tối thiểu và tên cột
-    - Ép kiểu dữ liệu số, kiểm tra không để trống ô và số hữu hạn
-    - Kiểm tra số lượng dòng tối thiểu
+    Đọc tệp CSV hoặc Excel tải lên thành DataFrame thô ban đầu.
+    Tự động xử lý encoding cho CSV và đọc các sheet Excel.
     """
     fn = filename.lower()
     if fn.endswith(".csv"):
         try:
-            df_up = pd.read_csv(file_obj, encoding="utf-8-sig")
+            return pd.read_csv(file_obj, encoding="utf-8-sig")
         except UnicodeDecodeError:
             if hasattr(file_obj, "seek"):
                 file_obj.seek(0)
-            df_up = pd.read_csv(file_obj, encoding="latin1")
+            return pd.read_csv(file_obj, encoding="latin1")
     elif fn.endswith((".xlsx", ".xls")):
-        df_up = pd.read_excel(file_obj)
+        return pd.read_excel(file_obj)
     else:
         raise ValueError("Định dạng tệp không được hỗ trợ. Vui lòng chọn tệp .csv hoặc .xlsx / .xls.")
 
-    expected_count = len(target_cols)
-    if df_up.shape[1] < expected_count:
-        cols_needed = ", ".join(target_cols)
-        raise ValueError(
-            f"Tệp tải lên cần có ít nhất {expected_count} cột dữ liệu ({cols_needed}). "
-            f"Tệp hiện tại chỉ có {df_up.shape[1]} cột."
-        )
 
-    # Khớp cột theo tên (không phân biệt chữ hoa/thường) nếu có, hoặc lấy các cột đầu tiên
-    col_map = {str(c).strip().lower(): c for c in df_up.columns}
-    target_clean = [str(tc).strip().lower() for tc in target_cols]
-    has_all_names = all(tc in col_map for tc in target_clean)
+def auto_map_columns(raw_cols: List[str], target_cols: List[str]) -> Dict[str, Optional[str]]:
+    """
+    Tự động tìm kiếm mapping giữa target_cols và raw_cols:
+    - Bước 1: Khớp chính xác hoặc khớp không phân biệt hoa/thường theo tên.
+    - Bước 2: Với các cột chưa khớp, fallback theo thứ tự xuất hiện của các cột nguồn chưa dùng.
+    """
+    raw_cols_clean = {str(c).strip().lower(): c for c in raw_cols}
+    mapping: Dict[str, Optional[str]] = {}
+    used_raw = set()
 
-    if has_all_names:
-        df_clean = pd.DataFrame()
-        for tc_clean, orig_name in zip(target_clean, target_cols):
-            df_clean[orig_name] = df_up[col_map[tc_clean]]
-    else:
-        df_clean = df_up.iloc[:, :expected_count].copy()
-        df_clean.columns = target_cols
+    # Khớp theo tên (case-insensitive)
+    for tc in target_cols:
+        tc_clean = str(tc).strip().lower()
+        if tc_clean in raw_cols_clean:
+            matched = raw_cols_clean[tc_clean]
+            mapping[tc] = matched
+            used_raw.add(matched)
+        else:
+            mapping[tc] = None
 
-    # Ép kiểu số thực cho toàn bộ các cột mục tiêu
-    for col in target_cols:
-        df_clean[col] = pd.to_numeric(df_clean[col], errors="coerce")
+    # Fallback theo thứ tự cột cho các cột chưa được ghép
+    remaining_raw = [c for c in raw_cols if c not in used_raw]
+    idx = 0
+    for tc in target_cols:
+        if mapping[tc] is None:
+            if idx < len(remaining_raw):
+                mapping[tc] = remaining_raw[idx]
+                idx += 1
+            elif len(raw_cols) > 0:
+                mapping[tc] = raw_cols[0]
 
-    # Loại bỏ các dòng trống hoàn toàn nếu có ở cuối tệp
+    return mapping
+
+
+def validate_and_build_df(
+    df_raw: pd.DataFrame,
+    mapping: Dict[str, str],
+    target_cols: List[str],
+    min_rows: int = 2,
+) -> pd.DataFrame:
+    """
+    Trích xuất các cột theo mapping, ép kiểu số thực và xác thực dữ liệu:
+    - Kiểm tra có đủ các cột nguồn được chỉ định
+    - Ép kiểu số thực (numeric)
+    - Loại bỏ dòng trống ở cuối
+    - Kiểm tra số lượng dòng tối thiểu
+    - Kiểm tra ô trống, NaN, Inf
+    - Chặn giá trị âm cho cột thời gian
+    """
+    df_clean = pd.DataFrame()
+    for tc in target_cols:
+        source_col = mapping.get(tc)
+        if not source_col or source_col not in df_raw.columns:
+            raise ValueError(f"Chưa chọn cột nguồn từ file tải lên cho cột mục tiêu '{tc}'.")
+        df_clean[tc] = pd.to_numeric(df_raw[source_col], errors="coerce")
+
+    # Loại bỏ các dòng trống hoàn toàn
     df_clean = df_clean.dropna(how="all").reset_index(drop=True)
 
     if len(df_clean) < min_rows:
         raise ValueError(
-            f"Tệp dữ liệu cần có tối thiểu {min_rows} dòng số liệu (tệp hiện chỉ có {len(df_clean)} dòng hợp lệ)."
+            f"Tệp dữ liệu cần có tối thiểu {min_rows} dòng số liệu hợp lệ (hiện chỉ có {len(df_clean)} dòng)."
         )
 
     # Kiểm tra ô trống hoặc giá trị NaN / Inf
@@ -81,13 +101,38 @@ def validate_and_parse_uploaded_file(
             locs += f" và {len(bad) - 5} vị trí khác"
         raise ValueError(f"Dữ liệu có ô trống hoặc chứa ký tự không phải số tại: {locs}.")
 
-    # Kiểm tra giá trị âm cho cột thời gian (nếu có cột thời gian)
+    # Kiểm tra giá trị âm cho cột thời gian
     first_col_lower = str(target_cols[0]).lower()
     if any(k in first_col_lower for k in ("thời gian", "time", "t_")):
         if (df_clean.iloc[:, 0] < 0).any():
             raise ValueError("Giá trị thời gian tại cột đầu tiên không được âm (< 0).")
 
     return df_clean.reset_index(drop=True)
+
+
+def validate_and_parse_uploaded_file(
+    file_obj: Any,
+    filename: str,
+    target_cols: List[str],
+    min_rows: int = 2,
+) -> pd.DataFrame:
+    """
+    Hàm tiện ích tương thích ngược: tự động đọc và map cột theo quy tắc mặc định.
+    """
+    df_raw = read_uploaded_file_raw(file_obj, filename)
+    expected_count = len(target_cols)
+    if df_raw.shape[1] < expected_count:
+        cols_needed = ", ".join(target_cols)
+        raise ValueError(
+            f"Tệp tải lên cần có ít nhất {expected_count} cột dữ liệu ({cols_needed}). "
+            f"Tệp hiện tại chỉ có {df_raw.shape[1]} cột."
+        )
+    raw_cols = [str(c) for c in df_raw.columns]
+    mapping = auto_map_columns(raw_cols, target_cols)
+    for tc in target_cols:
+        if mapping.get(tc) is None:
+            raise ValueError(f"Không tìm thấy cột phù hợp cho '{tc}' trong tệp tải lên.")
+    return validate_and_build_df(df_raw, {tc: str(mapping[tc]) for tc in target_cols}, target_cols, min_rows)
 
 
 def _apply_editor_changes(base_df: pd.DataFrame, delta: Dict[str, Any]) -> pd.DataFrame:
@@ -125,6 +170,14 @@ def _apply_editor_changes(base_df: pd.DataFrame, delta: Dict[str, Any]) -> pd.Da
     return df.reset_index(drop=True)
 
 
+def bump_editor_version(editor_key: str) -> None:
+    """Tăng bộ đếm phiên bản của bảng dữ liệu để làm mới st.data_editor khi nạp file/demo."""
+    ver_key = f"_ver_{editor_key}"
+    st.session_state[ver_key] = st.session_state.get(ver_key, 0) + 1
+    st.session_state.pop(f"_editor_draft_{editor_key}", None)
+    st.session_state.pop(f"_editor_invalid_{editor_key}", None)
+
+
 def render_persistent_editor(
     state_df_key: str,
     editor_key: str,
@@ -139,14 +192,13 @@ def render_persistent_editor(
     on_commit: Optional[Callable[[], None]] = None,
 ) -> pd.DataFrame:
     """
-    Hiển thị bảng st.data_editor bền vững theo cơ chế Batch Editing (st.form):
-    - Đệm sự kiện sửa ô, thêm/xóa dòng ở client-side, cho phép gõ Tab/Enter liên tục không giật lag.
-    - Nút 'Lưu & Áp dụng thay đổi' commit dữ liệu về st.session_state và kích hoạt tính toán.
-    - Hỗ trợ tải file CSV / Excel kèm xác thực cấu trúc bảng nghiêm ngặt.
-    - Kiểm tra Data Mutation: Không reset/hủy model fit nếu dữ liệu không thực sự thay đổi.
+    Hiển thị bảng st.data_editor bền vững theo cơ chế Batch Editing (st.form).
+    Hỗ trợ đầy đủ:
+      1. Gõ trực tiếp liên tục (Tab/Enter).
+      2. Copy/Paste từ Excel (Ctrl+C / Ctrl+V).
+      3. Upload CSV/Excel kèm xem trước và tương tác ghép cột (Column Mapping).
+      4. Thêm dòng, xóa dòng động (num_rows="dynamic").
     """
-    from core.state_manager import bump_editor_version
-
     ver_key = f"_ver_{editor_key}"
     if ver_key not in st.session_state:
         st.session_state[ver_key] = 0
@@ -169,27 +221,69 @@ def render_persistent_editor(
     else:
         current_df = canonical_df.copy(deep=True)
 
-    # --- KHỐI TẢI TỆP CSV / EXCEL KÈM XÁC THỰC CẤU TRÚC ---
+    # --- KHỐI TẢI TỆP CSV / EXCEL KÈM XÁC THỰC VÀ GHÉP CỘT (COLUMN MAPPING) ---
     if enable_upload:
         with st.expander("📥 Tải lên tệp CSV / Excel cho bảng này", expanded=False):
             up_k = upload_key or f"upload_{editor_key}"
             app_k = apply_upload_key or f"apply_{editor_key}"
             target_cols = list(canonical_df.columns)
-            cols_hint = ", ".join(target_cols)
-            st.caption(f"📋 **Yêu cầu cấu trúc:** Tệp cần có tối thiểu {len(target_cols)} cột dữ liệu: `{cols_hint}`.")
+            cols_hint = ", ".join(f"`{c}`" for c in target_cols)
+            st.caption(f"📋 **Cấu trúc bảng mục tiêu:** Gồm các cột: {cols_hint}.")
 
             up_file = st.file_uploader(
                 "Chọn tệp dữ liệu (.csv, .xlsx, .xls):",
                 type=["csv", "xlsx", "xls"],
                 key=up_k,
-                help=upload_help or f"Tệp phải có ít nhất {len(target_cols)} cột: {cols_hint}",
+                help=upload_help or f"Tệp tải lên cần chứa dữ liệu cho các cột: {cols_hint}",
             )
             if up_file is not None:
-                if st.button("📥 Áp dụng file vào bảng", key=app_k, type="secondary"):
-                    try:
-                        df_validated = validate_and_parse_uploaded_file(
-                            file_obj=up_file,
-                            filename=up_file.name,
+                try:
+                    df_raw = read_uploaded_file_raw(up_file, up_file.name)
+                    raw_cols = [str(c) for c in df_raw.columns]
+
+                    st.markdown("##### 🔀 Ghép cột dữ liệu (Column Mapping)")
+                    st.caption(
+                        "Hệ thống tự động nhận diện nếu tên cột trùng khớp. "
+                        "Bạn có thể tùy chọn lại cột nguồn tương ứng từ tệp tải lên:"
+                    )
+
+                    auto_maps = auto_map_columns(raw_cols, target_cols)
+                    chosen_mapping: Dict[str, str] = {}
+
+                    # Hiển thị UI chọn ghép cột
+                    n_cols = min(max(len(target_cols), 1), 3)
+                    map_ui_cols = st.columns(n_cols)
+                    for idx, tc in enumerate(target_cols):
+                        ui_col = map_ui_cols[idx % n_cols]
+                        default_source = auto_maps.get(tc)
+                        default_idx = raw_cols.index(default_source) if default_source in raw_cols else 0
+                        with ui_col:
+                            chosen_mapping[tc] = st.selectbox(
+                                f"Cột nguồn cho `{tc}`:",
+                                options=raw_cols,
+                                index=default_idx,
+                                key=f"map_{editor_key}_{idx}_{current_ver}",
+                            )
+
+                    # Xem trước 5 dòng dữ liệu sau khi map
+                    with st.expander("👀 Xem trước dữ liệu sau khi ghép cột (5 dòng đầu)", expanded=False):
+                        preview_df = pd.DataFrame()
+                        for tc in target_cols:
+                            src_c = chosen_mapping.get(tc)
+                            if src_c and src_c in df_raw.columns:
+                                preview_df[tc] = df_raw[src_c].head(5)
+                        st.table(preview_df)
+
+                    if st.button("📥 Áp dụng file vào bảng", key=app_k, type="secondary"):
+                        if len(raw_cols) < len(target_cols):
+                            cols_needed = ", ".join(target_cols)
+                            raise ValueError(
+                                f"Tệp tải lên cần có ít nhất {len(target_cols)} cột dữ liệu ({cols_needed}). "
+                                f"Tệp hiện tại chỉ có {len(raw_cols)} cột."
+                            )
+                        df_validated = validate_and_build_df(
+                            df_raw=df_raw,
+                            mapping=chosen_mapping,
                             target_cols=target_cols,
                             min_rows=min_rows,
                         )
@@ -204,8 +298,8 @@ def render_persistent_editor(
                             on_commit()
                         st.toast("✅ Đã nạp thành công dữ liệu từ tệp vào bảng!", icon="✅")
                         st.rerun()
-                    except Exception as exc:
-                        st.error(f"❌ Không thể nạp tệp: {exc}")
+                except Exception as exc:
+                    st.error(f"❌ Không thể nạp tệp: {exc}")
 
     # --- KHỐI BẢNG DỮ LIỆU ĐÓNG GÓI TRONG ST.FORM (BATCH EDITING) ---
     with st.form(key=form_key, clear_on_submit=False):
@@ -228,7 +322,7 @@ def render_persistent_editor(
                 help="Lưu toàn bộ chỉnh sửa trong bảng và đưa vào tính toán mô hình.",
             )
         with hint_c:
-            st.caption("✏️ *Dùng phím Tab/Enter để nhập liên tục nhiều ô, sau đó bấm Lưu.*")
+            st.caption("✏️ *Gõ số liên tục (Tab/Enter), dán từ Excel (Ctrl+V), thêm/xóa dòng, sau đó bấm Lưu.*")
 
         if submitted:
             delta = st.session_state.get(current_widget_key)

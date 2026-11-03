@@ -101,6 +101,10 @@ def render_tab3() -> None:
                 ensure_tab3_fitted()
                 st.toast("Đã tính thời gian hòa tan trung bình (MDT) và khớp các mô hình hòa tan!", icon="✅")
 
+        def _on_diss_commit():
+            st.session_state["calibration_dissolution_stage"] = None
+            st.session_state["locked_diss_models"] = {}
+
         diss_tabs = st.tabs(form_names)
         for idx, f_name in enumerate(form_names):
             with diss_tabs[idx]:
@@ -113,6 +117,12 @@ def render_tab3() -> None:
                         "% Hòa tan": st.column_config.NumberColumn("% Hòa tan (%)", format="%.2f", min_value=0.0, max_value=110.0),
                     },
                     height=300,
+                    enable_upload=True,
+                    upload_key=f"upload_tab3_diss_{f_name}",
+                    apply_upload_key=f"apply_tab3_diss_{f_name}",
+                    upload_help=f"Tệp tải lên cho {f_name} gồm 2 cột: Thời gian (h) và % Hòa tan (%)",
+                    min_rows=3,
+                    on_commit=_on_diss_commit,
                 )
 
     diss_stage = st.session_state.get("calibration_dissolution_stage")

@@ -21,6 +21,16 @@ from data.sample_datasets import (
     get_demo_vbe_dissolution_df,
 )
 
+TAB_NAMES = [
+    "Phân hệ 1: PK Tĩnh mạch / Tham chiếu (UIR)",
+    "Phân hệ 2: PK Đường uống & Giải chập",
+    "Phân hệ 3: Mô hình hóa Động học Hòa tan In Vitro",
+    "Phân hệ 4: Thiết lập IVIVC (Mức A, B, C, D)",
+    "Phân hệ 5: Thẩm định Nội & Ngoại (%PE)",
+    "Phân hệ 6: Dự đoán Nồng độ & Biên Hòa tan",
+    "Phân hệ 7: Thử nghiệm Tương đương Sinh học Ảo (VBE)",
+]
+
 
 def preserve_persistent_keys() -> None:
     """

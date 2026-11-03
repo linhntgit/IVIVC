@@ -1,8 +1,11 @@
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import unittest
 import numpy as np
 import pandas as pd
 from streamlit.testing.v1 import AppTest
-from app import TAB_NAMES
+from core.state_manager import TAB_NAMES
 from core.pk_models import fit_all_reference_models
 from data.sample_datasets import get_demo_iv_dataframe, get_demo_oral_dict
 

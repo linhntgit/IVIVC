@@ -206,6 +206,11 @@ def render_tab2() -> None:
                 )
                 st.session_state["oral_doses_dict"][f_name] = float(d_val)
 
+                def _on_oral_commit():
+                    st.session_state["oral_nca_stage"] = None
+                    st.session_state["deconv_stage"] = None
+                    st.session_state["oral_comp_fit_stage"] = None
+
                 render_persistent_editor(
                     state_df_key="df_oral_dict",
                     dict_subkey=f_name,
@@ -215,6 +220,12 @@ def render_tab2() -> None:
                         "Nồng độ (mg/L)": st.column_config.NumberColumn("Nồng độ (mg/L)", format="%.4f", min_value=0.0),
                     },
                     height=275,
+                    enable_upload=True,
+                    upload_key=f"upload_tab2_oral_{f_name}",
+                    apply_upload_key=f"apply_tab2_oral_{f_name}",
+                    upload_help=f"Tệp tải lên cho {f_name} gồm 2 cột: Thời gian (h) và Nồng độ (mg/L)",
+                    min_rows=3,
+                    on_commit=_on_oral_commit,
                 )
 
         if st.button("🚀 Cập nhật NCA & Giải chập", key="btn_calc_tab2", type="primary", width="stretch"):

@@ -367,6 +367,10 @@ def render_tab6() -> None:
                 with b2:
                     st.button("🚀 Chạy Tích chập Dự đoán", key="btn_run_tab6_pred", type="primary", width="stretch")
 
+                def _on_pred_diss_commit():
+                    st.session_state["tab6_single_dose_stage"] = None
+                    st.session_state["tab6_multi_dose_stage"] = None
+
                 render_persistent_editor(
                     state_df_key="df_pred_diss",
                     editor_key="editor_tab6_pred_diss",
@@ -375,6 +379,12 @@ def render_tab6() -> None:
                         "% Hòa tan (Test)": st.column_config.NumberColumn("% Hòa tan (%)", format="%.2f", min_value=0.0, max_value=110.0),
                     },
                     height=300,
+                    enable_upload=True,
+                    upload_key="upload_tab6_pred_diss",
+                    apply_upload_key="apply_tab6_pred_diss",
+                    upload_help="Tệp tải lên hòa tan Test gồm 2 cột: Thời gian (h) và % Hòa tan (Test)",
+                    min_rows=3,
+                    on_commit=_on_pred_diss_commit,
                 )
 
         _compute_tab6_single_dose()
@@ -616,6 +626,9 @@ def render_tab6() -> None:
         sp_left, sp_right = st.columns([0.40, 0.60], gap="medium")
         with sp_left:
             st.markdown("**📋 Bảng Biên Tiêu chuẩn Hòa tan (Dưới - Đích - Trên):**")
+            def _on_spec_limits_commit():
+                st.session_state["tab6_safe_space_stage"] = None
+
             render_persistent_editor(
                 state_df_key="df_spec_limits",
                 editor_key="editor_tab6_spec_limits",
@@ -626,6 +639,12 @@ def render_tab6() -> None:
                     "Giới hạn Trên (%)": st.column_config.NumberColumn("Biên Trên (%)", format="%.1f", min_value=0.0, max_value=100.0),
                 },
                 height=310,
+                enable_upload=True,
+                upload_key="upload_tab6_spec_limits",
+                apply_upload_key="apply_tab6_spec_limits",
+                upload_help="Tệp tải lên biên tiêu chuẩn gồm 4 cột: Thời gian (h), Giới hạn Dưới (%), Hòa tan Đích (%), Giới hạn Trên (%)",
+                min_rows=2,
+                on_commit=_on_spec_limits_commit,
             )
 
         _compute_tab6_safe_space()

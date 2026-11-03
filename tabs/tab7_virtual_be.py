@@ -488,7 +488,10 @@ def render_tab7() -> None:
                     "T n": st.column_config.NumberColumn("T n", format="%d", min_value=1, step=1),
                 },
                 height=340,
-                enable_upload=False,
+                enable_upload=True,
+                upload_key="upload_vbe_diss_editor",
+                apply_upload_key="apply_vbe_diss_editor",
+                upload_help="Tệp tải lên gồm 7 cột: Time, R Mean (%), R CV (%), R n, T Mean (%), T CV (%), T n",
                 min_rows=3,
                 on_commit=lambda: run_full_vbe_pipeline(show_progress=False),
             )

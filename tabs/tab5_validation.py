@@ -352,6 +352,9 @@ def render_tab5() -> None:
                         "🩸 2. Bảng C_plasma Thực nghiệm (mg/L)",
                     ]
                 )
+                def _on_ext_commit():
+                    st.session_state["validation_external_stage"] = None
+
                 with in_tab_diss:
                     render_persistent_editor(
                         state_df_key="df_ext_diss_dict",
@@ -362,6 +365,12 @@ def render_tab5() -> None:
                             "% Hòa tan": st.column_config.NumberColumn("% Hòa tan (%)", format="%.2f", min_value=0.0, max_value=110.0),
                         },
                         height=280,
+                        enable_upload=True,
+                        upload_key=f"upload_tab5_ext_diss_{ext_name}",
+                        apply_upload_key=f"apply_tab5_ext_diss_{ext_name}",
+                        upload_help=f"Tệp tải lên cho {ext_name} gồm 2 cột: Thời gian (h) và % Hòa tan (%)",
+                        min_rows=3,
+                        on_commit=_on_ext_commit,
                     )
                 with in_tab_plasma:
                     render_persistent_editor(
@@ -373,6 +382,12 @@ def render_tab5() -> None:
                             "Nồng độ (mg/L)": st.column_config.NumberColumn("Nồng độ (mg/L)", format="%.4f", min_value=0.0),
                         },
                         height=280,
+                        enable_upload=True,
+                        upload_key=f"upload_tab5_ext_plasma_{ext_name}",
+                        apply_upload_key=f"apply_tab5_ext_plasma_{ext_name}",
+                        upload_help=f"Tệp tải lên cho {ext_name} gồm 2 cột: Thời gian (h) và Nồng độ (mg/L)",
+                        min_rows=3,
+                        on_commit=_on_ext_commit,
                     )
 
     ensure_tab5_validated()
