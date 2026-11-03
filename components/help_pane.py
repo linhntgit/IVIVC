@@ -265,19 +265,19 @@ def _render_tab1_help(is_fullscreen: bool = False) -> None:
     with st.expander("3. Tóm tắt Lý thuyết & Tiêu chuẩn Pháp quy (Theory & Regulatory Criteria)", expanded=is_fullscreen):
         st.markdown(
             r"""
-- **Phân loại Các Trường phái Mô hình Dược động học (*PK Modeling Landscape* — Slide 5):**
+- **Phân loại Các Trường phái Mô hình Dược động học (*PK Modeling Landscape*):**
   - **Mô hình Ngăn (*Compartmentally Based PK Modeling*):** 1, 2, 3 ngăn; xem cơ thể như các ngăn đồng nhất trao đổi chất thuận nghịch. Đánh giá độ khớp mô hình thông qua tiêu chuẩn thông tin Akaike ($AIC$) và hệ số xác định hiệu chỉnh ($R^2_{\text{adj}}$).
   - **Mô hình Không Ngăn (*Noncompartmental PK Modeling — NCA*):** Dựa trên lý thuyết khoảnh khắc thống kê (*Statistical Moment Theory*), tính toán trực tiếp các thông số phơi nhiễm ($C_{max}, T_{max}, AUC, AUMC, MRT$) mà không cần giả định cấu trúc ngăn.
   - **Mô hình Sinh lý (*Physiologically Based Pharmacokinetic Modeling — PBPK*):** Tích hợp giải phẫu, lưu lượng máu cơ quan ($Q_t$), thể tích mô ($V_t$) và hệ số phân bố mô – máu ($K_p$).
 - **Lý thuyết Hệ thống Tuyến tính Bất biến theo Thời gian (*Linear Time-Invariant System — LTI*):**
   - Trong dược động học tuyến tính (khi các quá trình phân bố, chuyển hóa, thải trừ không bị bão hòa enzyme hay protein vận chuyển), cơ thể hoạt động như một hệ thống LTI.
   - Hàm $c_{\delta}(t) = \text{UIR}(t)$ đóng vai trò là **đặc trưng truyền đạt nội tại (*System Transfer Characteristic*)** của riêng dược chất đó trong cơ thể, hoàn toàn độc lập với dạng bào chế.
-- **Phân biệt 4 Loại Diện tích Dưới Đường cong ($AUC$) trong Phân tích Dược động học (Slide 66):**
+- **Phân biệt 4 Loại Diện tích Dưới Đường cong ($AUC$) trong Phân tích Dược động học:**
   - $AUC_{\text{last}}$: Diện tích tính từ $t = 0$ đến thời điểm lấy mẫu có nồng độ đo được cuối cùng $t_{\text{last}}$ ($C_{\text{last}} \ge LLOQ$).
   - $AUC_{\text{all}}$: Diện tích tính toàn bộ các mốc thời gian, kể cả các điểm bằng $0$ ($< LLOQ$) sau $t_{\text{last}}$.
   - $AUC_{0-\infty,\text{obs}}$: Diện tích ngoại suy đến vô cùng sử dụng nồng độ quan sát thực tế tại điểm cuối: $AUC_{0-\infty,\text{obs}} = AUC_{0-t} + C_{\text{last}}/\lambda_z$.
   - $AUC_{0-\infty,\text{pred}}$: Diện tích ngoại suy sử dụng nồng độ dự đoán từ đường hồi quy pha thải trừ $\hat{C}_{\text{last}}/\lambda_z$ (giúp giảm thiểu sai số ngẫu nhiên của điểm đo đơn lẻ cuối cùng).
-- **Yêu cầu Pháp quy về Dữ liệu Pha Thải trừ ($\lambda_z$) & Thời gian Lấy mẫu theo Bài giảng (Slide 35 & 66):**
+- **Yêu cầu Pháp quy về Dữ liệu Pha Thải trừ ($\lambda_z$) & Thời gian Lấy mẫu:**
   - Số điểm lấy mẫu tối thiểu để tính $\lambda_z$ là **$\ge 3$ điểm** ở pha thải trừ cuối sau $T_{max}$ ($R^2 \ge 0.85$).
   - Tỷ số $AUC_{0-t} / AUC_{0-\infty} \ge 80\%$ (tương đương phần trăm diện tích ngoại suy $\%AUC_{\text{extrap}} \le 20\%$) phải đạt được trên **ít nhất $80\%$ số đối tượng tình nguyện** trong nghiên cứu.
   - Đối với thuốc giải phóng ngay (IR), không nên kéo dài thời gian lấy mẫu quá 72h (theo hướng dẫn EMA và US FDA) để tránh tích lũy sai số phân tích ở vùng nồng độ vết quanh $LLOQ$.
@@ -377,9 +377,9 @@ def _render_tab2_help(is_fullscreen: bool = False) -> None:
         st.markdown(
             r"""
 - **So sánh Chuyên sâu 3 Phương pháp Giải chập (*Comparison of Deconvolution Methods*):**
-  1. **Wagner-Nelson (1963) & Wagner-Nelson Hiệu chỉnh (*Modified Wagner-Nelson*, Slide 9–10):** Giả định cơ thể là **mô hình 1 ngăn**. Ưu điểm là không bắt buộc phải có dữ liệu tiêm tĩnh mạch (có thể lấy $k_{10} \approx \lambda_z$ từ pha thải trừ cuối của đường uống). Tuy nhiên, nếu dược chất thực sự phân bố theo **mô hình 2 ngăn**, việc bỏ qua lượng thuốc đi vào ngăn ngoại vi ($X_p/V_c$) sẽ làm **ước lượng quá cao (*overestimate*) tốc độ hấp thu ở giai đoạn đầu** và tạo ra phần đuôi giả tạo. Phương pháp *Modified Wagner-Nelson* được áp dụng khi có sự biến thiên thanh thải hoặc thể tích theo thời gian.
+  1. **Wagner-Nelson (1963) & Wagner-Nelson Hiệu chỉnh (*Modified Wagner-Nelson*):** Giả định cơ thể là **mô hình 1 ngăn**. Ưu điểm là không bắt buộc phải có dữ liệu tiêm tĩnh mạch (có thể lấy $k_{10} \approx \lambda_z$ từ pha thải trừ cuối của đường uống). Tuy nhiên, nếu dược chất thực sự phân bố theo **mô hình 2 ngăn**, việc bỏ qua lượng thuốc đi vào ngăn ngoại vi ($X_p/V_c$) sẽ làm **ước lượng quá cao (*overestimate*) tốc độ hấp thu ở giai đoạn đầu** và tạo ra phần đuôi giả tạo. Phương pháp *Modified Wagner-Nelson* được áp dụng khi có sự biến thiên thanh thải hoặc thể tích theo thời gian.
   2. **Loo-Riegelman (1968) / Proost (1985):** Bắt buộc phải có bộ hằng số vi mô ($k_{10}, k_{12}, k_{21}$) từ dữ liệu tĩnh mạch ở **Phân hệ 1**. Khắc phục triệt để sai số phân bố mô ngoại vi của Wagner-Nelson đối với thuốc 2 ngăn.
-  3. **Giải chập Số học (*Numerical Deconvolution* — Slide 11–14):** Là **phương pháp chuẩn vàng (*Gold Standard*) được US FDA (1997) và EMA khuyến nghị** vì không bị ràng buộc bởi giả thiết 1 hay 2 ngăn, làm việc trực tiếp với hàm đáp ứng xung đơn vị $c_{\delta}(t)$ bất kỳ.
+  3. **Giải chập Số học (*Numerical Deconvolution*):** Là **phương pháp chuẩn vàng (*Gold Standard*) được US FDA (1997) và EMA khuyến nghị** vì không bị ràng buộc bởi giả thiết 1 hay 2 ngăn, làm việc trực tiếp với hàm đáp ứng xung đơn vị $c_{\delta}(t)$ bất kỳ.
 - **Tại sao Giải chập Số học cần Điều chuẩn Tikhonov (*Tikhonov Regularization*)?**
   - Về mặt toán học, tích chập là phép làm trơn (*smoothing operator*), do đó phép giải chập ngược là một **bài toán ngược đặt không chỉnh (*ill-posed inverse problem*)**: một sai số định lượng sinh học rất nhỏ ($\pm 2 - 5\%$) trên $C_{oral}(t)$ sẽ bị khuếch đại thành dao động răng cưa cực lớn trên $R_{in}(t)$. Tham số điều chuẩn $\lambda > 0$ phạt đạo hàm bậc hai ($\|\mathbf{D}\mathbf{r}\|_2^2$) kết hợp ràng buộc không âm ($R_{in}(t) \ge 0$) giúp thu được hồ sơ tốc độ hấp thu trơn tru và khả dĩ về mặt sinh lý.
 - **Sự khác biệt Sống còn giữa $\%F(t)$ và $\%F_{abs}(t)$ khi xây dựng IVIVC:**
@@ -464,9 +464,9 @@ def _render_tab3_help(is_fullscreen: bool = False) -> None:
     with st.expander("3. Tóm tắt Lý thuyết & Tiêu chuẩn Pháp quy (Theory & Regulatory Criteria)", expanded=is_fullscreen):
         st.markdown(
             r"""
-- **Đánh giá Động học Hòa tan In Vitro & Thiết lập Điều kiện Thử theo Bài giảng (Slide 63 & 102):**
+- **Đánh giá Động học Hòa tan In Vitro & Thiết lập Điều kiện Thử:**
   - Khảo sát trên thiết bị chuẩn Dược điển (USP 1 Giỏ quay, USP 2 Cánh khuấy, USP 4 Dòng chảy qua buồng); môi trường pH sinh lý ($1.2, 4.5, 6.8$); bổ sung chất diện hoạt (SLS $\le 1-2\%$, Polysorbate 80) khi dược chất ít tan; sử dụng môi trường mô phỏng dịch sinh lý đường tiêu hóa (*Biorelevant Media: FaSSIF, FeSSIF*).
-- **Quy tắc Miễn thử Tương đương Sinh học In Vivo Dựa trên Công thức Bào chế Tỷ lệ (*Proportional Formulation Biowaiver*, Slide 42–46):**
+- **Quy tắc Miễn thử Tương đương Sinh học In Vivo Dựa trên Công thức Bào chế Tỷ lệ (*Proportional Formulation Biowaiver*):**
   - Cùng dạng bào chế, cùng nhà sản xuất và quy trình sản xuất, tương đương biểu đồ hòa tan *in vitro* giữa các hàm lượng.
   - Dược động học tuyến tính theo liều: Chênh lệch tỷ số $AUC/\text{Liều}$ giữa các hàm lượng không quá $25\%$. Nghiên cứu TĐSH thực hiện ở **hàm lượng cao nhất**, các hàm lượng thấp hơn được xem xét miễn thử *in vivo*.
   - *Quy định riêng theo dạng bào chế:*
@@ -475,11 +475,11 @@ def _render_tab3_help(is_fullscreen: bool = False) -> None:
     - Viên nang chứa hạt vi nang bao tan ở ruột: Tỷ lệ khối lượng trên số hạt phải tương đương.
     - Hệ trị liệu qua da (*Transdermal Patches*): Tỷ lệ tương ứng với diện tích bề mặt giải phóng có tác dụng.
     - Thuốc phối hợp cố định liều (FDC): Hoạt chất còn lại được xem như tá dược khi đánh giá hoạt chất đang xét.
-- **Chiến lược Miễn thử theo Cách Tiếp cận Phân cực (*Bracketing Approach* khi Dược động học Phi tuyến, Slide 47–48):**
+- **Chiến lược Miễn thử theo Cách Tiếp cận Phân cực (*Bracketing Approach* khi Dược động học Phi tuyến):**
   - Hấp thu tăng siêu tuyến tính (tăng nhiều hơn liều do bão hòa chuyển hóa bước 1 qua gan): Báo cáo thử TĐSH ở ít nhất **hàm lượng cao nhất**.
   - Hấp thu tăng dưới tuyến tính do bão hòa chất vận chuyển tích cực vào tế bào: Báo cáo thử TĐSH ở **hàm lượng thấp nhất** (vùng chất vận chuyển chưa bão hòa, nhạy nhất với sự khác biệt bào chế).
   - Hấp thu tăng dưới tuyến tính do hạn chế độ tan ở liều cao: Áp dụng phân cực (*Bracketing Design*) thử ở **cả 2 hàm lượng: cao nhất và thấp nhất**.
-- **Quy định Miễn thử TĐSH cho các Dạng Bào chế Đặc biệt (Slide 59–61):**
+- **Quy định Miễn thử TĐSH cho các Dạng Bào chế Đặc biệt:**
   - Viên ODT (rã nhanh trong miệng): Nếu HDSD chỉ dùng tại khoang miệng (không nuốt) và chứng minh hoạt chất không hấp thu tại miệng $\to$ miễn thử theo BCS; nếu nuốt cả viên hoặc dùng cả hai cách $\to$ phải thử BE lâm sàng.
   - Dung dịch uống: Miễn thử BE, trừ khi chứa tá dược ảnh hưởng đến nhu động ruột, độ tan *in vivo* hoặc tính thấm (sorbitol, mannitol...).
   - Thuốc tiêm: Dung dịch tiêm tĩnh mạch (IV) miễn thử; tiêm IM/SC nếu là dung dịch nước cùng loại và lượng tá dược, không ảnh hưởng độ nhớt; các hệ phân tán phức tạp (liposome, micelle nano, nhũ tương tiêm) bắt buộc phải thử BE.
@@ -575,14 +575,14 @@ def _render_tab4_help(is_fullscreen: bool = False) -> None:
     with st.expander("3. Tóm tắt Lý thuyết & Tiêu chuẩn Pháp quy (Theory & Regulatory Criteria)", expanded=is_fullscreen):
         st.markdown(
             r"""
-- **Nguyên lý Nền tảng của IVIVC theo Bài giảng (USP / FDA / EMA, Slide 97):**
+- **Nguyên lý Nền tảng của IVIVC (USP / FDA / EMA):**
   - $\text{Phương pháp In Vitro \& In Vivo Hợp lệ } \Longrightarrow \text{ Mô hình IVIVC Hợp lệ (Valid IVIVC)}$: Chỉ khi dữ liệu thử nghiệm hòa tan *in vitro* có tính phân biệt sinh dược học (*biorelevant*) và dữ liệu lâm sàng *in vivo* chuẩn xác thì mô hình tương quan mới có giá trị pháp lý.
-- **Mối liên hệ giữa Hệ thống Phân loại Sinh dược học (BCS) và Tỷ lệ Thành công IVIVC (Amidon et al. 1995, Swarbrick 2007, Slide 99):**
+- **Mối liên hệ giữa Hệ thống Phân loại Sinh dược học (BCS) và Tỷ lệ Thành công IVIVC (Amidon et al. 1995, Swarbrick 2007):**
   - *BCS Nhóm I (Độ tan cao, Tính thấm cao):* Dạng giải phóng kéo dài (ER) rất dễ đạt tương quan Mức A vì quá trình giải phóng dược chất khỏi viên là bước quyết định tốc độ duy nhất (*Rate-Limiting Step*).
   - *BCS Nhóm II (Độ tan thấp, Tính thấm cao):* Quá trình hòa tan quyết định tốc độ hấp thu; đạt được Mức A nếu thiết kế môi trường hòa tan có ý nghĩa sinh học (*Biorelevant Dissolution Media* như FaSSIF/FeSSIF).
   - *BCS Nhóm III (Độ tan cao, Tính thấm thấp):* Bước giới hạn là tính thấm qua màng ruột; khó thiết lập Mức A trừ khi dạng bào chế kiểm soát được thời gian lưu tại cửa sổ hấp thu.
   - *BCS Nhóm IV (Độ tan thấp, Tính thấm thấp):* Hầu như không thể thiết lập IVIVC.
-- **Phân loại và Giá trị Pháp quy của 4 Mức Tương quan IVIVC theo US FDA (1997) & Slide 100:**
+- **Phân loại và Giá trị Pháp quy của 4 Mức Tương quan IVIVC theo US FDA (1997):**
   1. **Mức A (*Level A Correlation*):** Tương quan điểm - điểm (*point-to-point*) giữa toàn bộ đường cong hòa tan *in vitro* và đường cong hấp thu *in vivo*. Khử tích chập tìm $\%F_{abs}(t)$ *in vivo* ($F_2$), so sánh với $\%F_{diss}(t)$ *in vitro* ($F_1$). **Đây là mức tương quan cao nhất và duy nhất cho phép dự đoán trực tiếp toàn bộ đường cong nồng độ máu $C_{plasma}(t)$** qua phép tích chập, dùng để xin miễn thử tương đương sinh học (*Biowaiver*) khi thay đổi quy mô sản xuất/thành phần tá dược (**SUPAC-MR**) và thiết lập giới hạn tiêu chuẩn hòa tan.
   2. **Mức B (*Level B Correlation*):** So sánh thời gian thống kê trung bình ($MDT_{vitro}$ với $MRT_{oral}$ hoặc $MAT_{vivo}$). **Hạn chế pháp quy:** Vì nhiều đường cong nồng độ máu có hình dạng rất khác nhau (nguy cơ quá liều $C_{max}$ hoặc thiếu liều) vẫn có thể có cùng một giá trị trung bình $MRT$, FDA **không cho phép dùng Mức B** để xin Biowaiver hay mở rộng tiêu chuẩn hòa tan.
   3. **Mức C (*Single & Multiple Level C*):**
@@ -678,7 +678,7 @@ def _render_tab5_help(is_fullscreen: bool = False) -> None:
     with st.expander("3. Tóm tắt Lý thuyết & Tiêu chuẩn Pháp quy (Theory & Regulatory Criteria)", expanded=is_fullscreen):
         st.markdown(
             r"""
-- **Quy trình Thẩm định Toàn diện IVIVC theo Bài giảng (Wang et al., 2009 & Swarbrick 2007, Slide 101, 109):**
+- **Quy trình Thẩm định Toàn diện IVIVC (Wang et al., 2009 & Swarbrick 2007):**
   - Chu trình thẩm định chuẩn gồm 5 bước khép kín: (1) Khử tích chập $C_{vivo}(t) \to \%F_{abs}(t)$, (2) Khớp mô hình tương quan Mức A (tuyến tính / phi tuyến kèm hiệu chỉnh Levy), (3) Tích chập xuôi (*Forward Convolution*) dự đoán nồng độ máu $C_{pred}(t)$, (4) Thẩm định nội (*Internal Predictability*) trên các công thức xây dựng mô hình, và (5) Thẩm định ngoại (*External Predictability*) trên công thức độc lập.
 - **Tại sao Phải Thẩm định bằng $C_{max}$ và $AUC$ Dự đoán qua Tích chập chứ không chỉ dựa vào $R^2$?**
   - Một phương trình hồi quy Level A có hệ số xác định $R^2 > 0.98$ trên đồ thị $\%F_{abs}$ vs. $\%F_{diss}$ **chưa chắc đã dự đoán chính xác nồng độ đỉnh $C_{max}$**, bởi vì $C_{max}$ phụ thuộc rất nhạy vào đạo hàm tốc độ hấp thu tức thời $R_{in}(t) = dA_{abs}/dt$. Do đó, US FDA (1997) bắt buộc phải chạy tích chập để khôi phục đường cong $C_{pred}(t)$ và kiểm định sai số $\%PE$ trên $C_{max}$ và $AUC$.
@@ -780,7 +780,7 @@ def _render_tab6_help(is_fullscreen: bool = False) -> None:
     with st.expander("3. Tóm tắt Lý thuyết & Tiêu chuẩn Pháp quy (Theory & Regulatory Criteria)", expanded=is_fullscreen):
         st.markdown(
             r"""
-- **Bốn Trụ cột Ứng dụng Thực tiễn của Mô hình IVIVC theo Bài giảng (Slide 98, 112):**
+- **Bốn Trụ cột Ứng dụng Thực tiễn của Mô hình IVIVC:**
   1. **Miễn thử sinh học (*Biowaiver*):** Dùng mô hình Level A thay thế thử nghiệm BE trên người khi thay đổi quy mô sản xuất, thiết bị, địa điểm hoặc tỷ lệ tá dược kiểm soát giải phóng theo quy chế SUPAC-MR (Level 3 Changes).
   2. **Xây dựng Tiêu chuẩn Kiểm nghiệm Độ hòa tan (*Setting Dissolution Specifications / Safe Space*):** Thiết lập dải chấp nhận độ hòa tan xuất xưởng có ý nghĩa sinh học (*Biorelevant Dissolution Limits*), đảm bảo mọi lô sản xuất nằm trong dải dung sai đều có $C_{max}$ và $AUC$ dự đoán chênh lệch $\le 20\%$.
   3. **Nghiên cứu & Phát triển Bào chế (R&D Formulation Development, Retig et al. 2008):** Hướng dẫn thiết kế công thức giải phóng biến đổi (CR/ER), tối ưu hóa tỷ lệ polyme cốt/màng bao để đường cong nồng độ máu đa liều nằm gọn trong cửa sổ trị liệu $[MEC, MTC]$, kiểm soát độ dao động $\%PTF$ và hệ số tích lũy $R_{ac}$.
@@ -898,34 +898,34 @@ def _render_tab7_help(is_fullscreen: bool = False) -> None:
     with st.expander("3. Tóm tắt Lý thuyết & Tiêu chuẩn Pháp quy (US FDA / EMA / ICH M13A)", expanded=is_fullscreen):
         st.markdown(
             r"""
-- **Khái niệm Cốt lõi & Tiêu chuẩn Lựa chọn Thuốc Đối chứng theo Bài giảng (Slides 16–24):**
+- **Khái niệm Cốt lõi & Tiêu chuẩn Lựa chọn Thuốc Đối chứng:**
   - *Thuốc Generic vs Thuốc Phát minh (Innovator) vs Thuốc Đối chứng (Comparator/Reference):* Thuốc đối chứng là thuốc phát minh hoặc thuốc đã cấp phép với đầy đủ dữ liệu an toàn, hiệu quả dùng làm chuẩn đối chiếu.
   - *Tương đương bào chế (*Pharmaceutical Equivalence*) vs Thế phẩm bào chế (*Pharmaceutical Alternatives*):* Cùng dược chất, cùng hàm lượng (mol), cùng dạng bào chế và đường dùng; thế phẩm khác nhau về dạng muối/este, hàm lượng hoặc dạng bào chế.
   - *Tiêu chuẩn lựa chọn thuốc đối chứng:* Ưu tiên danh mục Biệt dược gốc của Bộ Y tế Việt Nam, danh mục WHO Comparator List hoặc FDA Orange Book. Chênh lệch hàm lượng định lượng giữa thuốc Thử (T) và thuốc Đối chứng (R) không được vượt quá $5\%$ ($\le 5\%$).
-- **Thiết kế Nghiên cứu Lâm sàng Chuyên biệt cho từng Dạng Thuốc (Slides 25–28):**
+- **Thiết kế Nghiên cứu Lâm sàng Chuyên biệt cho từng Dạng Thuốc:**
   - *Thuốc MR (Giải phóng biến đổi):* Bắt buộc thực hiện ở cả 2 tình trạng **ĐÓI** và **NO** (do thức ăn ảnh hưởng mạnh tới thời gian lưu dạ dày và tương tác với khung polyme kiểm soát giải phóng).
   - *Thuốc IR (Giải phóng ngay):* Thực hiện ở tình trạng ĐÓI (trừ trường hợp thức ăn làm tăng hấp thu hoặc nhãn thuốc yêu cầu dùng sau ăn).
   - *Khoảng cách giữa các giai đoạn (Washout Period):* Bắt buộc $\ge 5 \times t_{1/2}$ để đảm bảo nồng độ thuốc của giai đoạn 1 đào thải $> 97\%$.
   - *Thiết kế song song (*Parallel*):* Bắt buộc cho thuốc có $t_{1/2}$ rất dài để tránh thời gian thử nghiệm kéo dài.
   - *Thiết kế lặp lại (*Replicate*):* Dành riêng cho thuốc dao động lớn (HVD) và thuốc có khoảng trị liệu hẹp (NTID).
-- **Yêu cầu Thẩm định Phân tích Sinh học & Quy định Đồng phân Đối quang (Slides 30–32):**
+- **Yêu cầu Thẩm định Phân tích Sinh học & Quy định Đồng phân Đối quang:**
   - Giới hạn định lượng dưới $LLOQ \le \frac{1}{20} \times C_{max}$ ($5\%$ của $C_{max}$).
   - Báo cáo phải nộp tối thiểu **$20\%$ sắc ký đồ đại diện** của các đối tượng tình nguyện.
   - *Quy định về Đồng phân đối quang (EMA & FDA):* Thường chỉ cần đo hỗn hợp racemic bằng phương pháp không quang học (*achiral assay*). Chỉ bắt buộc phân tích từng enantiomer riêng lẻ (*chiral assay*) khi: hai đồng phân có DĐH khác nhau, DLS khác nhau, hoạt tính chủ yếu thuộc đồng phân thiểu số (minor enantiomer) và có sự hấp thu phi tuyến làm thay đổi tỷ lệ nồng độ hai đồng phân theo tốc độ giải phóng.
-- **Tiêu chuẩn Loại bỏ Đối tượng Ngoại lai theo Hướng dẫn EMA (Slide 36):**
+- **Tiêu chuẩn Loại bỏ Đối tượng Ngoại lai theo Hướng dẫn EMA:**
   - Đối tượng có $AUC < 5\%$ so với AUC trung bình của thuốc Đối chiếu (R).
   - Đối tượng có nồng độ trước khi dùng thuốc (*non-zero baseline*) $> 5\% C_{max}$.
-- **Khung Phân tích Thống kê ABE theo Bài giảng & Phoenix WinNonlin (Slides 71–76):**
+- **Khung Phân tích Thống kê ABE & Thiết lập trong Phoenix WinNonlin:**
   - *Khung EMA:* Mô hình hiệu ứng cố định (*Fixed Effects*): `Sequence + Formulation + Period + Subject(Sequence)`, không có hiệu ứng ngẫu nhiên; tính thủ công $CV_{intra}$ từ phương sai sai số dư $MS_{res}$; không so sánh $AUC_{0-\infty}$, so sánh $T_{max}$ phi tham số (nếu có ý nghĩa lâm sàng).
   - *Khung US FDA:* Mô hình hiệu ứng hỗn hợp: Fixed effects `Sequence + Formulation + Period`, Random effects `Subject(Sequence)` với Variance Components; tự động tính $CV$; bắt buộc so sánh $C_{max}, AUC_{0-t}, AUC_{0-\infty}$; không so sánh $T_{max}$.
-- **So sánh Thống kê Phi tham số cho $T_{max}$ (Slide 94):**
+- **So sánh Thống kê Phi tham số cho $T_{max}$:**
   - Thiết kế song song: Kiểm định tổng hạng Wilcoxon (*Wilcoxon Rank-Sum / Mann-Whitney U*).
   - Thiết kế chéo $2 \times 2$: Kiểm định dấu xếp hạng Wilcoxon (*Wilcoxon Signed-Rank Test*) hoặc phân tích hạng theo thời kỳ (*Koch's Non-parametric Rank Analysis*) bằng Phoenix WinNonlin Crossover Object.
   - Thiết kế lặp lại: US FDA khuyến nghị dùng **Partial AUC** (cắt tại trung vị $T_{max}$ của thuốc R) hoặc gói R `ARTool` (Aligned Rank Transform).
-- **Thiết kế Thích ứng Hai Giai đoạn (*Two-Stage Adaptive Design*, Slide 38):**
+- **Thiết kế Thích ứng Hai Giai đoạn (*Two-Stage Adaptive Design*):**
   - Giai đoạn 1: Nếu $Power_{TOST} < 80\%$, cho phép chuyển sang Giai đoạn 2 bổ sung số lượng người tình nguyện.
   - Để bảo toàn sai số loại I ($\alpha = 0.05$), khoảng tin cậy ở cả 2 giai đoạn được tính ở mức **$94.12\% \text{ CI}$** ($\alpha = 0.0294$) bằng thuật toán chuẩn trong R package `Power2Stage`.
-- **Population Bioequivalence (PBE) & Individual Bioequivalence (IBE) (Slides 89–93):**
+- **Population Bioequivalence (PBE) & Individual Bioequivalence (IBE):**
   - *PBE (Tương đương Quần thể):* Đánh giá tổng dao động trong quần thể, liên quan đến **khả năng kê đơn lần đầu (*Prescribability*)**.
   - *IBE (Tương đương Cá thể):* Đánh giá biến thiên nội cá thể và tương tác cá thể - công thức ($\sigma_D^2$), liên quan đến **khả năng chuyển đổi/thay thế thuốc đang điều trị (*Switchability*)**.
   - Phân loại scaling: *Reference scaling*, *Constant scaling*, và *Mixed scaling*.
