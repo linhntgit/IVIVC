@@ -1,13 +1,14 @@
 """
 Phân hệ 7 (Tab 7): Mô phỏng Thử nghiệm Tương đương Sinh học Ảo (Virtual Bioequivalence - VBE)
-Quy trình 7 bước tuần tự tích hợp trực tiếp với Mô hình IVIVC Mức A (Level A IVIVC) và Hàm Đáp ứng Xung (UIR):
-1. Nhập & Kiểm tra Dữ liệu Hòa tan In Vitro của Thuốc Đối chiếu (R) và Thuốc Thử nghiệm (T)
-2. Đánh giá Tương đồng Hòa tan bằng Hệ số f1 / f2 theo Chế độ Pháp quy (US FDA & EMA)
-3. Khớp Mô hình Động học Hòa tan Độc lập cho R và T (Weibull & Hill có ràng buộc vật lý)
-4. Thiết kế Nghiên cứu Tương đương Sinh học Ảo (2x2 Crossover, Parallel, Full/Partial Replicate & Phân tách Biến thiên)
-5. Mô phỏng Đường cong Nồng độ Huyết tương Cá thể C_plasma(t) thông qua Mô hình Level A IVIVC
-6. Phân tích Dược động học Không ngăn Cá thể (Individual Noncompartmental Analysis - NCA)
-7. Phân tích Thống kê Tương đương Sinh học Pháp quy (TOST 90% CI, EMA ABEL / FDA RSABE), Tính P(BE) Đa thử nghiệm & Báo cáo.
+Quy trình 5 bước tuần tự tích hợp trực tiếp với Mô hình IVIVC Mức A (Level A IVIVC) và Hàm Đáp ứng Xung (UIR):
+1. Dữ liệu & Đánh giá Hòa tan In Vitro của Thuốc Đối chiếu (R) và Thuốc Thử nghiệm (T):
+   - 1.1: Nhập & Kiểm tra Dữ liệu Hòa tan In Vitro (R & T)
+   - 1.2: Đánh giá Tương đồng Hòa tan bằng Hệ số f1 / f2 theo Chế độ Pháp quy (US FDA & EMA)
+   - 1.3: Khớp Mô hình Động học Hòa tan Độc lập cho R và T (6 mô hình có ràng buộc vật lý)
+2. Thiết kế Nghiên cứu Tương đương Sinh học Ảo (2x2 Crossover, Parallel, Full/Partial Replicate & Phân tách Biến thiên)
+3. Mô phỏng Đường cong Nồng độ Huyết tương Cá thể C_plasma(t) thông qua Mô hình Level A IVIVC
+4. Phân tích Dược động học Không ngăn Cá thể (Individual Noncompartmental Analysis - NCA)
+5. Phân tích Thống kê Tương đương Sinh học Pháp quy (TOST 90% CI, EMA ABEL / FDA RSABE), Tính P(BE) Đa thử nghiệm & Báo cáo.
 """
 
 import io
@@ -82,7 +83,7 @@ def _current_power_plan():
 
 
 def ensure_tab7_initialized() -> None:
-    """Đảm bảo toàn bộ kết quả 7 bước của Tab 7 luôn sẵn sàng ngay khi mở ứng dụng."""
+    """Đảm bảo toàn bộ kết quả của Tab 7 luôn sẵn sàng ngay khi mở ứng dụng."""
     ensure_tab4_calculated()
     ensure_tab5_validated()
 
@@ -95,12 +96,12 @@ def ensure_tab7_initialized() -> None:
 
 @calculation('vbe', memo=True)
 def run_full_vbe_pipeline(show_progress: bool = False) -> None:
-    """Thực thi tuần tự chuỗi 7 bước VBE và lưu kết quả vào st.session_state['vbe_stage']."""
+    """Thực thi tuần tự chuỗi tính toán VBE và lưu kết quả vào st.session_state['vbe_stage']."""
     ensure_tab4_calculated()
     ensure_tab5_validated()
     st.session_state.pop('_vbe_input_error', None)
 
-    # Bước 1: Kiểm tra dữ liệu hòa tan R & T
+    # Bước 1.1: Kiểm tra dữ liệu hòa tan R & T
     t_unit = st.session_state.get("vbe_diss_time_unit", "Giờ (h)")
     df_indiv = st.session_state.get("df_vbe_indiv_units", None)
     val_res = validate_and_prepare_vbe_dissolution(
@@ -115,7 +116,7 @@ def run_full_vbe_pipeline(show_progress: bool = False) -> None:
 
     df_clean = val_res["df_clean"]
 
-    # Bước 2: So sánh f1 / f2 theo FDA hoặc EMA
+    # Bước 1.2: So sánh f1 / f2 theo FDA hoặc EMA
     reg_mode = st.session_state.get("vbe_regulatory_mode", REGULATORY_AUTHORITIES[0])
     use_85_rule = bool(st.session_state.get("vbe_f2_apply_85_rule", True))
     f1f2_res = evaluate_regulatory_f1_f2(
@@ -127,7 +128,7 @@ def run_full_vbe_pipeline(show_progress: bool = False) -> None:
         seed=int(st.session_state.get("vbe_random_seed", 2026)),
     )
 
-    # Bước 3: Khớp mô hình Weibull và Hill cho R & T
+    # Bước 1.3: Khớp 6 mô hình động học hòa tan cho R & T
     allow_lag = bool(st.session_state.get("vbe_fit_allow_lag", False))
     weight_mode = str(st.session_state.get("vbe_fit_weighting", "Uniform (OLS)"))
     fit_res = fit_vbe_dissolution_models(
@@ -145,7 +146,7 @@ def run_full_vbe_pipeline(show_progress: bool = False) -> None:
     r_model_info = fit_res["R"]["models"].get(r_m_name, fit_res["R"]["models"]["Weibull"])
     t_model_info = fit_res["T"]["models"].get(t_m_name, fit_res["T"]["models"]["Weibull"])
 
-    # Bước 4: Thiết kế nghiên cứu & kiểm tra tính khả dụng của IVIVC
+    # Bước 2: Thiết kế nghiên cứu & kiểm tra tính khả dụng của IVIVC
     n_subj = int(st.session_state.get("vbe_n_subjects", 24))
     design_name = str(st.session_state.get("vbe_study_design", STUDY_DESIGN_OPTIONS[0]))
     alloc_str = str(st.session_state.get("vbe_allocation_ratio", "1:1"))
@@ -180,7 +181,7 @@ def run_full_vbe_pipeline(show_progress: bool = False) -> None:
         }
         return
 
-    # Bước 5: Mô phỏng C_plasma cá thể qua Level A IVIVC
+    # Bước 3: Mô phỏng C_plasma cá thể qua Level A IVIVC
     n_trials = int(st.session_state.get("vbe_n_trials", 10))
     dose_mg = float(st.session_state.get("vbe_dose_mg", 100.0))
     cv_intra = float(st.session_state.get("vbe_cv_intra_pct", 12.0))
@@ -244,7 +245,7 @@ def run_full_vbe_pipeline(show_progress: bool = False) -> None:
     if prog_bar is not None:
         prog_bar.empty()
 
-    # Bước 6: Phân tích NCA cho từng hồ sơ cá thể
+    # Bước 4: Phân tích NCA cho từng hồ sơ cá thể
     nca_method = str(st.session_state.get("vbe_nca_method", "Linear-Up / Log-Down"))
     lloq_val = float(st.session_state.get("vbe_lloq", 0.0))
     nca_df = compute_vbe_individual_nca(
@@ -253,7 +254,7 @@ def run_full_vbe_pipeline(show_progress: bool = False) -> None:
         lloq=lloq_val,
     )
 
-    # Bước 7: Phân tích thống kê BE pháp quy & tính P(BE)
+    # Bước 5: Phân tích thống kê BE pháp quy & tính P(BE)
     dosage_type = str(st.session_state.get("vbe_dosage_form_type", "Modified-Release (MR - Giải phóng biến đổi)"))
     enable_hvd = bool(st.session_state.get("vbe_enable_rsabe_hvd", False))
     is_nti = bool(st.session_state.get("vbe_is_nti_drug", False))
@@ -307,34 +308,34 @@ def render_tab7() -> None:
 
     st.markdown("## 🧬 Phân hệ 7: Mô phỏng Thử nghiệm Tương đương Sinh học Ảo (Virtual Bioequivalence - VBE)")
     st.caption(
-        "Quy trình đầu - cuối (End-to-End Workflow) từ dữ liệu hòa tan của 2 sản phẩm mới (**Thuốc Đối chiếu — R** và **Thuốc Thử nghiệm — T**) "
-        "→ Đánh giá $f_1/f_2$ theo chuẩn **US FDA / EMA** → Khớp 6 mô hình hòa tan (**Weibull, Hill, Wagner, Korsmeyer-Peppas, Higuchi, Makoid-Banakar**) → Sinh hồ sơ cá thể qua **Mô hình Level A IVIVC** "
-        "→ Phân tích **NCA** → Đánh giá thống kê **TOST 90% CI / RSABE (ICH M13A, FDA, EMA)** và ước lượng **Xác suất Thành công $P(\\text{BE})$**."
+        "Quy trình 5 bước đầu - cuối (End-to-End Workflow): **Bước 1:** Dữ liệu hòa tan (**R** & **T**), đánh giá $f_1/f_2$ (**US FDA / EMA**) và khớp 6 mô hình động học hòa tan (**Weibull, Hill, Wagner, Korsmeyer-Peppas, Higuchi, Makoid-Banakar**) "
+        "→ **Bước 2:** Thiết kế nghiên cứu VBE & cấu hình biến thiên → **Bước 3:** Sinh hồ sơ cá thể $C_{\\text{plasma}}(t)$ qua **Mô hình Level A IVIVC** "
+        "→ **Bước 4:** Phân tích **NCA** cá thể → **Bước 5:** Đánh giá thống kê **TOST 90% CI / RSABE (ICH M13A, FDA, EMA)** và ước lượng **Xác suất Thành công $P(\\text{BE})$**."
     )
 
-    # Thanh trạng thái tổng quan 7 bước
+    # Thanh trạng thái tổng quan 5 bước
     if vbe.get("is_ready", False):
         f1f2 = vbe["step2_f1f2"]
         be_st = vbe["step7_be_stats"]
         app_chk = vbe["step5_applicability"]
         top_m1, top_m2, top_m3, top_m4 = st.columns(4)
         top_m1.metric(
-            "1–2. Dữ liệu & Hệ số f1 / f2",
+            "1a. Dữ liệu & Hệ số f1 / f2",
             f"f2 = {f1f2['f2']:.2f} | f1 = {f1f2['f1']:.2f}",
             f1f2["status_code"],
         )
         top_m2.metric(
-            "3. Mô hình Hòa tan R & T",
+            "1b. Mô hình Hòa tan R & T",
             f"R: {vbe['selected_model_R_name']} | T: {vbe['selected_model_T_name']}",
             f"R²(R)={vbe['r_model_info']['R2']:.4f}, R²(T)={vbe['t_model_info']['R2']:.4f}",
         )
         top_m3.metric(
-            "4–5. Thiết kế & Mô hình IVIVC",
+            "2–3. Thiết kế & Mô hình IVIVC",
             f"N = {vbe['step4_design']['n_subjects']} ({vbe['step4_design']['study_design'].split('(')[0].strip()})",
             app_chk["validation_status"],
         )
         top_m4.metric(
-            "6–7. Xác suất Tương đương Sinh học P(BE)",
+            "4–5. Xác suất Tương đương Sinh học P(BE)",
             f"P(BE) = {be_st['P_BE_pct']:.1f}%",
             f"Đạt {be_st['n_passing']}/{be_st['n_evaluable']} thử nghiệm (95% CI: {be_st['P_BE_ci95_low']:.1f}–{be_st['P_BE_ci95_high']:.1f}%)",
         )
@@ -347,21 +348,30 @@ def render_tab7() -> None:
 
     sub_tabs = st.tabs(
         [
-            "📥 Bước 1: Dữ liệu Hòa tan (R & T)",
-            "⚖️ Bước 2: So sánh f1 / f2 (FDA & EMA)",
-            "📈 Bước 3: Khớp Mô hình Hòa tan (6 Mô hình)",
-            "🗂️ Bước 4: Thiết kế Nghiên cứu VBE",
-            "🧪 Bước 5: Mô phỏng C_plasma Cá thể",
-            "📐 Bước 6: Phân tích NCA Cá thể",
-            "📊 Bước 7: Thống kê BE, P(BE) & Báo cáo",
+            "📥 Bước 1: Dữ liệu & Đánh giá Hòa tan In Vitro (R & T)",
+            "🗂️ Bước 2: Thiết kế Nghiên cứu VBE",
+            "🧪 Bước 3: Mô phỏng C_plasma Cá thể",
+            "📐 Bước 4: Phân tích NCA Cá thể",
+            "📊 Bước 5: Thống kê BE, P(BE) & Báo cáo",
         ]
     )
 
     # ==========================================================================
-    # BƯỚC 1: NHẬP & KIỂM TRA DỮ LIỆU HÒA TAN (R & T)
+    # BƯỚC 1: DỮ LIỆU & ĐÁNH GIÁ HÒA TAN IN VITRO (R & T)
+    # (Tích hợp: 1.1 Nhập dữ liệu R & T | 1.2 So sánh f1/f2 | 1.3 Khớp 6 mô hình)
     # ==========================================================================
     with sub_tabs[0]:
-        st.markdown("#### 📥 Bước 1: Nhập & Kiểm tra Dữ liệu Hòa tan In Vitro của Thuốc Đối chiếu (R) và Thuốc Thử nghiệm (T)")
+        st.markdown("#### 📥 Bước 1: Dữ liệu & Đánh giá Hòa tan In Vitro của Thuốc Đối chiếu (R) và Thuốc Thử nghiệm (T)")
+        st.caption(
+            "Thực hiện liền mạch 3 tác vụ *in vitro* cốt lõi: **(1.1)** Nhập và kiểm tra toàn vẹn dữ liệu hòa tan của R & T → "
+            "**(1.2)** Đánh giá tương đồng đường cong hòa tan qua hệ số $f_1 / f_2$ theo chuẩn US FDA & EMA → "
+            "**(1.3)** Khớp độc lập 6 mô hình động học hòa tan để truyền vào mô hình Level A IVIVC."
+        )
+
+        # ----------------------------------------------------------------------
+        # PHÂN MỤC 1.1: NHẬP & KIỂM TRA DỮ LIỆU HÒA TAN IN VITRO (R & T)
+        # ----------------------------------------------------------------------
+        st.markdown("##### 1️⃣ 1.1: Nhập & Kiểm tra Dữ liệu Hòa tan In Vitro (R & T)")
         st.info(
             "📌 **Quy tắc toàn vẹn dữ liệu:** Người dùng nhập giá trị **Trung bình (Mean %)**, **Hệ số biến thiên (CV %)** và **Số viên thử (n)** "
             "tại từng thời điểm. Hệ thống tự động tính $SD = \\text{Mean} \\times \\text{CV} / 100$ và bảo toàn nguyên vẹn số liệu thực nghiệm gốc."
@@ -389,6 +399,7 @@ def render_tab7() -> None:
         with s1_c4:
             if st.button("🚀 Cập nhật & Chạy Chuỗi VBE", type="primary", width="stretch", key="btn_vbe_run_s1"):
                 run_full_vbe_pipeline(show_progress=True)
+                vbe = st.session_state["vbe_stage"]
                 st.toast("Đã cập nhật dữ liệu hòa tan và chạy lại toàn bộ chuỗi mô phỏng VBE!", icon="✅")
 
         with st.expander("🧪 Thông tin Điều kiện Thử nghiệm Hòa tan & Nạp Tệp CSV/Excel hoặc Dữ liệu Từng viên (Tùy chọn)", expanded=False):
@@ -495,6 +506,7 @@ def render_tab7() -> None:
                 min_rows=3,
                 on_commit=lambda: run_full_vbe_pipeline(show_progress=False),
             )
+            vbe = st.session_state["vbe_stage"]
 
         val_res = validate_and_prepare_vbe_dissolution(
             df_input=st.session_state["df_vbe_diss"],
@@ -546,11 +558,12 @@ def render_tab7() -> None:
                 style_plotly_figure(fig_s1, height=380, legend_y=-0.22, bottom_margin=75)
                 st.plotly_chart(fig_s1, width="stretch")
 
-    # ==========================================================================
-    # BƯỚC 2: SO SÁNH TƯƠNG ĐỒNG HÒA TAN BẰNG f1 VÀ f2 (FDA & EMA)
-    # ==========================================================================
-    with sub_tabs[1]:
-        st.markdown("#### ⚖️ Bước 2: Đánh giá Tương đồng Đường cong Hòa tan bằng Hệ số f1 và f2 (US FDA & EMA)")
+        st.divider()
+
+        # ----------------------------------------------------------------------
+        # PHÂN MỤC 1.2: ĐÁNH GIÁ TƯƠNG ĐỒNG HÒA TAN BẰNG f1 VÀ f2 (FDA & EMA)
+        # ----------------------------------------------------------------------
+        st.markdown("##### 2️⃣ 1.2: Đánh giá Tương đồng Đường cong Hòa tan bằng Hệ số f1 và f2 (US FDA & EMA)")
         st.warning(
             "⚠️ **Lưu ý Khoa học & Pháp quy Quan trọng:** Tương đồng hòa tan *in vitro* ($f_2 \\ge 50$) và Tương đương sinh học *in vivo* (BE) "
             "là hai kết luận khác nhau. Hệ thống tuyệt đối không đồng nhất $f_2 \\ge 50$ với khẳng định đạt BE lâm sàng."
@@ -634,11 +647,12 @@ def render_tab7() -> None:
                     hide_index=True,
                 )
 
-    # ==========================================================================
-    # BƯỚC 3: KHỚP MÔ HÌNH ĐỘNG HỌC HÒA TAN (6 MÔ HÌNH) CHO R VÀ T
-    # ==========================================================================
-    with sub_tabs[2]:
-        st.markdown("#### 📈 Bước 3: Khớp Mô hình Động học Hòa tan Độc lập cho R và T (6 Mô hình)")
+        st.divider()
+
+        # ----------------------------------------------------------------------
+        # PHÂN MỤC 1.3: KHỚP MÔ HÌNH ĐỘNG HỌC HÒA TAN (6 MÔ HÌNH) CHO R VÀ T
+        # ----------------------------------------------------------------------
+        st.markdown("##### 3️⃣ 1.3: Khớp Mô hình Động học Hòa tan Độc lập cho R và T (6 Mô hình)")
         st.caption(
             "Khớp độc lập đường cong hòa tan của **Reference (R)** và **Test (T)** bằng 6 phương trình động học hòa tan có ràng buộc vật lý: "
             "**Weibull, Hill (Sigmoid Emax), Wagner (Bậc 1), Korsmeyer-Peppas, Higuchi, Makoid-Banakar**. "
@@ -815,14 +829,14 @@ def render_tab7() -> None:
             st.plotly_chart(fig_fit, width="stretch")
 
     # ==========================================================================
-    # BƯỚC 4: THIẾT KẾ NGHIÊN CỨU TƯƠNG ĐƯƠNG SINH HỌC ẢO (VIRTUAL BE DESIGN)
+    # BƯỚC 2: THIẾT KẾ NGHIÊN CỨU TƯƠNG ĐƯƠNG SINH HỌC ẢO (VIRTUAL BE DESIGN)
     # ==========================================================================
-    with sub_tabs[3]:
-        st.markdown("#### 🗂️ Bước 4: Thiết kế Nghiên cứu Tương đương Sinh học Ảo & Cấu hình Các Nguồn Biến thiên")
+    with sub_tabs[1]:
+        st.markdown("#### 🗂️ Bước 2: Thiết kế Nghiên cứu Tương đương Sinh học Ảo & Cấu hình Các Nguồn Biến thiên")
         # ======================================================================
-        # 4.1: XÁC ĐỊNH CỠ MẪU & POWER TOST MỤC TIÊU (SAMPLE SIZE PLANNING)
+        # 2.1: XÁC ĐỊNH CỠ MẪU & POWER TOST MỤC TIÊU (SAMPLE SIZE PLANNING)
         # ======================================================================
-        st.markdown("##### 1️⃣ Xác định Cỡ Mẫu & Power TOST Mục Tiêu (Live Sample Size Calculator)")
+        st.markdown("##### 1️⃣ 2.1: Xác định Cỡ Mẫu & Power TOST Mục Tiêu (Live Sample Size Calculator)")
         st.caption("⚡ Bảng tính tự động cập nhật thời gian thực (Live Calculator) theo chuẩn FDA / EMA / ICH M13A ngay khi bạn thay đổi các giả định pilot.")
 
         p_r1c1, p_r1c2, p_r1c3, p_r1c4 = st.columns(4, vertical_alignment="bottom")
@@ -1042,9 +1056,9 @@ def render_tab7() -> None:
         st.divider()
 
         # ======================================================================
-        # 4.2: THIẾT LẬP NGHIÊN CỨU & TẠO SƠ ĐỒ PHÂN BỔ (STUDY SETUP & RANDOMIZATION)
+        # 2.2: THIẾT LẬP NGHIÊN CỨU & TẠO SƠ ĐỒ PHÂN BỔ (STUDY SETUP & RANDOMIZATION)
         # ======================================================================
-        st.markdown("##### 2️⃣ Thiết lập Phác đồ Nghiên cứu & Tạo Sơ đồ Phân bổ (Randomization Schedule)")
+        st.markdown("##### 2️⃣ 2.2: Thiết lập Phác đồ Nghiên cứu & Tạo Sơ đồ Phân bổ (Randomization Schedule)")
         st.caption("Khởi tạo danh sách phân bổ ngẫu nhiên người tình nguyện vào các trình tự và giai đoạn thử nghiệm lâm sàng.")
 
         d_r1c1, d_r1c2, d_r1c3, d_r1c4 = st.columns(4, vertical_alignment="bottom")
@@ -1180,9 +1194,9 @@ def render_tab7() -> None:
         st.divider()
 
         # ======================================================================
-        # 4.3: CẤU HÌNH BIẾN THIÊN & KHỞI CHẠY MÔ PHỎNG VBE (SIMULATION ENGINE)
+        # 2.3: CẤU HÌNH BIẾN THIÊN & KHỞI CHẠY MÔ PHỎNG VBE (SIMULATION ENGINE)
         # ======================================================================
-        st.markdown("##### 3️⃣ Cấu hình Các Nguồn Biến thiên & Khởi chạy Mô phỏng VBE")
+        st.markdown("##### 3️⃣ 2.3: Cấu hình Các Nguồn Biến thiên & Khởi chạy Mô phỏng VBE")
         st.caption("Cấu hình các thành phần phương sai sinh học (BSV, WSV, Nhiễu định lượng) và khởi chạy thử nghiệm ảo qua Level A IVIVC.")
         st.info(
             "💡 **Nguyên tắc Tách biệt 3 Nguồn Biến thiên (Variance Segregation):** \n"
@@ -1282,10 +1296,10 @@ def render_tab7() -> None:
             )
 
     # ==========================================================================
-    # BƯỚC 5: MÔ PHỎNG ĐƯỜNG CONG CPLASMA CÁ THỂ QUA MÔ HÌNH LEVEL A IVIVC
+    # BƯỚC 3: MÔ PHỎNG ĐƯỜNG CONG CPLASMA CÁ THỂ QUA MÔ HÌNH LEVEL A IVIVC
     # ==========================================================================
-    with sub_tabs[4]:
-        st.markdown(r"#### 🧪 Bước 5: Mô phỏng Nồng độ Huyết tương Cá thể $C_{\mathrm{plasma}}(t)$ qua Chuỗi Tích chập IVIVC Mức A")
+    with sub_tabs[2]:
+        st.markdown(r"#### 🧪 Bước 3: Mô phỏng Nồng độ Huyết tương Cá thể $C_{\mathrm{plasma}}(t)$ qua Chuỗi Tích chập IVIVC Mức A")
         if vbe.get("is_ready", False):
             app_chk = vbe["step5_applicability"]
             locked_ivivc = st.session_state["locked_ivivc_model"]
@@ -1420,8 +1434,8 @@ def render_tab7() -> None:
                 n_req_trials = int(st.session_state.get("vbe_n_trials", 20))
                 st.info(
                     f"💡 **Tối ưu hóa Bộ nhớ RAM & Hiệu năng Giao diện (Memory & Rendering Optimization):**\n\n"
-                    f"- Hệ thống đã mô phỏng đầy đủ **{n_req_trials} thử nghiệm lâm sàng ảo** để tính toán toàn diện các thông số PK ($C_{{\\max}}, AUC_{{0-t}}, AUC_{{0-\\infty}}$) và xác định xác suất $P(\\mathrm{{BE}})$ ở Bước 6 & Bước 7.\n"
-                    f"- Nhằm đảm bảo trình duyệt không bị quá tải bộ nhớ RAM khi kết xuất hàng chục nghìn điểm nồng độ theo thời gian, Bước 5 lưu trữ và trực quan hóa chi tiết hồ sơ nồng độ từng mốc thời gian ($C_{{\\mathrm{{plasma}}}}(t)$) cho **{len(trials_avail)} thử nghiệm đầu tiên (Trial 1 – {len(trials_avail)})**."
+                    f"- Hệ thống đã mô phỏng đầy đủ **{n_req_trials} thử nghiệm lâm sàng ảo** để tính toán toàn diện các thông số PK ($C_{{\\max}}, AUC_{{0-t}}, AUC_{{0-\\infty}}$) và xác định xác suất $P(\\mathrm{{BE}})$ ở Bước 4 & Bước 5.\n"
+                    f"- Nhằm đảm bảo trình duyệt không bị quá tải bộ nhớ RAM khi kết xuất hàng chục nghìn điểm nồng độ theo thời gian, Bước 3 lưu trữ và trực quan hóa chi tiết hồ sơ nồng độ từng mốc thời gian ($C_{{\\mathrm{{plasma}}}}(t)$) cho **{len(trials_avail)} thử nghiệm đầu tiên (Trial 1 – {len(trials_avail)})**."
                 )
                 f_c1, f_c2, f_c3 = st.columns([0.35, 0.35, 0.30], vertical_alignment="bottom")
                 with f_c1:
@@ -1430,7 +1444,7 @@ def render_tab7() -> None:
                         options=["Tất cả các thử nghiệm được lưu"] + [f"Trial #{t}" for t in trials_avail],
                         index=1 if 1 in trials_avail else 0,
                         key="ui_vbe_cp_trial_filter",
-                        help=f"Lưu trữ chi tiết {len(trials_avail)} trials đầu tiên để tối ưu hóa hiệu năng bộ nhớ RAM trình duyệt. Toàn bộ {n_req_trials} trials đều được phân tích đầy đủ ở Bước 6 & 7."
+                        help=f"Lưu trữ chi tiết {len(trials_avail)} trials đầu tiên để tối ưu hóa hiệu năng bộ nhớ RAM trình duyệt. Toàn bộ {n_req_trials} trials đều được phân tích đầy đủ ở Bước 4 & 5."
                     )
                 with f_c2:
                     subjs_avail = sorted([str(s) for s in cp_df["Subject"].unique()])
@@ -1480,10 +1494,10 @@ def render_tab7() -> None:
                 st.info("Chưa có dữ liệu nồng độ huyết tương mô phỏng.")
 
     # ==========================================================================
-    # BƯỚC 6: PHÂN TÍCH DƯỢC ĐỘNG HỌC KHÔNG NGĂN CÁ THỂ (INDIVIDUAL NCA)
+    # BƯỚC 4: PHÂN TÍCH DƯỢC ĐỘNG HỌC KHÔNG NGĂN CÁ THỂ (INDIVIDUAL NCA)
     # ==========================================================================
-    with sub_tabs[5]:
-        st.markdown("#### 📐 Bước 6: Phân tích Dược động học Không ngăn (NCA) cho Từng Hồ sơ Cá thể")
+    with sub_tabs[3]:
+        st.markdown("#### 📐 Bước 4: Phân tích Dược động học Không ngăn (NCA) cho Từng Hồ sơ Cá thể")
         nca_c1, nca_c2, nca_c3 = st.columns([1.4, 1.0, 1.0], vertical_alignment="bottom")
         with nca_c1:
             nca_opts = ["Linear-Up / Log-Down", "Linear Trapezoidal (Hình thang tuyến tính)"]
@@ -1565,10 +1579,10 @@ def render_tab7() -> None:
             )
 
     # ==========================================================================
-    # BƯỚC 7: PHÂN TÍCH THỐNG KÊ BE PHÁP QUY, XÁC SUẤT P(BE) & BÁO CÁO
+    # BƯỚC 5: PHÂN TÍCH THỐNG KÊ BE PHÁP QUY, XÁC SUẤT P(BE) & BÁO CÁO
     # ==========================================================================
-    with sub_tabs[6]:
-        st.markdown("#### 📊 Bước 7: Phân tích Thống kê Tương đương Sinh học Pháp quy (FDA / EMA / ICH M13A) & Xác suất P(BE)")
+    with sub_tabs[4]:
+        st.markdown("#### 📊 Bước 5: Phân tích Thống kê Tương đương Sinh học Pháp quy (FDA / EMA / ICH M13A) & Xác suất P(BE)")
         st.warning(
             "📌 **Lưu ý Giải thích Kết quả P(BE):** Xác suất $P(\\text{BE})$ là ước lượng xác suất dựa trên mô phỏng dưới các giả định của mô hình IVIVC và phân bố biến thiên, "
             "không phải bằng chứng lâm sàng trực tiếp thay thế cho kết quả thử nghiệm lâm sàng thực tế. Một thử nghiệm đơn lẻ đạt không đồng nghĩa toàn bộ dự án đạt nếu $P(\\text{BE})$ tổng hợp thấp."

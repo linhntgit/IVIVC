@@ -1024,12 +1024,12 @@ def _render_tab7_help(is_fullscreen: bool = False) -> None:
     with st.container(border=True):
         st.markdown("🎯 **Trạng thái Ngữ cảnh Thực hành Phân hệ 7 (Live Workspace Diagnostics):**")
         st.markdown(
-            f"- **Thiết kế lâm sàng ảo (Bước 4):** `{study_design}` | **Quy tắc NCA cá thể (Bước 6):** `{nca_method}`\n"
-            f"- **Khung Pháp quy Đánh giá BE (Bước 7):** `{reg_mode}`"
+            f"- **Thiết kế lâm sàng ảo (Bước 2):** `{study_design}` | **Quy tắc NCA cá thể (Bước 4):** `{nca_method}`\n"
+            f"- **Khung Pháp quy Đánh giá BE (Bước 5):** `{reg_mode}`"
         )
         if needs_replicate and not is_replicate:
             st.caption(
-                "⚠️ **Cảnh báo Tương thích Thiết kế & Pháp quy:** Bạn đang chọn chế độ quy chiếu phương sai (`RSABE / ABEL / NTI`) nhưng thiết kế nghiên cứu chưa phải là thiết kế lặp lại (*Replicate*). Để ước lượng được độ lệch chuẩn nội cá thể của riêng thuốc Đối chiếu ($s_{WR}, CV_{WR}$), hãy chuyển Thiết kế ở Bước 4 sang **3-Way Partial Replicate** hoặc **4-Way Full Replicate**."
+                "⚠️ **Cảnh báo Tương thích Thiết kế & Pháp quy:** Bạn đang chọn chế độ quy chiếu phương sai (`RSABE / ABEL / NTI`) nhưng thiết kế nghiên cứu chưa phải là thiết kế lặp lại (*Replicate*). Để ước lượng được độ lệch chuẩn nội cá thể của riêng thuốc Đối chiếu ($s_{WR}, CV_{WR}$), hãy chuyển Thiết kế ở Bước 2 sang **3-Way Partial Replicate** hoặc **4-Way Full Replicate**."
             )
         elif is_replicate:
             st.caption(
@@ -1112,13 +1112,13 @@ def _render_tab7_help(is_fullscreen: bool = False) -> None:
         st.markdown(
             f"""
 - **❓ Câu hỏi Thực nghiệm & Tư duy Phản biện (Cấu hình hiện tại: `{study_design}` | `{reg_mode}`):**
-  1. *Tại Bước 4, hãy thử bật và tắt hộp kiểm `Khấu trừ phần biến thiên hòa tan khỏi tổng CV nội cá thể` ($\\sigma_{{WSV,sys}}^2 = \\sigma_{{WSV,tot}}^2 - \\sigma_{{diss}}^2$): Tại sao nếu không khấu trừ, phương sai nội cá thể $CV_{{intra}}$ thu được trong bảng ANOVA ở Bước 7 lại bị đội lên cao hơn giá trị $CV_{{intra}}$ mục tiêu mà bạn đã nhập?*
-  2. *Khi dược chất có $CV_{{intra}} = 38\\%$ (Thuốc biến thiên cao — HVD), hãy chuyển Thiết kế ở Bước 4 sang `4-Way Full Replicate (TRTR / RTRT)` và so sánh kết quả ở Bước 7 giữa 3 chế độ: `Average BE`, `EMA ABEL` và `US FDA RSABE`. Tại sao cỡ mẫu cần thiết để đạt xác suất thành công $P(\\text{{BE}}) \\ge 80\\%$ lại giảm đáng kể khi áp dụng RSABE/ABEL?*
-  3. *Quan sát Bảng ANOVA ở Bước 7: Tại sao trong thiết kế chéo (`Crossover`), biến thiên liên cá thể lớn ($CV_{{inter}} = 40 - 50\\%$) chỉ làm tăng $MS_{{subj(seq)}}$ nhưng hoàn toàn không làm rộng khoảng tin cậy $90\\%\\text{{ CI}}$ của tỷ số GMR, trong khi nếu chuyển sang thiết kế `Parallel (Song song)` thì $90\\%\\text{{ CI}}$ lập tức bị giãn rộng và trượt BE?*
-  4. *Kiểm tra bảng Phân tích Độ nhạy Outlier ($|r_i| > 3.0$) và Ước lượng Hodges-Lehmann cho $T_{{max}}$ ở Bước 7: Tại sao $T_{{max}}$ không được biến đổi lôgarit và đưa vào mô hình ANOVA tham số như $C_{{max}}$ và $AUC$?*
+  1. *Tại Bước 2, hãy thử bật và tắt hộp kiểm `Khấu trừ phần biến thiên hòa tan khỏi tổng CV nội cá thể` ($\\sigma_{{WSV,sys}}^2 = \\sigma_{{WSV,tot}}^2 - \\sigma_{{diss}}^2$): Tại sao nếu không khấu trừ, phương sai nội cá thể $CV_{{intra}}$ thu được trong bảng ANOVA ở Bước 5 lại bị đội lên cao hơn giá trị $CV_{{intra}}$ mục tiêu mà bạn đã nhập?*
+  2. *Khi dược chất có $CV_{{intra}} = 38\\%$ (Thuốc biến thiên cao — HVD), hãy chuyển Thiết kế ở Bước 2 sang `4-Way Full Replicate (TRTR / RTRT)` và so sánh kết quả ở Bước 5 giữa 3 chế độ: `Average BE`, `EMA ABEL` và `US FDA RSABE`. Tại sao cỡ mẫu cần thiết để đạt xác suất thành công $P(\\text{{BE}}) \\ge 80\\%$ lại giảm đáng kể khi áp dụng RSABE/ABEL?*
+  3. *Quan sát Bảng ANOVA ở Bước 5: Tại sao trong thiết kế chéo (`Crossover`), biến thiên liên cá thể lớn ($CV_{{inter}} = 40 - 50\\%$) chỉ làm tăng $MS_{{subj(seq)}}$ nhưng hoàn toàn không làm rộng khoảng tin cậy $90\\%\\text{{ CI}}$ của tỷ số GMR, trong khi nếu chuyển sang thiết kế `Parallel (Song song)` thì $90\\%\\text{{ CI}}$ lập tức bị giãn rộng và trượt BE?*
+  4. *Kiểm tra bảng Phân tích Độ nhạy Outlier ($|r_i| > 3.0$) và Ước lượng Hodges-Lehmann cho $T_{{max}}$ ở Bước 5: Tại sao $T_{{max}}$ không được biến đổi lôgarit và đưa vào mô hình ANOVA tham số như $C_{{max}}$ và $AUC$?*
 - **🔬 Chủ đề Nghiên cứu Chuyên sâu Gợi ý cho Nghiên cứu sinh Tiến sĩ:**
   - **Xấp xỉ Howe – Cornish-Fisher (Howe 1974) cho Cận trên 95% của Tiêu chuẩn RSABE & NTI (US FDA):** Cách xây dựng khoảng tin cậy chính xác cho tổ hợp tuyến tính các thành phần phương sai $\\eta = (\\bar{{Y}}_T - \\bar{{Y}}_R)^2 - \\theta_s s_{{WR}}^2 \\le 0$.
-  - **Thiết kế Thích ứng Hai Giai đoạn (*Two-Stage Sequential Adaptive Design — Potvin et al. 2008 & ICH M13A*):** Cách kiểm soát sai số loại I tổng thể (*Familywise Type I Error Rate* $\\alpha \\le 0.05$) thông qua mức ý nghĩa hiệu chỉnh Pocock $\\alpha_{adj} = 0.0294$ ($94.12\\%\\text{{ CI}}$).
+  - **Thiết kế Thích ứng Hai Giai đoạn (*Two-Stage Sequential Adaptive Design — Potvin et al. 2008 & ICH M13A*):** Cách kiểm soát sai số loại I tổng thể (*Familywise Type I Error Rate* $\\alpha \\le 0.05$) thông qua mức ý nghĩa hiệu chỉnh Pocock $\\alpha_{{adj}} = 0.0294$ ($94.12\\%\\text{{ CI}}$).
   - **Bằng chứng Tích hợp Mô hình (*Model-Integrated Evidence — MIE*) & PBPK-VBE:** Sử dụng thử nghiệm tương đương sinh học ảo trên quần thể bệnh nhân suy gan/suy thận hoặc tương tác thức ăn (*Food-Effect VBE*) trong hồ sơ ANDA/NDA.
 """
         )
