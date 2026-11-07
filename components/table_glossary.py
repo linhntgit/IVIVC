@@ -8,6 +8,7 @@ Cung cấp:
 """
 
 from typing import Dict, Any, List, Optional, Union
+import html
 import re
 import pandas as pd
 import streamlit as st
@@ -607,7 +608,279 @@ GLOSSARY_REGISTRY: Dict[str, Dict[str, str]] = {
         "guidance": "ĐẠT (PASS) khi khoảng 90% CI của cả Cmax và AUC nằm hoàn toàn trong giới hạn quy định.",
         "short_help": "Kết luận tương đương sinh học: ĐẠT (PASS) khi 90% CI của Cmax & AUC nằm trong giới hạn.",
     },
+
+    # --- BỔ SUNG: BẢNG HÒA TAN SO SÁNH, VBE & THỐNG KÊ ANOVA ---
+    "r_mean": {
+        "label": "R Mean (%)",
+        "name_en": "Reference Mean Dissolved (%)",
+        "unit": "%",
+        "meaning": "Phần trăm giải phóng trung bình của thuốc đối chứng (Reference) tại thời điểm thử nghiệm.",
+        "guidance": "Tính từ ít nhất 12 đơn vị thuốc (n ≥ 12) theo khuyến cáo US FDA và EMA.",
+        "short_help": "Phần trăm hòa tan trung bình của thuốc đối chứng R (%).",
+    },
+    "t_mean": {
+        "label": "T Mean (%)",
+        "name_en": "Test Mean Dissolved (%)",
+        "unit": "%",
+        "meaning": "Phần trăm giải phóng trung bình của thuốc thử nghiệm (Test) tại thời điểm thử nghiệm.",
+        "guidance": "Tính từ ít nhất 12 đơn vị thuốc (n ≥ 12) theo khuyến cáo US FDA và EMA.",
+        "short_help": "Phần trăm hòa tan trung bình của thuốc thử nghiệm T (%).",
+    },
+    "r_cv": {
+        "label": "R CV (%)",
+        "name_en": "Reference Coefficient of Variation (%)",
+        "unit": "%",
+        "meaning": "Hệ số biến thiên phần trăm giữa các đơn vị đo của thuốc đối chứng R: CV% = (SD / Mean) × 100%.",
+        "guidance": "Tiêu chuẩn US FDA / EMA: Mốc thời gian đầu tiên (≤ 15 phút) CV% ≤ 20%; các mốc tiếp theo CV% ≤ 10%. Nếu vượt ngưỡng, cần dùng f2 Bootstrap.",
+        "short_help": "Hệ số biến thiên hòa tan của R (%). Tiêu chuẩn: mốc đầu ≤ 20%, mốc sau ≤ 10%.",
+    },
+    "t_cv": {
+        "label": "T CV (%)",
+        "name_en": "Test Coefficient of Variation (%)",
+        "unit": "%",
+        "meaning": "Hệ số biến thiên phần trăm giữa các đơn vị đo của thuốc thử nghiệm T: CV% = (SD / Mean) × 100%.",
+        "guidance": "Tiêu chuẩn US FDA / EMA: Mốc thời gian đầu tiên (≤ 15 phút) CV% ≤ 20%; các mốc tiếp theo CV% ≤ 10%. Nếu vượt ngưỡng, cần dùng f2 Bootstrap.",
+        "short_help": "Hệ số biến thiên hòa tan của T (%). Tiêu chuẩn: mốc đầu ≤ 20%, mốc sau ≤ 10%.",
+    },
+    "r_n": {
+        "label": "R n",
+        "name_en": "Number of Reference Units (n_R)",
+        "unit": "viên (đơn vị)",
+        "meaning": "Số lượng đơn vị phân liều thuốc đối chứng (Reference) được lấy mẫu thử nghiệm tại thời điểm t.",
+        "guidance": "Quy định US FDA / EMA: Tối thiểu 12 viên/đơn vị phân liều (n ≥ 12) để phép so sánh f1/f2 có ý nghĩa.",
+        "short_help": "Số đơn vị thử thuốc đối chứng R (tiêu chuẩn n ≥ 12).",
+    },
+    "t_n": {
+        "label": "T n",
+        "name_en": "Number of Test Units (n_T)",
+        "unit": "viên (đơn vị)",
+        "meaning": "Số lượng đơn vị phân liều thuốc thử nghiệm (Test) được lấy mẫu thử nghiệm tại thời điểm t.",
+        "guidance": "Quy định US FDA / EMA: Tối thiểu 12 viên/đơn vị phân liều (n ≥ 12) để phép so sánh f1/f2 có ý nghĩa.",
+        "short_help": "Số đơn vị thử thuốc thử nghiệm T (tiêu chuẩn n ≥ 12).",
+    },
+    "r_sd": {
+        "label": "R SD (%)",
+        "name_en": "Reference Standard Deviation (%)",
+        "unit": "%",
+        "meaning": "Độ lệch chuẩn giải phóng thuốc giữa các đơn vị thử của thuốc đối chứng R: SD = Mean × CV% / 100.",
+        "guidance": "Phản ánh độ phân tán giữa các viên thử nghiệm của thuốc đối chứng.",
+        "short_help": "Độ lệch chuẩn hòa tan của thuốc đối chứng R (%).",
+    },
+    "t_sd": {
+        "label": "T SD (%)",
+        "name_en": "Test Standard Deviation (%)",
+        "unit": "%",
+        "meaning": "Độ lệch chuẩn giải phóng thuốc giữa các đơn vị thử của thuốc thử nghiệm T: SD = Mean × CV% / 100.",
+        "guidance": "Phản ánh độ phân tán giữa các viên thử nghiệm của thuốc thử nghiệm.",
+        "short_help": "Độ lệch chuẩn hòa tan của thuốc thử nghiệm T (%).",
+    },
+    "r_se": {
+        "label": "R SE (%)",
+        "name_en": "Reference Standard Error (%)",
+        "unit": "%",
+        "meaning": "Sai số chuẩn của giá trị trung bình thuốc đối chứng: SE = SD / √n.",
+        "guidance": "Dùng để vẽ thanh sai số (error bar) phản ánh độ chụm của ước lượng trung bình.",
+        "short_help": "Sai số chuẩn của giá trị trung bình thuốc đối chứng (SE = SD / √n).",
+    },
+    "t_se": {
+        "label": "T SE (%)",
+        "name_en": "Test Standard Error (%)",
+        "unit": "%",
+        "meaning": "Sai số chuẩn của giá trị trung bình thuốc thử nghiệm: SE = SD / √n.",
+        "guidance": "Dùng để vẽ thanh sai số (error bar) phản ánh độ chụm của ước lượng trung bình.",
+        "short_help": "Sai số chuẩn của giá trị trung bình thuốc thử nghiệm (SE = SD / √n).",
+    },
+    "diff_rt": {
+        "label": "|Rt - Tt| (%)",
+        "name_en": "Absolute Dissolution Difference |Rt - Tt| (%)",
+        "unit": "%",
+        "meaning": "Độ lệch tuyệt đối về phần trăm giải phóng giữa thuốc đối chứng (R) và thuốc thử nghiệm (T) tại thời điểm t: |R(t) - T(t)|.",
+        "guidance": "Phản ánh độ chênh lệch hòa tan thực tế tại từng mốc thời gian.",
+        "short_help": "Chênh lệch tuyệt đối về % hòa tan giữa R và T tại mốc t.",
+    },
+    "sq_diff_rt": {
+        "label": "(Rt - Tt)²",
+        "name_en": "Squared Dissolution Difference (Rt - Tt)²",
+        "unit": "%²",
+        "meaning": "Bình phương độ lệch phần trăm hòa tan giữa R và T: [R(t) - T(t)]².",
+        "guidance": "Dùng để tính tổng bình phương sai số trong công thức tính hệ số tương đồng f2.",
+        "short_help": "Bình phương chênh lệch hòa tan giữa R và T, phục vụ tính f2.",
+    },
+    "selected_f1f2": {
+        "label": "Được chọn tính f1/f2",
+        "name_en": "Selected for f1/f2 Calculation",
+        "unit": "Có / Không",
+        "meaning": "Trạng thái mốc thời gian có được đưa vào công thức tính hệ số khác biệt f1 và tương đồng f2 hay không.",
+        "guidance": "Quy tắc FDA / EMA: Chỉ lấy tối đa 1 mốc sau khi cả hai thuốc đạt mức hòa tan ≥ 85%. Các mốc sau đó bị loại bỏ để tránh làm sai lệch hệ số f2.",
+        "short_help": "Trạng thái chọn mốc tính f1/f2 (chỉ lấy tối đa 1 mốc sau khi đạt ≥ 85%).",
+    },
+    "tieu_chi_phap_quy": {
+        "label": "Tiêu chí Pháp quy",
+        "name_en": "Regulatory Checklist Criterion",
+        "unit": "tiêu chí",
+        "meaning": "Danh mục các điều kiện kiểm tra bắt buộc theo hướng dẫn tương đương sinh học in vitro của US FDA và EMA.",
+        "guidance": "Bao gồm số mốc thời gian (n ≥ 3), cỡ mẫu (n ≥ 12), giới hạn biến thiên CV% (≤ 20% và ≤ 10%), và ngưỡng f2 ≥ 50.",
+        "short_help": "Tiêu chí kiểm tra điều kiện áp dụng f1/f2 theo quy định FDA/EMA.",
+    },
+    "gia_tri_thuc_te": {
+        "label": "Giá trị Thực tế",
+        "name_en": "Observed Value / Study Data",
+        "unit": "tùy tiêu chí",
+        "meaning": "Giá trị thực tế quan sát được hoặc tính toán từ tập dữ liệu thử nghiệm.",
+        "guidance": "Dùng để đối chiếu trực tiếp với các ngưỡng tiêu chuẩn của cơ quan quản lý dược.",
+        "short_help": "Giá trị thực tế tính từ dữ liệu để đối chiếu với tiêu chuẩn pháp quy.",
+    },
+    "trang_thai_phap_quy": {
+        "label": "Trạng thái",
+        "name_en": "Compliance Assessment Status",
+        "unit": "ĐẠT / VƯỢT NGƯỠNG / VI PHẠM",
+        "meaning": "Kết quả đánh giá tuân thủ quy chế đối với tiêu chí pháp quy tương ứng.",
+        "guidance": "Nếu tất cả tiêu chí đều ĐẠT, hệ số f2 thông thường là hợp lệ. Nếu vượt ngưỡng CV%, quy chế FDA/EMA khuyến cáo dùng Bootstrap f2.",
+        "short_help": "Trạng thái thẩm định: ĐẠT, VƯỢT NGƯỠNG hoặc VI PHẠM.",
+    },
+    "nguon_bien_thien": {
+        "label": "Nguồn biến thiên",
+        "name_en": "Source of Variation (ANOVA)",
+        "unit": "nguồn phương sai",
+        "meaning": "Các nhân tố gây ra sự biến thiên nồng độ trong mô hình phân tích ANOVA cho thiết kế chéo 2×2.",
+        "guidance": "Bao gồm Sequence (Trình tự), Subject(Sequence) (Cá thể trong trình tự), Period (Thời kỳ), và Treatment (Thuốc).",
+        "short_help": "Nguồn biến thiên trong mô hình ANOVA thiết kế chéo 2×2.",
+    },
+    "bac_tu_do": {
+        "label": "Bậc tự do (DF)",
+        "name_en": "Degrees of Freedom (DF)",
+        "unit": "bậc tự do",
+        "meaning": "Số lượng giá trị độc lập có thể tự do biến thiên trong phép ước lượng thống kê.",
+        "guidance": "Quyết định hình dạng phân phối kiểm định F và t trong suy luận thống kê.",
+        "short_help": "Bậc tự do thống kê (DF).",
+    },
+    "tong_binh_phuong": {
+        "label": "Tổng bình phương (SS)",
+        "name_en": "Sum of Squares (SS)",
+        "unit": "tùy thang đo",
+        "meaning": "Tổng độ lệch bình phương quy cho nhân tố tương ứng: SS = ∑ (y - y_mean)².",
+        "guidance": "Thành phần phân rã phương sai trong bảng ANOVA.",
+        "short_help": "Tổng bình phương sai số của nhân tố biến thiên (SS).",
+    },
+    "trung_binh_binh_phuong": {
+        "label": "Trung bình bình phương (MS)",
+        "name_en": "Mean Square (MS)",
+        "unit": "SS/DF",
+        "meaning": "Phương sai ước lượng của nguồn biến thiên: MS = SS / DF. Trong đó MS_error chính là phương sai phần dư nội cá thể s²_intra.",
+        "guidance": "MS_error là đại lượng cốt lõi để tính ISCV% và khoảng tin cậy 90% CI cho tỷ số GMR.",
+        "short_help": "Phương sai ước lượng (MS = SS / DF). MS_error dùng tính phương sai nội cá thể.",
+    },
+    "gia_tri_f": {
+        "label": "Giá trị F",
+        "name_en": "F-Statistic",
+        "unit": "tỷ số F",
+        "meaning": "Tỷ số kiểm định Fisher giữa MS của nhân tố và MS của sai số.",
+        "guidance": "Dùng để kiểm tra ý nghĩa thống kê của hiệu ứng Trình tự, Thời kỳ và Thuốc.",
+        "short_help": "Thống kê F-test kiểm định ý nghĩa của nhân tố biến thiên.",
+    },
+    "p_value": {
+        "label": "p-value",
+        "name_en": "p-value (Significance Level)",
+        "unit": "xác suất (0 đến 1)",
+        "meaning": "Mức ý nghĩa thống kê của giả thuyết kiểm định.",
+        "guidance": "Nếu p < 0.05: hiệu ứng có ý nghĩa thống kê ở mức α = 5%.",
+        "short_help": "Mức ý nghĩa p-value. Nhỏ hơn 0.05 chứng tỏ hiệu ứng có ý nghĩa thống kê.",
+    },
+    "chi_tieu_pk": {
+        "label": "Chỉ tiêu PK",
+        "name_en": "PK Endpoint / Parameter",
+        "unit": "tùy chỉ tiêu",
+        "meaning": "Các thông số sơ cấp dùng để đánh giá tương đương sinh học (thường là Cmax, AUC0-t, AUC0-inf).",
+        "guidance": "Cả Cmax và AUC đều bắt buộc phải đạt tiêu chuẩn tương đương sinh học.",
+        "short_help": "Thông số PK chính (Cmax, AUC) trong đánh giá tương đương sinh học.",
+    },
+    "thuoc_doi_chieu": {
+        "label": "Thuốc Đối chiếu (R)",
+        "name_en": "Reference Product (R)",
+        "unit": "giá trị R",
+        "meaning": "Giá trị nồng độ hoặc thông số PK trung bình của thuốc đối chứng (thường là biệt dược gốc Innovator).",
+        "guidance": "Là chuẩn đối sánh quy chuẩn sinh khả dụng.",
+        "short_help": "Giá trị của thuốc đối chứng R.",
+    },
+    "thuoc_thu_nghiem": {
+        "label": "Thuốc Thử nghiệm (T)",
+        "name_en": "Test Product (T)",
+        "unit": "giá trị T",
+        "meaning": "Giá trị nồng độ hoặc thông số PK trung bình của thuốc thử nghiệm (thuốc generic đang nghiên cứu).",
+        "guidance": "Cần chứng minh tương đương sinh học so với Reference.",
+        "short_help": "Giá trị của thuốc generic thử nghiệm T.",
+    },
+    "ty_so_tr": {
+        "label": "Tỷ số T/R (%)",
+        "name_en": "Point Estimate T/R Ratio (%)",
+        "unit": "%",
+        "meaning": "Tỷ số điểm ước lượng phần trăm giữa thuốc thử và thuốc đối chứng: (T / R) × 100%.",
+        "guidance": "Mục tiêu tối ưu là xấp xỉ 100.00%.",
+        "short_help": "Tỷ số điểm Test / Reference (%).",
+    },
+    "ci_90_lower": {
+        "label": "90% CI Dưới (%)",
+        "name_en": "90% CI Lower Bound (%)",
+        "unit": "%",
+        "meaning": "Cận dưới của khoảng tin cậy 90% cho tỷ số trung bình hình học GMR.",
+        "guidance": "Yêu cầu FDA/EMA: Cận dưới ≥ 80.00% (hoặc ≥ 90.00% với thuốc khoảng điều trị hẹp NTI).",
+        "short_help": "Cận dưới 90% CI (yêu cầu ≥ 80.00%).",
+    },
+    "ci_90_upper": {
+        "label": "90% CI Trên (%)",
+        "name_en": "90% CI Upper Bound (%)",
+        "unit": "%",
+        "meaning": "Cận trên của khoảng tin cậy 90% cho tỷ số trung bình hình học GMR.",
+        "guidance": "Yêu cầu FDA/EMA: Cận trên ≤ 125.00% (hoặc ≤ 111.11% với thuốc khoảng điều trị hẹp NTI).",
+        "short_help": "Cận trên 90% CI (yêu cầu ≤ 125.00%).",
+    },
+    "rmse": {
+        "label": "RMSE",
+        "name_en": "Root Mean Squared Error",
+        "unit": "tùy chỉ tiêu",
+        "meaning": "Căn bậc hai của sai số bình phương trung bình giữa giá trị thực tế và dự đoán mô hình: RMSE = √(WSS / N).",
+        "guidance": "Càng nhỏ mô hình càng khớp chính xác với dữ liệu thực nghiệm.",
+        "short_help": "Căn sai số bình phương trung bình (RMSE). Càng nhỏ càng tốt.",
+    },
 }
+
+# Ánh xạ trực tiếp tiêu đề cột thực tế trong bảng vào registry
+EXACT_COLUMN_ALIASES: Dict[str, str] = {
+    "Time": "thoi_gian",
+    "Time_h": "thoi_gian",
+    "R Mean (%)": "r_mean",
+    "T Mean (%)": "t_mean",
+    "R CV (%)": "r_cv",
+    "T CV (%)": "t_cv",
+    "R n": "r_n",
+    "T n": "t_n",
+    "R SD (%)": "r_sd",
+    "T SD (%)": "t_sd",
+    "R SE (%)": "r_se",
+    "T SE (%)": "t_se",
+    "|Rt - Tt| (%)": "diff_rt",
+    "(Rt - Tt)²": "sq_diff_rt",
+    "Được chọn tính f1/f2": "selected_f1f2",
+    "Tiêu chí Pháp quy": "tieu_chi_phap_quy",
+    "Giá trị Thực tế": "gia_tri_thuc_te",
+    "Trạng thái": "trang_thai_phap_quy",
+    "Nguồn biến thiên": "nguon_bien_thien",
+    "Bậc tự do (DF)": "bac_tu_do",
+    "Tổng bình phương (SS)": "tong_binh_phuong",
+    "Trung bình bình phương (MS)": "trung_binh_binh_phuong",
+    "Giá trị F": "gia_tri_f",
+    "p-value": "p_value",
+    "Chỉ tiêu PK": "chi_tieu_pk",
+    "Thuốc Đối chiếu (R)": "thuoc_doi_chieu",
+    "Thuốc Thử nghiệm (T)": "thuoc_thu_nghiem",
+    "Tỷ số T/R (%)": "ty_so_tr",
+    "90% CI Dưới (%)": "ci_90_lower",
+    "90% CI Trên (%)": "ci_90_upper",
+    "RMSE": "rmse",
+}
+for col_alias, target_key in EXACT_COLUMN_ALIASES.items():
+    if target_key in GLOSSARY_REGISTRY and col_alias not in GLOSSARY_REGISTRY:
+        GLOSSARY_REGISTRY[col_alias] = GLOSSARY_REGISTRY[target_key]
 
 
 # ==============================================================================
@@ -617,7 +890,8 @@ GLOSSARY_REGISTRY: Dict[str, Dict[str, str]] = {
 def _normalize_str(s: str) -> str:
     """Chuẩn hóa chuỗi để so khớp không phân biệt hoa thường và dấu tiếng Việt."""
     s = s.lower().strip()
-    s = re.sub(r"[²³⁻¹₀-₉_()\[\]/\-·\\%]", " ", s)
+    s = s.replace("²", " 2 ").replace("³", " 3 ")
+    s = re.sub(r"[⁻¹₀-₉_()\[\]/\-·\\%|]", " ", s)
     s = re.sub(r"\s+", " ", s).strip()
     return s
 
@@ -640,6 +914,35 @@ def find_glossary_entry(column_or_term: str) -> Optional[Dict[str, str]]:
 
     # 3. So khớp theo từ khóa đặc trưng (Patterns)
     patterns = [
+        (r"duoc chon tinh|selected for", "selected_f1f2"),
+        (r"tieu chi phap quy|tieu chi.*fda", "tieu_chi_phap_quy"),
+        (r"gia tri thuc te|observed value", "gia_tri_thuc_te"),
+        (r"trang thai|compliance status", "trang_thai_phap_quy"),
+        (r"r mean|mean.*ref", "r_mean"),
+        (r"t mean|mean.*test", "t_mean"),
+        (r"r cv|cv.*ref", "r_cv"),
+        (r"t cv|cv.*test", "t_cv"),
+        (r"\br n\b|n_r|so vien r", "r_n"),
+        (r"\bt n\b|n_t|so vien t", "t_n"),
+        (r"r sd", "r_sd"),
+        (r"t sd", "t_sd"),
+        (r"r se", "r_se"),
+        (r"t se", "t_se"),
+        (r"rt tt 2|sq diff|binh phuong.*rt", "sq_diff_rt"),
+        (r"rt tt|chenh lech rt|diff rt", "diff_rt"),
+        (r"nguon bien thien|source of variation", "nguon_bien_thien"),
+        (r"bac tu do|\bdf\b|degrees of freedom", "bac_tu_do"),
+        (r"tong binh phuong|\bss\b|sum of squares", "tong_binh_phuong"),
+        (r"trung binh binh phuong|\bms\b|mean square", "trung_binh_binh_phuong"),
+        (r"gia tri f|f statistic|\bf stat\b", "gia_tri_f"),
+        (r"p value|p val|\bp\b", "p_value"),
+        (r"chi tieu pk|pk endpoint", "chi_tieu_pk"),
+        (r"thuoc doi chieu|reference product", "thuoc_doi_chieu"),
+        (r"thuoc thu nghiem|test product", "thuoc_thu_nghiem"),
+        (r"ty so t r|t/r ratio", "ty_so_tr"),
+        (r"ci duoi|ci lower", "ci_90_lower"),
+        (r"ci tren|ci upper", "ci_90_upper"),
+        (r"\brmse\b", "rmse"),
         (r"thoi gian|time|t_obs|t_vivo|t_vitro", "thoi_gian"),
         (r"nong do|conc|c_obs|c_plasma", "nong_do"),
         (r"so ngan|n_comp|compartment", "so_ngan"),
@@ -783,6 +1086,40 @@ def get_column_config(
 # 4. COMPONENT XEM CHÚ THÍCH TRỰC TIẾP NGAY TẠI BẢNG (POPOVER / EXPANDER)
 # ==============================================================================
 
+def _format_markdown_inline(text: str) -> str:
+    """
+    Chuyển đổi cú pháp markdown thông dụng (**bold**, *italic*, `code`) thành thẻ HTML an toàn và hiển thị đẹp:
+    - `code` -> <code>...</code>
+    - **bold** -> <strong>...</strong>
+    - *italic* -> <em>...</em>
+    - Xử lý xuống dòng
+    """
+    if not text:
+        return ""
+    s = str(text).strip()
+
+    # 1. Chuyển đổi `code`
+    def repl_code(m: re.Match) -> str:
+        code_content = html.escape(m.group(1))
+        return (
+            f'<code style="background-color: rgba(100, 116, 139, 0.12); color: #1e3a8a; '
+            f'padding: 1px 5px; border-radius: 4px; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; '
+            f'font-size: 0.84em; font-weight: 600;">{code_content}</code>'
+        )
+    s = re.sub(r"`([^`]+)`", repl_code, s)
+
+    # 2. Chuyển đổi **bold**
+    s = re.sub(r"\*\*([^*]+)\*\*", r'<strong style="color: inherit; font-weight: 600;">\1</strong>', s)
+
+    # 3. Chuyển đổi *italic*
+    s = re.sub(r"\*([^*]+)\*", r'<em style="color: inherit; font-style: italic;">\1</em>', s)
+
+    # 4. Chuyển đổi newline thành <br>
+    s = s.replace("\n", "<br>")
+
+    return s
+
+
 def render_table_glossary_popover(
     columns_or_df: Union[List[str], pd.DataFrame],
     title: str = "ℹ️ Chú thích tiêu đề cột & thuật ngữ bảng này",
@@ -805,31 +1142,32 @@ def render_table_glossary_popover(
     else:
         cols = list(columns_or_df)
 
-    # Gom các mục giải thích cho các cột xuất hiện trong bảng
+    # Gom các mục giải thích cho các cột xuất hiện trong bảng (loại trừ trùng lặp)
     matched_entries = []
-    seen_keys = set()
+    seen_labels = set()
 
     for c in cols:
-        entry = find_glossary_entry(str(c))
+        col_str = str(c).strip()
+        entry = find_glossary_entry(col_str)
         if entry:
-            # Tìm key trong registry
-            for k, val in GLOSSARY_REGISTRY.items():
-                if val == entry and k not in seen_keys:
-                    matched_entries.append((str(c), entry))
-                    seen_keys.add(k)
-                    break
+            entry_id = entry.get("label", col_str)
+            if entry_id not in seen_labels:
+                matched_entries.append((col_str, entry))
+                seen_labels.add(entry_id)
         else:
-            matched_entries.append((
-                str(c),
-                {
-                    "label": str(c),
-                    "name_en": str(c),
-                    "unit": "-",
-                    "meaning": "Thông số tính toán hoặc dữ liệu đo lường trong bảng.",
-                    "guidance": "Tham khảo tài liệu hướng dẫn tương ứng.",
-                    "short_help": str(c),
-                },
-            ))
+            if col_str not in seen_labels:
+                matched_entries.append((
+                    col_str,
+                    {
+                        "label": col_str,
+                        "name_en": col_str,
+                        "unit": "—",
+                        "meaning": "Thông số tính toán hoặc dữ liệu đo lường trong bảng.",
+                        "guidance": "",
+                        "short_help": col_str,
+                    },
+                ))
+                seen_labels.add(col_str)
 
     # Render st.popover nếu phiên bản Streamlit hỗ trợ, fallback sang expander
     final_key = key or (f"{key_prefix}_glossary_popover" if key_prefix else None)
@@ -845,19 +1183,69 @@ def render_table_glossary_popover(
         st.markdown(f"#### {title}")
         st.caption("Tra cứu nhanh ý nghĩa ký hiệu, đơn vị đo và tiêu chuẩn đánh giá theo US FDA & EMA:")
 
-        table_rows = []
-        for col_name, item in matched_entries:
-            unit_str = f"`{item['unit']}`" if item['unit'] != "-" else "—"
-            table_rows.append({
-                "Tiêu đề cột / Ký hiệu": f"**{col_name}**",
-                "Thuật ngữ Quốc tế (EN)": f"*{item['name_en']}*",
-                "Đơn vị": unit_str,
-                "Ý nghĩa Sinh dược học & Ngưỡng Pháp quy": f"{item['meaning']} <br>*(**Tiêu chuẩn:** {item['guidance']})*",
-            })
+        if matched_entries:
+            table_html_rows = []
+            for idx, (col_name, item) in enumerate(matched_entries):
+                bg_color = "rgba(248, 250, 252, 0.6)" if idx % 2 == 1 else "transparent"
+                col_display = f'<strong style="color: inherit; font-size: 0.88rem; font-weight: 600;">{html.escape(str(col_name))}</strong>'
+                name_en_display = f'<span style="color: rgba(100, 116, 139, 0.95); font-style: italic; font-size: 0.85rem;">{html.escape(str(item.get("name_en", "")))}</span>'
 
-        if table_rows:
-            df_glossary = pd.DataFrame(table_rows)
-            st.markdown(df_glossary.to_html(escape=False, index=False), unsafe_allow_html=True)
+                unit_val = str(item.get("unit", "—")).strip()
+                if unit_val in ("-", "—", ""):
+                    unit_display = '<span style="color: #94a3b8; font-size: 0.9rem;">—</span>'
+                elif unit_val.lower() in ("không thứ nguyên", "dimensionless"):
+                    unit_display = '<span style="color: #64748b; font-size: 0.80rem; font-style: italic;">Không thứ nguyên</span>'
+                else:
+                    unit_display = (
+                        f'<code style="background-color: rgba(37, 99, 235, 0.09); color: #2563eb; '
+                        f'padding: 2px 6px; border-radius: 4px; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; '
+                        f'font-size: 0.82rem; font-weight: 600; white-space: nowrap; display: inline-block;">'
+                        f'{html.escape(unit_val)}</code>'
+                    )
+
+                meaning_html = _format_markdown_inline(item.get("meaning", ""))
+                guidance_text = item.get("guidance", "").strip()
+                if guidance_text and guidance_text not in ("-", "—", "Tham khảo tài liệu hướng dẫn tương ứng."):
+                    guidance_html = _format_markdown_inline(guidance_text)
+                    guidance_box = (
+                        f'<div style="margin-top: 6px; padding: 5px 9px; background-color: rgba(37, 99, 235, 0.08); '
+                        f'border-left: 3px solid #2563eb; border-radius: 4px; font-size: 0.81rem; line-height: 1.45; color: #1e3a8a;">'
+                        f'<strong style="color: #1d4ed8; font-weight: 600;">📋 Tiêu chuẩn / Pháp quy:</strong> {guidance_html}'
+                        f'</div>'
+                    )
+                    desc_display = f'<div style="color: inherit; line-height: 1.45; font-size: 0.85rem;">{meaning_html}</div>{guidance_box}'
+                else:
+                    desc_display = f'<div style="color: inherit; line-height: 1.45; font-size: 0.85rem;">{meaning_html}</div>'
+
+                row_html = (
+                    f'<tr style="background-color: {bg_color}; border-bottom: 1px solid rgba(226, 232, 240, 0.8);">'
+                    f'<td style="padding: 9px 11px; vertical-align: top; border-right: 1px solid rgba(226, 232, 240, 0.6);">{col_display}</td>'
+                    f'<td style="padding: 9px 11px; vertical-align: top; border-right: 1px solid rgba(226, 232, 240, 0.6);">{name_en_display}</td>'
+                    f'<td style="padding: 9px 11px; vertical-align: top; border-right: 1px solid rgba(226, 232, 240, 0.6); text-align: center;">{unit_display}</td>'
+                    f'<td style="padding: 9px 11px; vertical-align: top;">{desc_display}</td>'
+                    f'</tr>'
+                )
+                table_html_rows.append(row_html)
+
+            full_table_html = (
+                f'<div style="max-height: 480px; overflow-y: auto; overflow-x: auto; margin-top: 8px; margin-bottom: 8px; '
+                f'border: 1px solid rgba(203, 213, 225, 0.8); border-radius: 8px; box-shadow: 0 1px 3px rgba(0,0,0,0.03);">'
+                f'<table style="width: 100%; border-collapse: collapse; font-family: -apple-system, BlinkMacSystemFont, Segoe UI, Roboto, Helvetica, Arial, sans-serif; line-height: 1.4;">'
+                f'<thead>'
+                f'<tr style="background-color: rgba(241, 245, 249, 0.98); color: #0f172a; border-bottom: 2px solid rgba(203, 213, 225, 0.9); position: sticky; top: 0; z-index: 10;">'
+                f'<th style="padding: 10px 11px; font-weight: 600; font-size: 0.84rem; width: 17%; text-align: left; border-right: 1px solid rgba(203, 213, 225, 0.6);">Tiêu đề cột / Ký hiệu</th>'
+                f'<th style="padding: 10px 11px; font-weight: 600; font-size: 0.84rem; width: 21%; text-align: left; border-right: 1px solid rgba(203, 213, 225, 0.6);">Thuật ngữ Quốc tế (EN)</th>'
+                f'<th style="padding: 10px 11px; font-weight: 600; font-size: 0.84rem; width: 12%; text-align: center; border-right: 1px solid rgba(203, 213, 225, 0.6);">Đơn vị</th>'
+                f'<th style="padding: 10px 11px; font-weight: 600; font-size: 0.84rem; width: 50%; text-align: left;">Ý nghĩa Sinh dược học & Ngưỡng Pháp quy</th>'
+                f'</tr>'
+                f'</thead>'
+                f'<tbody>'
+                f'{"".join(table_html_rows)}'
+                f'</tbody>'
+                f'</table>'
+                f'</div>'
+            )
+            st.markdown(full_table_html, unsafe_allow_html=True)
 
         if extra_notes:
             st.markdown("---")
