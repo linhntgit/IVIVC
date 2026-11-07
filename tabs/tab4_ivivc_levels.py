@@ -18,6 +18,7 @@ import streamlit as st
 from core.consistency import calculation
 
 from components.plot_utils import style_plotly_figure
+from components.table_glossary import get_column_config, render_table_glossary_popover
 from core.ivivc import (
     LEVEL_A_MODEL_NAMES,
     LEVY_MODEL_NAMES,
@@ -161,6 +162,7 @@ def render_tab4() -> None:
                 options=all_forms,
                 default=cur_sel if len(cur_sel) >= 2 else all_forms,
                 key="ui_tab4_sel_forms",
+                help="Chọn các công thức thuốc dùng xây dựng tương quan IVIVC. Hướng dẫn FDA khuyến nghị tối thiểu 3 công thức có tốc độ giải phóng khác biệt (Chậm, Trung bình, Nhanh).",
             )
             if len(sel_forms) >= 2:
                 st.session_state["ivivc_selected_formulations"] = sel_forms
@@ -174,6 +176,7 @@ def render_tab4() -> None:
                 options=deconv_opts,
                 index=src_idx,
                 key="ui_tab4_deconv_src",
+                help="Nguồn dữ liệu hấp thu in vivo %F_abs(t) tính từ phương pháp giải chập nào ở Phân hệ 2 (Loo-Riegelman, Volterra-Tikhonov hoặc Wagner-Nelson).",
             )
             st.session_state["ivivc_deconv_source"] = sel_src
 
@@ -182,11 +185,12 @@ def render_tab4() -> None:
                 "Đồng bộ thang thời gian qua Đồ thị Levy",
                 value=bool(st.session_state.get("ivivc_use_levy_scaling", True)),
                 key="ui_tab4_use_levy",
+                help="Bật/tắt hàm co giãn thời gian Levy (t_vivo vs t_vitro). Đồng bộ độ trễ sinh lý giữa ống tiêu hóa in vivo và cốc thử hòa tan in vitro.",
             )
             st.session_state["ivivc_use_levy_scaling"] = use_levy
 
         with cfg4:
-            if st.button("🔄 Tính toán & Khóa IVIVC", type="primary", width="stretch", key="btn_run_tab4"):
+            if st.button("🔄 Tính toán & Khóa IVIVC", type="primary", width="stretch", key="btn_run_tab4", help="Thực hiện tính toán cả 4 mức IVIVC (A, B, C, D) và khóa mô hình Mức A truyền sang Phân hệ 5 & 6."):
                 compute_all_ivivc_levels()
                 st.session_state["validation_internal_stage"] = None
                 st.session_state["validation_external_stage"] = None
@@ -227,6 +231,7 @@ def render_tab4() -> None:
                 options=LEVEL_A_MODEL_NAMES,
                 index=la_m_idx,
                 key="ui_tab4_la_corr_model",
+                help="Phương trình tương quan Level A: Tuyến tính (FDA ưu tiên cho biowaiver) hoặc các hàm phi tuyến (Đa thức, Lũy thừa, Michaelis-Menten, Sigmoid/Hill).",
             )
         with eq_col2:
             cur_levy_m = st.session_state.get("levy_scaling_model", LEVY_MODEL_NAMES[0])
@@ -236,12 +241,14 @@ def render_tab4() -> None:
                 options=LEVY_MODEL_NAMES,
                 index=levy_m_idx,
                 key="ui_tab4_levy_model",
+                help="Dạng hàm co giãn thời gian Levy: Tuyến tính (t_vivo = a + b·t_vitro), Lũy thừa, Lôgarit hoặc Đa thức bậc 2.",
             )
         with eq_col3:
             show_all_la_curves = st.checkbox(
                 "Hiển thị đối chiếu cả 7 mô hình",
                 value=bool(st.session_state.get("tab4_show_all_la_curves", False)),
                 key="ui_tab4_show_all_la",
+                help="Vẽ đồng thời cả 7 đường cong tương quan Level A trên đồ thị để so sánh trực quan.",
             )
             st.session_state["tab4_show_all_la_curves"] = show_all_la_curves
 
@@ -437,16 +444,60 @@ def render_tab4() -> None:
         style_plotly_figure(fig_a, height=fig_h, legend_y=-0.24, bottom_margin=fig_bm)
         st.plotly_chart(fig_a, width="stretch")
 
-        st.markdown("##### 🏆 Bảng Xếp hạng & So sánh 7 Dạng Phương trình Tương quan Level A (Tuyến tính & Phi tuyến)")
-        st.dataframe(la_models_df, width="stretch", hide_index=True)
+        la_hdr1, la_hdr2 = st.columns([0.72, 0.28], vertical_alignment="bottom")
+        with la_hdr1:
+            st.markdown("##### 🏆 Bảng Xếp hạng & So sánh 7 Dạng Phương trình Tương quan Level A (Tuyến tính & Phi tuyến)")
+        with la_hdr2:
+            render_table_glossary_popover(
+                la_models_df.columns,
+                title="ℹ️ Chú thích tiêu đề cột Bảng Xếp hạng Mô hình Level A",
+                button_label="ℹ️ Chú thích chỉ số Level A",
+                key="pop_tab4_la_models",
+            )
+        st.dataframe(
+            la_models_df,
+            column_config=get_column_config(la_models_df.columns),
+            width="stretch",
+            hide_index=True,
+        )
 
         tb1, tb2 = st.columns([0.46, 0.54], gap="medium")
         with tb1:
-            st.markdown("**Bảng 1: Dữ liệu Đồ thị Levy ($t_{vivo}$ vs $t_{vitro}$ tại các phân vị 10% - 90%)**")
-            st.dataframe(levy_df, width="stretch", hide_index=True, height=250)
+            tb1_h1, tb1_h2 = st.columns([0.65, 0.35], vertical_alignment="center")
+            with tb1_h1:
+                st.markdown("**Bảng 1: Dữ liệu Đồ thị Levy ($t_{vivo}$ vs $t_{vitro}$ tại các phân vị 10% - 90%)**")
+            with tb1_h2:
+                render_table_glossary_popover(
+                    levy_df.columns,
+                    title="ℹ️ Chú thích Bảng Đồ thị Levy",
+                    button_label="ℹ️ Chú thích cột",
+                    key="pop_tab4_levy_df",
+                )
+            st.dataframe(
+                levy_df,
+                column_config=get_column_config(levy_df.columns),
+                width="stretch",
+                hide_index=True,
+                height=250,
+            )
         with tb2:
-            st.markdown("**Bảng 2: Dữ liệu Điểm - Điểm Mức A (%F_diss quy đổi vs %F_abs thực nghiệm)**")
-            st.dataframe(level_a_df, width="stretch", hide_index=True, height=250)
+            tb2_h1, tb2_h2 = st.columns([0.65, 0.35], vertical_alignment="center")
+            with tb2_h1:
+                st.markdown("**Bảng 2: Dữ liệu Điểm - Điểm Mức A (%F_diss quy đổi vs %F_abs thực nghiệm)**")
+            with tb2_h2:
+                render_table_glossary_popover(
+                    level_a_df.columns,
+                    title="ℹ️ Chú thích Bảng Điểm - Điểm Level A",
+                    button_label="ℹ️ Chú thích cột",
+                    key="pop_tab4_level_a_df",
+                )
+            st.dataframe(
+                level_a_df,
+                column_config=get_column_config(level_a_df.columns),
+                width="stretch",
+                hide_index=True,
+                height=250,
+            )
 
     # --- SUB-TAB 2: LEVEL B ---
     with sub_b:
@@ -466,6 +517,7 @@ def render_tab4() -> None:
             options=LEVEL_BC_MODEL_NAMES,
             index=lb_m_idx,
             key="ui_tab4_lb_corr_model",
+            help="Dạng phương trình tương quan Mức B: Tuyến tính, Lũy thừa, Lôgarit, Hàm mũ, Michaelis-Menten hoặc Đa thức bậc 2.",
         )
         if sel_lb_model != st.session_state.get("level_b_corr_model"):
             st.session_state["level_b_corr_model"] = sel_lb_model
@@ -479,8 +531,22 @@ def render_tab4() -> None:
 
         b_left, b_right = st.columns([0.48, 0.52], gap="medium")
         with b_left:
-            st.markdown("**1. Bảng Tổng hợp Thông số Mô-men Thống kê ($MDT_{vitro}, MRT_{oral}, MAT_{vivo}$):**")
-            st.dataframe(df_b, width="stretch", hide_index=True)
+            b_h1, b_h2 = st.columns([0.65, 0.35], vertical_alignment="center")
+            with b_h1:
+                st.markdown("**1. Bảng Tổng hợp Thông số Mô-men Thống kê ($MDT_{vitro}, MRT_{oral}, MAT_{vivo}$):**")
+            with b_h2:
+                render_table_glossary_popover(
+                    df_b.columns,
+                    title="ℹ️ Chú thích Thông số Mô-men Thống kê Mức B",
+                    button_label="ℹ️ Chú thích chỉ số",
+                    key="pop_tab4_df_b",
+                )
+            st.dataframe(
+                df_b,
+                column_config=get_column_config(df_b.columns),
+                width="stretch",
+                hide_index=True,
+            )
             st.markdown(f"**Phương trình Mức B đang chọn ({lb['selected_level_b_model'].split('(')[0].strip()}):**")
             st.latex(reg_mrt.get("formula_latex", "") + rf" \quad (R^2 = {reg_mrt['R2']:.4f})")
             st.latex(reg_mat.get("formula_latex", "") + rf" \quad (R^2 = {reg_mat['R2']:.4f})")
@@ -554,6 +620,7 @@ def render_tab4() -> None:
                 value=float(st.session_state.get("level_c_single_time", 4.0)),
                 step=0.5,
                 key="ui_tab4_lc_single_t",
+                help="Mốc thời gian hòa tan in vitro (h) dùng cho tương quan Mức C Đơn điểm (ví dụ: 1h, 4h, 8h).",
             )
             st.session_state["level_c_single_time"] = float(t_single)
         with c_ctl2:
@@ -565,6 +632,7 @@ def render_tab4() -> None:
                 options=pk_choices,
                 index=pk_idx,
                 key="ui_tab4_lc_single_pk",
+                help="Thông số Dược động học in vivo dùng cho tương quan Mức C: Nồng độ đỉnh Cmax hoặc Diện tích dưới đường cong AUC.",
             )
             st.session_state["level_c_single_pk"] = sel_pk
         with c_ctl3:
@@ -575,6 +643,7 @@ def render_tab4() -> None:
                 options=LEVEL_BC_MODEL_NAMES,
                 index=lc_m_idx,
                 key="ui_tab4_lc_corr_model",
+                help="Dạng phương trình hồi quy cho tương quan Mức C: Tuyến tính, Lũy thừa, Lôgarit, Hàm mũ, Michaelis-Menten hoặc Đa thức bậc 2.",
             )
             st.session_state["level_c_corr_model"] = sel_lc_model
         with c_ctl4:
@@ -585,6 +654,7 @@ def render_tab4() -> None:
                 options=time_candidates,
                 default=cur_multi if len(cur_multi) >= 3 else [2.0, 6.0, 12.0],
                 key="ui_tab4_lc_multi_t",
+                help="Các mốc thời gian hòa tan (h) dùng cho Mức C Đa điểm. FDA yêu cầu tối thiểu 3 mốc: giai đoạn đầu (~20-30%), giữa (~50%) và cuối (≥80%).",
             )
             if len(sel_multi) >= 1:
                 st.session_state["level_c_multi_times"] = sorted(sel_multi)
@@ -605,8 +675,22 @@ def render_tab4() -> None:
 
         sc_left, sc_right = st.columns([0.44, 0.56], gap="medium")
         with sc_left:
-            st.markdown(f"**1. Bảng Mức C Đơn điểm tại t = {t_single:g} h:**")
-            st.dataframe(lc["df_single"], width="stretch", hide_index=True)
+            sc_h1, sc_h2 = st.columns([0.65, 0.35], vertical_alignment="center")
+            with sc_h1:
+                st.markdown(f"**1. Bảng Mức C Đơn điểm tại t = {t_single:g} h:**")
+            with sc_h2:
+                render_table_glossary_popover(
+                    lc["df_single"].columns,
+                    title="ℹ️ Chú thích Bảng Mức C Đơn điểm",
+                    button_label="ℹ️ Chú thích cột",
+                    key="pop_tab4_lc_single",
+                )
+            st.dataframe(
+                lc["df_single"],
+                column_config=get_column_config(lc["df_single"].columns),
+                width="stretch",
+                hide_index=True,
+            )
             s_reg = lc["single_reg"]
             st.markdown(f"**Phương trình Mức C Đơn điểm ({lc['selected_level_c_model'].split('(')[0].strip()}):**")
             st.latex(s_reg.get("formula_latex", "") + rf" \quad (R^2 = {s_reg['R2']:.4f})")
@@ -689,10 +773,20 @@ def render_tab4() -> None:
             st.plotly_chart(fig_lc, width="stretch")
 
         st.markdown(f"##### 🏆 Bảng So sánh các Dạng Phương trình Tương quan Mức C Đơn điểm ({sel_pk} tại t = {t_single:g} h)")
-        st.dataframe(lc["single_models_df"], width="stretch", hide_index=True)
+        st.dataframe(
+            lc["single_models_df"],
+            column_config=get_column_config(lc["single_models_df"].columns),
+            width="stretch",
+            hide_index=True,
+        )
 
         st.markdown(f"**2. Ma trận Tương quan Mức C Đa điểm (Multiple Level C Matrix — Dạng phương trình: {lc['selected_level_c_model'].split('(')[0].strip()}):**")
-        st.dataframe(lc["df_multi_matrix"], width="stretch", hide_index=True)
+        st.dataframe(
+            lc["df_multi_matrix"],
+            column_config=get_column_config(lc["df_multi_matrix"].columns),
+            width="stretch",
+            hide_index=True,
+        )
 
     # --- SUB-TAB 4: LEVEL D ---
     with sub_d:
@@ -707,7 +801,22 @@ def render_tab4() -> None:
 
         d1, d2 = st.columns([0.52, 0.48], gap="medium")
         with d1:
-            st.dataframe(df_d, width="stretch", hide_index=True)
+            d1_h1, d1_h2 = st.columns([0.65, 0.35], vertical_alignment="center")
+            with d1_h1:
+                st.markdown("**Bảng Dữ liệu Xếp hạng Thứ bậc Mức D:**")
+            with d1_h2:
+                render_table_glossary_popover(
+                    df_d.columns,
+                    title="ℹ️ Chú thích Bảng Thứ bậc Mức D",
+                    button_label="ℹ️ Chú thích cột",
+                    key="pop_tab4_df_d",
+                )
+            st.dataframe(
+                df_d,
+                column_config=get_column_config(df_d.columns),
+                width="stretch",
+                hide_index=True,
+            )
             m_s1, m_s2 = st.columns(2)
             m_s1.metric("Tương quan hạng Spearman (ρ_s)", f"{ld['spearman_rho']:.4f}", f"p-value = {ld['spearman_p']:.4f}")
             m_s2.metric("Tương quan hạng Kendall (τ_k)", f"{ld['kendall_tau']:.4f}", f"p-value = {ld['kendall_p']:.4f}")

@@ -1,0 +1,874 @@
+"""
+Hệ thống Trợ giúp Ngay tại Bảng & Ô Nhập liệu (In-App Table & Input Help System).
+Cung cấp:
+- Từ điển thuật ngữ khoa học song ngữ (Việt - Anh), đơn vị, công thức và ngưỡng pháp quy (FDA / EMA / ICH).
+- Tự động cấu hình Tooltip (st.column_config) cho tiêu đề cột trong st.dataframe & st.data_editor.
+- Nút xem chú thích tức thì ngay tại bảng (st.popover) để người dùng tra cứu trực tiếp mà không cần mở tài liệu riêng.
+- Chuỗi chú thích ngắn gọn (help) cho các ô nhập liệu (widgets).
+"""
+
+from typing import Dict, Any, List, Optional, Union
+import re
+import pandas as pd
+import streamlit as st
+
+
+# ==============================================================================
+# 1. TỪ ĐIỂN THUẬT NGỮ, TIÊU ĐỀ CỘT & THÔNG SỐ ĐẦY ĐỦ CẢ 7 PHÂN HỆ
+# ==============================================================================
+
+GLOSSARY_REGISTRY: Dict[str, Dict[str, str]] = {
+    # --- PHÂN HỆ 1: PK TĨNH MẠCH & UIR ---
+    "thoi_gian": {
+        "label": "Thời gian (h)",
+        "name_en": "Time (t)",
+        "unit": "h (hoặc min, day)",
+        "meaning": "Thời điểm lấy mẫu máu sau khi bắt đầu dùng thuốc.",
+        "guidance": "Cần lấy mẫu đủ dày ở pha phân bố ban đầu và kéo dài ít nhất 3-5 lần thời gian bán thải t1/2 để ước lượng chính xác AUC.",
+        "short_help": "Thời điểm lấy mẫu máu (h). Cần bao phủ từ t=0 đến ít nhất 3-5 lần t1/2 của dược chất.",
+    },
+    "nong_do": {
+        "label": "Nồng độ (mg/L)",
+        "name_en": "Plasma Drug Concentration (C_obs)",
+        "unit": "mg/L (tương đương µg/mL)",
+        "meaning": "Nồng độ dược chất nguyên vẹn đo được trong huyết tương/huyết thanh bằng phương pháp phân tích hợp lệ (HPLC/LC-MS).",
+        "guidance": "Giới hạn định lượng dưới (LLOQ) cần đủ nhỏ để đo nồng độ ở pha thải trừ cuối.",
+        "short_help": "Nồng độ dược chất trong huyết tương (mg/L). Đo bằng phương pháp phân tích đã thẩm định.",
+    },
+    "so_ngan": {
+        "label": "Số ngăn",
+        "name_en": "Number of Compartments",
+        "unit": "ngăn (1, 2, 3)",
+        "meaning": "Số lượng ngăn sinh lý giả định trong mô hình dược động học hệ thống (1 ngăn: cơ thể đồng nhất; 2 ngăn: trung tâm + ngoại vi; 3 ngăn: trung tâm + ngoại vi nhanh + sâu).",
+        "guidance": "FDA khuyến nghị lựa chọn mô hình dựa trên nguyên lý tiết kiệm tham số (AIC/BIC nhỏ nhất).",
+        "short_help": "Số ngăn của mô hình PK tham chiếu (1, 2 hoặc 3 ngăn).",
+    },
+    "wss": {
+        "label": "WSS",
+        "name_en": "Weighted Sum of Squares (SSR)",
+        "unit": "không thứ nguyên",
+        "meaning": "Tổng bình phương phần dư có trọng số giữa nồng độ thực nghiệm và nồng độ dự đoán: WSS = ∑ w_i·(C_obs,i - C_pred,i)².",
+        "guidance": "Giá trị càng nhỏ biểu thị mô hình khớp càng sát dữ liệu thực nghiệm.",
+        "short_help": "Tổng bình phương sai số có trọng số: WSS = ∑ w_i·(C_obs - C_pred)². Càng nhỏ càng khớp tốt.",
+    },
+    "r2": {
+        "label": "R²",
+        "name_en": "Coefficient of Determination",
+        "unit": "không thứ nguyên (0 đến 1)",
+        "meaning": "Hệ số xác định, đo lường tỷ lệ biến thiên của nồng độ thực nghiệm được giải thích bởi mô hình toán học.",
+        "guidance": "Giá trị R² > 0.98 thường được coi là khớp rất tốt trong nghiên cứu PK.",
+        "short_help": "Hệ số xác định (0 - 1). Đo lường tỷ lệ biến thiên được mô hình giải thích. Càng gần 1 càng tốt.",
+    },
+    "r2_adj": {
+        "label": "R² hiệu chỉnh",
+        "name_en": "Adjusted R-squared (R²_adj)",
+        "unit": "không thứ nguyên (0 đến 1)",
+        "meaning": "Hệ số xác định đã hiệu chỉnh phạt theo số tham số (p) và bậc tự do: R²_adj = 1 - [(1-R²)·(N-1)/(N-p)].",
+        "guidance": "Giúp so sánh công bằng giữa mô hình 1 ngăn (p=2), 2 ngăn (p=4) và 3 ngăn (p=6) mà không bị thiên lệch bởi việc tăng tham số.",
+        "short_help": "R² đã phạt theo số tham số mô hình. Dùng để so sánh công bằng giữa mô hình 1, 2 và 3 ngăn.",
+    },
+    "aic": {
+        "label": "AIC",
+        "name_en": "Akaike Information Criterion",
+        "unit": "không thứ nguyên",
+        "meaning": "Tiêu chuẩn thông tin Akaike: AIC = N·ln(WSS/N) + 2p. Cân bằng giữa độ chính xác khớp và số lượng tham số.",
+        "guidance": "Mô hình có AIC nhỏ nhất (hoặc chênh lệch ΔAIC ≥ 2) được ưu tiên lựa chọn theo tiêu chuẩn quốc tế.",
+        "short_help": "Tiêu chuẩn thông tin Akaike: AIC = N·ln(WSS/N) + 2p. Càng nhỏ càng tối ưu.",
+    },
+    "bic": {
+        "label": "BIC",
+        "name_en": "Bayesian Information Criterion (Schwarz)",
+        "unit": "không thứ nguyên",
+        "meaning": "Tiêu chuẩn thông tin Bayes: BIC = N·ln(WSS/N) + p·ln(N). Phạt tham số nặng hơn AIC khi cỡ mẫu N lớn.",
+        "guidance": "Mô hình tối ưu khi cả AIC và BIC đồng thời nhỏ nhất.",
+        "short_help": "Tiêu chuẩn thông tin Bayes: BIC = N·ln(WSS/N) + p·ln(N). Càng nhỏ càng tối ưu.",
+    },
+    "vc": {
+        "label": "Vc (L)",
+        "name_en": "Central Volume of Distribution",
+        "unit": "L (hoặc L/kg)",
+        "meaning": "Thể tích phân bố của ngăn trung tâm (bao gồm thể tích huyết tương và các cơ quan được tưới máu cao).",
+        "guidance": "Vc = Liều / C(0). Xác định nồng độ tức thời ngay sau khi tiêm tĩnh mạch.",
+        "short_help": "Thể tích phân bố ngăn trung tâm (L). Phản ánh thể tích máu và mô tưới máu nhanh.",
+    },
+    "vdss": {
+        "label": "Vdss (L)",
+        "name_en": "Steady-State Volume of Distribution",
+        "unit": "L (hoặc L/kg)",
+        "meaning": "Thể tích phân bố ở trạng thái cân bằng động giữa máu và mô: Vdss = CL·MRT_IV = Vc + Vp1 + Vp2.",
+        "guidance": "Phản ánh mức độ gắn kết của thuốc vào các mô ngoại vi khi nồng độ ở trạng thái ổn định.",
+        "short_help": "Thể tích phân bố ở trạng thái cân bằng (L): Vdss = CL·MRT_IV. Đo lường phân bố toàn thân.",
+    },
+    "cl": {
+        "label": "CL (L/h)",
+        "name_en": "Systemic Total Clearance",
+        "unit": "L/h (hoặc mL/min)",
+        "meaning": "Độ thanh thải toàn thân: thể tích huyết tương được cơ thể (gan, thận...) lọc sạch hoàn toàn thuốc trong một đơn vị thời gian: CL = Liều / AUC_0-∞.",
+        "guidance": "Thông số quyết định tốc độ đào thải thuốc và liều duy trì ở trạng thái ổn định.",
+        "short_help": "Độ thanh thải toàn thân (L/h): CL = Liều / AUC_0-∞. Thể tích huyết tương được lọc sạch thuốc mỗi giờ.",
+    },
+    "k10": {
+        "label": "k10 (h⁻¹)",
+        "name_en": "Elimination Rate Constant from Central",
+        "unit": "h⁻¹",
+        "meaning": "Hằng số tốc độ đào thải thuốc trực tiếp từ ngăn trung tâm ra khỏi cơ thể: k10 = CL / Vc.",
+        "guidance": "Tham số cốt lõi trong hệ phương trình vi phân mô hình ngăn và phương pháp Loo-Riegelman.",
+        "short_help": "Hằng số tốc độ đào thải từ ngăn trung tâm (h⁻¹): k10 = CL / Vc.",
+    },
+    "k12": {
+        "label": "k12 (h⁻¹)",
+        "name_en": "Transfer Rate Constant (Central -> Peripheral 1)",
+        "unit": "h⁻¹",
+        "meaning": "Hằng số tốc độ vận chuyển thuốc từ ngăn trung tâm sang ngăn ngoại vi 1.",
+        "guidance": "Phản ánh tốc độ phân bố thuốc vào mô nông.",
+        "short_help": "Hằng số tốc độ chuyển từ ngăn trung tâm sang ngăn ngoại vi 1 (h⁻¹).",
+    },
+    "k21": {
+        "label": "k21 (h⁻¹)",
+        "name_en": "Transfer Rate Constant (Peripheral 1 -> Central)",
+        "unit": "h⁻¹",
+        "meaning": "Hằng số tốc độ vận chuyển thuốc từ ngăn ngoại vi 1 quay trở lại ngăn trung tâm.",
+        "guidance": "Phản ánh tốc độ tái phân bố thuốc từ mô trở lại tuần hoàn.",
+        "short_help": "Hằng số tốc độ chuyển từ ngăn ngoại vi 1 về ngăn trung tâm (h⁻¹).",
+    },
+    "t1_2": {
+        "label": "t1/2,λz (h)",
+        "name_en": "Terminal Elimination Half-life",
+        "unit": "h",
+        "meaning": "Thời gian bán thải ở pha đào thải cuối cùng: t1/2 = ln(2) / λz ≈ 0.693 / λz.",
+        "guidance": "Quyết định thời gian cần thiết để thuốc thải trừ hoàn toàn (thường cần 4 - 5 lần t1/2).",
+        "short_help": "Thời gian bán thải pha cuối (h): t1/2 = ln(2)/λz. Thời gian để nồng độ giảm một nửa.",
+    },
+    "auc_0_inf": {
+        "label": "AUC_0-∞ (mg·h/L)",
+        "name_en": "Total Area Under the Curve",
+        "unit": "mg·h/L (hoặc µg·h/mL)",
+        "meaning": "Tổng diện tích dưới đường cong nồng độ - thời gian từ t=0 ngoại suy đến vô cùng.",
+        "guidance": "Đo lường mức độ tiếp xúc toàn thân (systemic exposure) toàn phần của cơ thể với thuốc.",
+        "short_help": "Tổng diện tích dưới đường cong từ 0 đến vô cùng (mg·h/L). Đo lường tổng phơi nhiễm thuốc.",
+    },
+    "mrt_iv": {
+        "label": "MRT_IV (h)",
+        "name_en": "Mean Residence Time (IV)",
+        "unit": "h",
+        "meaning": "Thời gian lưu trung bình của phân tử thuốc trong cơ thể sau khi tiêm tĩnh mạch: MRT_IV = AUMC / AUC.",
+        "guidance": "Dùng làm mốc tham chiếu hệ thống để tính thời gian hấp thu trung bình MAT in vivo ở Phân hệ 2 và Phân hệ 4.",
+        "short_help": "Thời gian lưu trung bình khi tiêm tĩnh mạch (h): MRT_IV = AUMC / AUC.",
+    },
+
+    # --- PHÂN HỆ 2: PK ĐƯỜNG UỐNG & GIẢI CHẬP ---
+    "cong_thuc": {
+        "label": "Công thức Đường uống",
+        "name_en": "Oral Formulation",
+        "unit": "tên dạng thuốc",
+        "meaning": "Tên chế phẩm bào chế hoặc lô thuốc đường uống nghiên cứu (ví dụ: Chậm, Trung bình, Nhanh).",
+        "guidance": "FDA yêu cầu tối thiểu 2-3 công thức có tốc độ hòa tan khác biệt để xây dựng IVIVC vững chắc.",
+        "short_help": "Tên công thức/chế phẩm thử nghiệm đường uống.",
+    },
+    "lieu_oral": {
+        "label": "Liều D_oral (mg)",
+        "name_en": "Oral Dose",
+        "unit": "mg",
+        "meaning": "Lượng hoạt chất chứa trong một đơn vị liều dùng đường uống.",
+        "guidance": "Dùng để chuẩn hóa nồng độ và tính sinh khả dụng tuyệt đối F.",
+        "short_help": "Liều dùng đường uống của công thức (mg).",
+    },
+    "cmax": {
+        "label": "Cmax (mg/L)",
+        "name_en": "Maximum Observed Plasma Concentration",
+        "unit": "mg/L",
+        "meaning": "Nồng độ đỉnh huyết tương thực nghiệm cao nhất đo được sau khi dùng thuốc đường uống.",
+        "guidance": "Chỉ tiêu cốt lõi đánh giá tương đương sinh học (BE) và độ an toàn (tránh vượt ngưỡng độc tính MTC).",
+        "short_help": "Nồng độ đỉnh huyết tương thực nghiệm cao nhất (mg/L). Tiêu chí chính đánh giá BE.",
+    },
+    "tmax": {
+        "label": "Tmax (h)",
+        "name_en": "Time to Reach Peak Concentration",
+        "unit": "h",
+        "meaning": "Thời điểm đạt nồng độ đỉnh Cmax sau khi uống.",
+        "guidance": "Phản ánh tốc độ hấp thu ban đầu của dạng bào chế.",
+        "short_help": "Thời điểm đạt nồng độ đỉnh Cmax (h). Phản ánh tốc độ hấp thu.",
+    },
+    "lambda_z": {
+        "label": "λz (h⁻¹)",
+        "name_en": "Terminal Elimination Rate Constant",
+        "unit": "h⁻¹",
+        "meaning": "Hằng số tốc độ đào thải pha cuối, xác định bằng hồi quy tuyến tính các điểm cuối của ln(C) theo thời gian.",
+        "guidance": "Cần tối thiểu 3 điểm nồng độ ở pha thải trừ tuyến tính (không tính Cmax), R² hồi quy nên ≥ 0.85.",
+        "short_help": "Hằng số tốc độ đào thải pha cuối (h⁻¹). Xác định bằng hồi quy ln(C) theo thời gian.",
+    },
+    "auc_0_t": {
+        "label": "AUC_0-t (mg·h/L)",
+        "name_en": "Area Under Curve to Last Quantifiable Time",
+        "unit": "mg·h/L",
+        "meaning": "Diện tích dưới đường cong nồng độ - thời gian từ t=0 đến điểm lấy mẫu cuối cùng có nồng độ đo được (t_last).",
+        "guidance": "Tính theo quy tắc hình thang tuyến tính/log. Tiêu chí chính trong đánh giá tương đương sinh học.",
+        "short_help": "Diện tích dưới đường cong từ 0 đến thời điểm đo cuối cùng t_last (mg·h/L).",
+    },
+    "pct_auc_extrap": {
+        "label": "%AUC ngoại suy (%)",
+        "name_en": "Percentage of Extrapolated AUC",
+        "unit": "%",
+        "meaning": "Tỷ lệ diện tích ngoại suy từ t_last đến vô cùng so với AUC toàn phần: %AUC_extrap = (C_last / λz) / AUC_0-∞ × 100%.",
+        "guidance": "Theo hướng dẫn FDA/EMA: %AUC ngoại suy cần < 20% để nghiên cứu PK đạt độ tin cậy chấp nhận được.",
+        "short_help": "Tỷ lệ AUC ngoại suy: (C_last/λz)/AUC_0-∞ × 100%. Tiêu chuẩn FDA: cần < 20%.",
+    },
+    "aumc_0_inf": {
+        "label": "AUMC_0-∞ (mg·h²/L)",
+        "name_en": "Area Under First Moment Curve",
+        "unit": "mg·h²/L",
+        "meaning": "Diện tích dưới đường cong mô-men thống kê bậc 1: ∫₀^∞ t·C(t) dt.",
+        "guidance": "Dùng để tính thời gian lưu trung bình MRT = AUMC / AUC.",
+        "short_help": "Diện tích dưới đường cong tích số thời gian × nồng độ (mg·h²/L). Dùng tính MRT.",
+    },
+    "mrt_oral": {
+        "label": "MRT_oral (h)",
+        "name_en": "Mean Residence Time (Oral)",
+        "unit": "h",
+        "meaning": "Thời gian lưu trung bình của phân tử thuốc trong cơ thể sau khi uống: MRT_oral = AUMC_0-∞ / AUC_0-∞.",
+        "guidance": "Bao gồm cả thời gian hòa tan, thời gian hấp thu và thời gian lưu chuyển hệ thống.",
+        "short_help": "Thời gian lưu trung bình sau khi uống (h): MRT_oral = AUMC / AUC.",
+    },
+    "sinh_kha_dung_f": {
+        "label": "Sinh khả dụng tuyệt đối F",
+        "name_en": "Absolute Bioavailability (F)",
+        "unit": "phân số (0 đến 1) hoặc %",
+        "meaning": "Tỷ lệ lượng thuốc nguyên vẹn vào được tuần hoàn chung so với đường tiêm tĩnh mạch: F = (AUC_oral/Dose_oral) / (AUC_IV/Dose_IV).",
+        "guidance": "F = 1.0 (100%) nghĩa là hấp thu hoàn toàn tương đương tiêm tĩnh mạch.",
+        "short_help": "Sinh khả dụng tuyệt đối: F = (AUC_oral/D_oral) / (AUC_IV/D_IV). Tỷ lệ thuốc vào được vòng tuần hoàn.",
+    },
+    "pct_f_abs": {
+        "label": "%F_abs(t)",
+        "name_en": "Normalized Fraction Absorbed",
+        "unit": "% (tiệm cận 100%)",
+        "meaning": "Tỷ lệ phần trăm lượng thuốc đã hấp thu in vivo tại thời điểm t, được chuẩn hóa so với tổng lượng hấp thu tối đa.",
+        "guidance": "Trục tung (Y) trong tương quan Mức A: %F_abs theo %F_diss.",
+        "short_help": "Phần trăm lượng thuốc đã hấp thu in vivo tại thời điểm t (tiệm cận 100%).",
+    },
+    "r_in": {
+        "label": "R_in(t) (mg/h)",
+        "name_en": "In Vivo Absorption Rate",
+        "unit": "mg/h",
+        "meaning": "Tốc độ hấp thu thuốc in vivo tại từng thời điểm: R_in(t) = d(Lượng hấp thu)/dt.",
+        "guidance": "Tính từ đạo hàm của đường cong hấp thu hoặc nghiệm của phương trình giải chập Volterra.",
+        "short_help": "Tốc độ hấp thu thuốc in vivo tại từng thời điểm (mg/h).",
+    },
+
+    # --- PHÂN HỆ 3: HÒA TAN IN VITRO ---
+    "pct_diss": {
+        "label": "% Hòa tan (%)",
+        "name_en": "Percentage Dissolved (%F_diss)",
+        "unit": "% (0 đến 100%)",
+        "meaning": "Tỷ lệ phần trăm hoạt chất giải phóng và hòa tan vào môi trường thử nghiệm so với hàm lượng ghi trên nhãn.",
+        "guidance": "Đo lường bằng thiết bị thử độ hòa tan chuẩn Dược điển (USP Apparatus 1 hoặc 2).",
+        "short_help": "Phần trăm hoạt chất hòa tan vào môi trường in vitro so với hàm lượng nhãn (%).",
+    },
+    "f_inf": {
+        "label": "Độ hòa tan cực đại F_∞ (%)",
+        "name_en": "Asymptotic Dissolution Maximum",
+        "unit": "%",
+        "meaning": "Phần trăm hòa tan tiệm cận tối đa khi thời gian t tiến tới vô cùng.",
+        "guidance": "Với dạng giải phóng kéo dài lý tưởng, F_∞ nên đạt xấp xỉ 100%.",
+        "short_help": "Phần trăm hòa tan tối đa tiệm cận khi t -> vô cùng (%). Lý tưởng xấp xỉ 100%.",
+    },
+    "abc_area": {
+        "label": "Diện tích phần bù ABC (%·h)",
+        "name_en": "Area Between Curves (ABC)",
+        "unit": "%·h",
+        "meaning": "Diện tích nằm giữa đường hòa tan cực đại F_∞ (hoặc 100%) và đường cong hòa tan thực nghiệm F_diss(t).",
+        "guidance": "ABC = ∫₀^∞ [F_∞ - F_diss(t)] dt. Dùng để tính thời gian hòa tan trung bình MDT_vitro.",
+        "short_help": "Diện tích phần bù giữa mức cực đại và đường cong hòa tan (%·h). Dùng để tính MDT.",
+    },
+    "mdt_vitro": {
+        "label": "Thời gian hòa tan trung bình MDT_vitro (h)",
+        "name_en": "Mean Dissolution Time (MDT)",
+        "unit": "h",
+        "meaning": "Thời gian hòa tan trung bình: MDT_vitro = ABC / F_∞.",
+        "guidance": "Đại diện cho tốc độ giải phóng tổng thể của dạng thuốc, được tự động truyền sang Phân hệ 4 (Tương quan Mức B).",
+        "short_help": "Thời gian hòa tan trung bình in vitro (h): MDT = ABC / F_∞. Đại diện tốc độ giải phóng.",
+    },
+    "mo_hinh_toi_uu": {
+        "label": "Mô hình tối ưu (AIC nhỏ nhất)",
+        "name_en": "Best Kinetic Model by AIC",
+        "unit": "tên mô hình",
+        "meaning": "Mô hình động học hòa tan có chỉ số Akaike AIC nhỏ nhất trong 6 mô hình toán học (Weibull, Hill, Wagner, Makoid-Banakar, Korsmeyer-Peppas, Higuchi).",
+        "guidance": "Mô hình được hệ thống tự động đề xuất ưu tiên truyền sang Phân hệ 4.",
+        "short_help": "Mô hình động học hòa tan có chỉ số AIC nhỏ nhất (khớp tối ưu nhất).",
+    },
+    "f1_score": {
+        "label": "f1 (%)",
+        "name_en": "Difference Factor (f1)",
+        "unit": "% (0 đến 100%)",
+        "meaning": "Hệ số khác biệt hòa tan giữa 2 công thức: f1 = [∑ |R_t - T_t| / ∑ R_t] × 100%.",
+        "guidance": "Tiêu chuẩn FDA/EMA: f1 nằm trong khoảng 0 - 15% biểu thị hai đường cong hòa tan tương đồng.",
+        "short_help": "Hệ số khác biệt hòa tan: f1 = [∑|Rt - Tt| / ∑Rt] × 100%. Chuẩn FDA: 0 - 15%.",
+    },
+    "f2_score": {
+        "label": "f2",
+        "name_en": "Similarity Factor (f2)",
+        "unit": "không thứ nguyên (0 đến 100)",
+        "meaning": "Hệ số tương đồng hòa tan theo chuẩn US FDA & EMA: f2 = 50·log10{[1 + (1/n)∑(R_t - T_t)²]^(-0.5) × 100}.",
+        "guidance": "Tiêu chuẩn FDA/EMA: f2 ≥ 50 (khoảng 50 - 100) kết luận hai cấu hình hòa tan tương đương/tương đồng.",
+        "short_help": "Hệ số tương đồng hòa tan FDA/EMA. Chuẩn đạt tương đồng: f2 từ 50 đến 100.",
+    },
+
+    # --- PHÂN HỆ 4: IVIVC MỨC A, B, C, D ---
+    "level_a": {
+        "label": "Tương quan Mức A (Level A)",
+        "name_en": "Point-to-Point Level A Correlation",
+        "unit": "% Hấp thu vs % Hòa tan",
+        "meaning": "Tương quan điểm - điểm giữa toàn bộ đường cong hòa tan in vitro và đường cong hấp thu in vivo.",
+        "guidance": "Mức tương quan cao nhất theo hướng dẫn FDA (1997), cho phép xin miễn thử tương đương sinh học (Biowaiver).",
+        "short_help": "Tương quan điểm - điểm Level A (%F_abs theo %F_diss). Mức cao nhất dùng xin Biowaiver.",
+    },
+    "levy_plot": {
+        "label": "Đồ thị Levy (Levy Plot)",
+        "name_en": "Levy Time-Scaling Plot",
+        "unit": "t_vivo (h) vs t_vitro (h)",
+        "meaning": "Đồ thị biểu diễn thời gian in vivo tương ứng với thời gian in vitro tại cùng các phân vị hấp thu/hòa tan (10% - 90%).",
+        "guidance": "Dùng để xác định hệ số co giãn thời gian (Time-scaling: t_vivo = a + b·t_vitro), đồng bộ độ trễ sinh lý đường tiêu hóa.",
+        "short_help": "Đồ thị đồng bộ thang thời gian: t_vivo = a + b·t_vitro tại các phân vị hấp thu/hòa tan tương ứng.",
+    },
+    "he_so_goc": {
+        "label": "Hệ số góc (Slope)",
+        "name_en": "Regression Slope",
+        "unit": "không thứ nguyên",
+        "meaning": "Độ dốc của đường hồi quy tương quan Mức A (%F_abs = Slope · %F_diss + Intercept).",
+        "guidance": "Hệ số góc lý tưởng bằng 1.0 biểu thị tương quan 1:1 hoàn hảo giữa hòa tan và hấp thu.",
+        "short_help": "Độ dốc đường hồi quy Level A. Giá trị lý tưởng xấp xỉ 1.0 (tương quan 1:1).",
+    },
+    "he_so_chan": {
+        "label": "Hệ số chặn (Intercept)",
+        "name_en": "Regression Intercept",
+        "unit": "%",
+        "meaning": "Tung độ gốc của đường hồi quy Level A. Biểu thị lượng thuốc hấp thu giả định khi độ hòa tan bằng 0.",
+        "guidance": "Giá trị lý tưởng xấp xỉ 0%. Nếu khác 0 đáng kể, có thể do độ trễ sinh lý hoặc hấp thu ban đầu chưa kịp hòa tan.",
+        "short_help": "Tung độ gốc đường hồi quy Level A (%). Lý tưởng xấp xỉ 0%.",
+    },
+    "mat_vivo": {
+        "label": "MAT_vivo (h)",
+        "name_en": "Mean Absorption Time",
+        "unit": "h",
+        "meaning": "Thời gian hấp thu trung bình in vivo: MAT_vivo = MRT_oral - MRT_IV.",
+        "guidance": "Tham số cốt lõi trong tương quan Mức B: MAT_vivo theo MDT_vitro.",
+        "short_help": "Thời gian hấp thu trung bình in vivo: MAT = MRT_oral - MRT_IV (h).",
+    },
+
+    # --- PHÂN HỆ 5: THẨM ĐỊNH NỘI & NGOẠI (%PE) ---
+    "cmax_obs": {
+        "label": "Cmax thực nghiệm (mg/L)",
+        "name_en": "Observed Peak Concentration",
+        "unit": "mg/L",
+        "meaning": "Nồng độ đỉnh huyết tương thực nghiệm đo được trên người tình nguyện.",
+        "guidance": "Giá trị chuẩn để so sánh sai số với nồng độ đỉnh dự đoán từ mô hình.",
+        "short_help": "Nồng độ đỉnh huyết tương thực nghiệm đo được (mg/L).",
+    },
+    "cmax_pred": {
+        "label": "Cmax dự đoán (mg/L)",
+        "name_en": "Predicted Peak Concentration",
+        "unit": "mg/L",
+        "meaning": "Nồng độ đỉnh huyết tương dự đoán bằng tích chập số học từ dữ liệu hòa tan in vitro qua mô hình IVIVC và hàm UIR.",
+        "guidance": "Dùng để tính sai số dự đoán %PE Cmax theo tiêu chuẩn FDA.",
+        "short_help": "Nồng độ đỉnh huyết tương dự đoán từ tích chập IVIVC (mg/L).",
+    },
+    "pe_cmax": {
+        "label": "%PE Cmax (%)",
+        "name_en": "Prediction Error for Cmax",
+        "unit": "%",
+        "meaning": "Sai số dự đoán phần trăm đối với nồng độ đỉnh: %PE = |(Cmax_obs - Cmax_pred) / Cmax_obs| × 100%.",
+        "guidance": "Tiêu chuẩn FDA (1997): Trung bình %PE Cmax ≤ 10%, và không có công thức đơn lẻ nào vượt quá 15%.",
+        "short_help": "Sai số dự đoán phần trăm của Cmax: |(Obs - Pred)/Obs| × 100%. Chuẩn FDA: TB ≤ 10%, cá biệt ≤ 15%.",
+    },
+    "auc_obs": {
+        "label": "AUC0-t thực nghiệm (mg·h/L)",
+        "name_en": "Observed Area Under the Curve",
+        "unit": "mg·h/L",
+        "meaning": "Diện tích dưới đường cong nồng độ thực nghiệm đo được trên người tình nguyện.",
+        "guidance": "Giá trị chuẩn để so sánh sai số tiếp xúc toàn thân với giá trị dự đoán.",
+        "short_help": "Diện tích dưới đường cong thực nghiệm đo được (mg·h/L).",
+    },
+    "auc_pred": {
+        "label": "AUC0-t dự đoán (mg·h/L)",
+        "name_en": "Predicted Area Under the Curve",
+        "unit": "mg·h/L",
+        "meaning": "Diện tích dưới đường cong dự đoán bằng tích chập số học từ dữ liệu hòa tan in vitro.",
+        "guidance": "Dùng để tính sai số dự đoán %PE AUC theo tiêu chuẩn FDA.",
+        "short_help": "Diện tích dưới đường cong dự đoán từ tích chập IVIVC (mg·h/L).",
+    },
+    "pe_auc": {
+        "label": "%PE AUC0-t (%)",
+        "name_en": "Prediction Error for AUC",
+        "unit": "%",
+        "meaning": "Sai số dự đoán phần trăm đối với diện tích dưới đường cong: %PE = |(AUC_obs - AUC_pred) / AUC_obs| × 100%.",
+        "guidance": "Tiêu chuẩn FDA (1997): Trung bình %PE AUC ≤ 10%, và không có công thức đơn lẻ nào vượt quá 15%.",
+        "short_help": "Sai số dự đoán phần trăm của AUC: |(Obs - Pred)/Obs| × 100%. Chuẩn FDA: TB ≤ 10%, cá biệt ≤ 15%.",
+    },
+    "ket_luan_fda": {
+        "label": "Kết luận FDA",
+        "name_en": "FDA Regulatory Outcome",
+        "unit": "ĐẠT / KHÔNG ĐẠT",
+        "meaning": "Kết luận thẩm định theo Hướng dẫn US FDA (1997): ĐẠT (PASS) khi Overall Mean %PE ≤ 10% VÀ mọi công thức đơn lẻ có %PE ≤ 15%.",
+        "guidance": "Nếu đạt, mô hình IVIVC Mức A được công nhận có giá trị dự đoán tin cậy và có thể dùng để xin miễn thử tương đương sinh học.",
+        "short_help": "Đánh giá theo chuẩn FDA (1997): ĐẠT (PASS) khi TB chung ≤ 10% và từng công thức ≤ 15%.",
+    },
+
+    # --- PHÂN HỆ 6: DỰ ĐOÁN & BIÊN HÒA TAN ---
+    "cmax_ss": {
+        "label": "Cmax,ss (mg/L)",
+        "name_en": "Steady-State Peak Concentration",
+        "unit": "mg/L",
+        "meaning": "Nồng độ đỉnh ở trạng thái ổn định khi dùng đa liều lặp lại theo khoảng cách liều τ.",
+        "guidance": "Cần đảm bảo Cmax,ss < MTC (ngưỡng độc tính tối thiểu) để tránh quá liều gây tác dụng phụ.",
+        "short_help": "Nồng độ đỉnh ở trạng thái ổn định (mg/L). Phải thấp hơn ngưỡng độc tính MTC.",
+    },
+    "cmin_ss": {
+        "label": "Cmin,ss (mg/L)",
+        "name_en": "Steady-State Trough Concentration",
+        "unit": "mg/L",
+        "meaning": "Nồng độ đáy ngay trước khi dùng liều tiếp theo ở trạng thái ổn định.",
+        "guidance": "Cần đảm bảo Cmin,ss > MEC (ngưỡng hiệu quả tối thiểu) để duy trì tác dụng điều trị liên tục.",
+        "short_help": "Nồng độ đáy ở trạng thái ổn định (mg/L). Phải cao hơn ngưỡng hiệu quả MEC.",
+    },
+    "cavg_ss": {
+        "label": "Cavg,ss (mg/L)",
+        "name_en": "Steady-State Average Concentration",
+        "unit": "mg/L",
+        "meaning": "Nồng độ trung bình trong một khoảng cách liều τ ở trạng thái ổn định: Cavg,ss = AUC_0-τ / τ.",
+        "guidance": "Quyết định mức độ tiếp xúc dược lý trung bình trong suốt liệu trình điều trị.",
+        "short_help": "Nồng độ trung bình ở trạng thái ổn định: Cavg,ss = AUC_0-τ / τ (mg/L).",
+    },
+    "ptf": {
+        "label": "PTF (%)",
+        "name_en": "Peak-Trough Fluctuation",
+        "unit": "%",
+        "meaning": "Chỉ số dao động đỉnh - đáy ở trạng thái ổn định: PTF = [(Cmax,ss - Cmin,ss) / Cavg,ss] × 100%.",
+        "guidance": "Dạng giải phóng kéo dài lý tưởng cần có PTF nhỏ (thường < 100%) để nồng độ máu dao động êm dịu.",
+        "short_help": "Dao động đỉnh - đáy: PTF = [(Cmax,ss - Cmin,ss)/Cavg,ss] × 100%. Càng nhỏ nồng độ càng ổn định.",
+    },
+    "rac": {
+        "label": "Rac",
+        "name_en": "Accumulation Ratio",
+        "unit": "hệ số tích lũy",
+        "meaning": "Tỷ số tích lũy thuốc ở trạng thái ổn định so với liều đầu tiên: Rac = 1 / [1 - exp(-λz·τ)].",
+        "guidance": "Phản ánh mức độ tích tụ thuốc trong cơ thể sau nhiều lần dùng liều lặp lại.",
+        "short_help": "Hệ số tích lũy thuốc ở trạng thái ổn định: Rac = 1 / [1 - exp(-λz·τ)].",
+    },
+
+    # --- PHÂN HỆ 7: VIRTUAL BIOEQUIVALENCE (VBE) ---
+    "gmr": {
+        "label": "Tỷ số GMR (%)",
+        "name_en": "Geometric Mean Ratio (T/R)",
+        "unit": "%",
+        "meaning": "Tỷ số trung bình hình học giữa Thuốc thử nghiệm (Test) và Thuốc đối chiếu (Reference): GMR = exp(µ_T - µ_R) × 100%.",
+        "guidance": "Giá trị lý tưởng xấp xỉ 100.00%. Tiêu chuẩn BE yêu cầu khoảng tin cậy 90% CI của GMR nằm trong giới hạn quy định.",
+        "short_help": "Tỷ số trung bình hình học Test/Reference (GMR %). Giá trị lý tưởng xấp xỉ 100%.",
+    },
+    "ci_90": {
+        "label": "Khoảng tin cậy 90% CI",
+        "name_en": "90% Confidence Interval",
+        "unit": "[Cận dưới % - Cận trên %]",
+        "meaning": "Khoảng tin cậy 90% cho tỷ số GMR (tương đương 2 phép kiểm định một phía TOST ở mức α = 0.05).",
+        "guidance": "Tiêu chuẩn BE quốc tế (FDA, EMA): Khoảng 90% CI của cả Cmax và AUC phải nằm hoàn toàn trong giới hạn [80.00% - 125.00%]. Với thuốc NTI: [90.00% - 111.11%].",
+        "short_help": "Khoảng tin cậy 90% CI của GMR. Chuẩn đạt BE: nằm trọn trong khoảng 80.00% - 125.00%.",
+    },
+    "iscv": {
+        "label": "CV% nội cá thể (ISCV%)",
+        "name_en": "Intra-Subject Coefficient of Variation",
+        "unit": "%",
+        "meaning": "Hệ số biến thiên nồng độ thuốc trong cùng một cá thể giữa các lần dùng thuốc khác nhau.",
+        "guidance": "Nếu ISCV > 30%, thuốc được xếp vào nhóm biến thiên cao (HVD) và được phép nới rộng giới hạn BE theo RSABE/ABEL.",
+        "short_help": "Hệ số biến thiên nội cá thể (ISCV%). Nếu > 30% là thuốc biến thiên cao (HVD).",
+    },
+    "p_be": {
+        "label": "Xác suất đạt BE P(BE)",
+        "name_en": "Probability of Bioequivalence Success",
+        "unit": "% (0 đến 100%)",
+        "meaning": "Tỷ lệ phần trăm các thử nghiệm lâm sàng ảo đạt tiêu chuẩn tương đương sinh học: P(BE) = (Số thử nghiệm Pass / Tổng số N_trials) × 100%.",
+        "guidance": "P(BE) ≥ 80% (hoặc ≥ 90%) là ngưỡng khuyến nghị để tự tin tiến hành thử nghiệm BE thực tế trên người.",
+        "short_help": "Xác suất thành công tương đương sinh học qua các thử nghiệm ảo: (Pass / N_trials) × 100%.",
+    },
+    "thong_so_pk": {
+        "label": "Thông số Dược động học Dự đoán",
+        "name_en": "Predicted PK Parameter",
+        "unit": "tùy thông số",
+        "meaning": "Các chỉ tiêu PK chủ yếu (Cmax, Tmax, AUC) dự đoán bằng tích chập số học từ dữ liệu hòa tan.",
+        "guidance": "Dùng để so sánh độ tương đồng sinh học với công thức cơ sở.",
+        "short_help": "Thông số PK dự đoán từ tích chập số học.",
+    },
+    "cong_thuc_moi": {
+        "label": "Công thức Mới (Dự đoán)",
+        "name_en": "New Formulation (Predicted)",
+        "unit": "giá trị dự đoán",
+        "meaning": "Dự đoán nồng độ và các thông số PK của công thức thử nghiệm mới.",
+        "guidance": "Dự đoán từ hồ sơ hòa tan in vitro qua mô hình IVIVC đã thẩm định.",
+        "short_help": "Giá trị PK dự đoán của công thức thử nghiệm mới.",
+    },
+    "cong_thuc_co_so": {
+        "label": "Công thức Cơ sở",
+        "name_en": "Reference Formulation",
+        "unit": "giá trị cơ sở",
+        "meaning": "Thông số PK của công thức đối chứng/cơ sở dùng làm mốc so sánh trực quan.",
+        "guidance": "Thường là công thức đã thẩm định trong mô hình IVIVC.",
+        "short_help": "Giá trị PK của công thức cơ sở/đối chứng.",
+    },
+    "thong_so_ss": {
+        "label": "Thông số Trạng thái Cân bằng (Steady-State)",
+        "name_en": "Steady-State PK Parameter",
+        "unit": "tùy thông số",
+        "meaning": "Các chỉ số PK mô phỏng khi thuốc đã đạt nồng độ ổn định sau nhiều liều lặp lại theo nguyên lý chồng chất.",
+        "guidance": "Đánh giá cửa sổ điều trị (MEC - MTC) và mức độ tích lũy.",
+        "short_help": "Thông số PK mô phỏng ở trạng thái ổn định đa liều.",
+    },
+    "gia_tri": {
+        "label": "Giá trị",
+        "name_en": "Value",
+        "unit": "tùy chỉ tiêu",
+        "meaning": "Giá trị số liệu tính toán hoặc đo lường được.",
+        "guidance": "So sánh với khoảng trị liệu hoặc tiêu chuẩn kiểm nghiệm.",
+        "short_help": "Giá trị tính toán của thông số.",
+    },
+    "don_vi": {
+        "label": "Đơn vị",
+        "name_en": "Unit",
+        "unit": "đơn vị đo",
+        "meaning": "Đơn vị đo lường tương ứng của thông số.",
+        "guidance": "Quy chuẩn theo hệ SI hoặc dược điển (mg, mg/L, h, %...).",
+        "short_help": "Đơn vị đo của thông số.",
+    },
+    "bien_tieu_chuan": {
+        "label": "Biên Tiêu chuẩn Hòa tan",
+        "name_en": "Dissolution Specification Limits",
+        "unit": "Biên trên / Biên dưới / Đích",
+        "meaning": "Khoảng dung sai hòa tan in vitro cho phép đối với lô sản xuất nhằm đảm bảo chất lượng sinh học.",
+        "guidance": "Theo FDA (1997): Chênh lệch Cmax và AUC dự đoán giữa 2 biên trên/dưới không vượt quá 20%.",
+        "short_help": "Biên tiêu chuẩn hòa tan cho phép theo FDA (chênh lệch PK ≤ 20%).",
+    },
+    "ty_so_cmax_dich": {
+        "label": "Tỷ số Cmax so với Đích (%)",
+        "name_en": "Ratio of Cmax to Target (%)",
+        "unit": "%",
+        "meaning": "Tỷ lệ phần trăm nồng độ đỉnh dự đoán của biên hòa tan so với công thức đích.",
+        "guidance": "Theo FDA: dao động không vượt quá ±10% (hoặc biên trên - biên dưới ≤ 20%).",
+        "short_help": "Tỷ số Cmax so với đích (%). Chênh lệch trên-dưới theo FDA ≤ 20%.",
+    },
+    "ty_so_auc_dich": {
+        "label": "Tỷ số AUC so với Đích (%)",
+        "name_en": "Ratio of AUC to Target (%)",
+        "unit": "%",
+        "meaning": "Tỷ lệ phần trăm diện tích dưới đường cong dự đoán của biên hòa tan so với công thức đích.",
+        "guidance": "Theo FDA: dao động không vượt quá ±10% (hoặc biên trên - biên dưới ≤ 20%).",
+        "short_help": "Tỷ số AUC so với đích (%). Chênh lệch trên-dưới theo FDA ≤ 20%.",
+    },
+    "subject_id": {
+        "label": "Mã cá thể (Subject)",
+        "name_en": "Subject ID",
+        "unit": "STT",
+        "meaning": "Mã số định danh của người tình nguyện ảo trong thử nghiệm lâm sàng.",
+        "guidance": "Số lượng cá thể N thường từ 18 - 36 tùy vào độ biến thiên ISCV.",
+        "short_help": "Mã định danh cá thể ảo trong thử nghiệm.",
+    },
+    "sequence": {
+        "label": "Trình tự (Sequence)",
+        "name_en": "Sequence (TR / RT)",
+        "unit": "nhóm trình tự",
+        "meaning": "Thứ tự dùng thuốc trong thiết kế chéo: TR (Test trước, Ref sau) hoặc RT (Ref trước, Test sau).",
+        "guidance": "Cần phân bổ ngẫu nhiên và cân bằng số đối tượng giữa 2 chuỗi.",
+        "short_help": "Trình tự dùng thuốc chéo đôi ngẫu nhiên (TR hoặc RT).",
+    },
+    "period": {
+        "label": "Thời kỳ (Period)",
+        "name_en": "Study Period",
+        "unit": "giai đoạn (1, 2)",
+        "meaning": "Đợt dùng thuốc thử nghiệm tương đương sinh học (Period 1 và Period 2), cách nhau thời gian rửa giải (Washout).",
+        "guidance": "Washout cần kéo dài tối thiểu 5-7 lần thời gian bán thải t1/2.",
+        "short_help": "Thời kỳ nghiên cứu (Period 1 hoặc Period 2), cách nhau thời gian washout.",
+    },
+    "treatment": {
+        "label": "Thuốc dùng (Treatment)",
+        "name_en": "Treatment (Test / Reference)",
+        "unit": "T hoặc R",
+        "meaning": "Chế phẩm thuốc dùng trong thời kỳ tương ứng: Test (T - thuốc thử) hoặc Reference (R - thuốc đối chứng).",
+        "guidance": "Dùng để so sánh trực tiếp sinh khả dụng giữa 2 chế phẩm.",
+        "short_help": "Chế phẩm nghiên cứu: T (Test - thuốc thử) hoặc R (Ref - đối chứng).",
+    },
+    "power_be": {
+        "label": "Độ mạnh thống kê (Power %)",
+        "name_en": "Statistical Power",
+        "unit": "% (0 đến 100%)",
+        "meaning": "Xác suất bác bỏ chính xác giả thuyết H0 khi hai thuốc thực sự tương đương sinh học (1 - β).",
+        "guidance": "FDA/EMA yêu cầu thiết kế thử nghiệm có Power ≥ 80% (ưu tiên ≥ 90%).",
+        "short_help": "Độ mạnh thử nghiệm (Power %). Yêu cầu tiêu chuẩn ≥ 80%.",
+    },
+    "be_conclusion": {
+        "label": "Kết luận BE",
+        "name_en": "Bioequivalence Conclusion",
+        "unit": "ĐẠT / KHÔNG ĐẠT",
+        "meaning": "Kết luận cuối cùng về tương đương sinh học theo tiêu chuẩn cơ quan quản lý (FDA, EMA, WHO).",
+        "guidance": "ĐẠT (PASS) khi khoảng 90% CI của cả Cmax và AUC nằm hoàn toàn trong giới hạn quy định.",
+        "short_help": "Kết luận tương đương sinh học: ĐẠT (PASS) khi 90% CI của Cmax & AUC nằm trong giới hạn.",
+    },
+}
+
+
+# ==============================================================================
+# 2. HÀM TÌM KIẾM THUẬT NGỮ THÔNG MINH (KEYWORD MATCHING)
+# ==============================================================================
+
+def _normalize_str(s: str) -> str:
+    """Chuẩn hóa chuỗi để so khớp không phân biệt hoa thường và dấu tiếng Việt."""
+    s = s.lower().strip()
+    s = re.sub(r"[²³⁻¹₀-₉_()\[\]/\-·\\%]", " ", s)
+    s = re.sub(r"\s+", " ", s).strip()
+    return s
+
+
+def find_glossary_entry(column_or_term: str) -> Optional[Dict[str, str]]:
+    """Tìm định nghĩa thuật ngữ phù hợp nhất cho tiêu đề cột hoặc từ khóa."""
+    col_raw = str(column_or_term).strip()
+    col_norm = _normalize_str(col_raw)
+
+    # 1. So khớp chính xác theo key
+    if col_raw in GLOSSARY_REGISTRY:
+        return GLOSSARY_REGISTRY[col_raw]
+    if col_norm in GLOSSARY_REGISTRY:
+        return GLOSSARY_REGISTRY[col_norm]
+
+    # 2. So khớp theo label hoặc name_en
+    for key, item in GLOSSARY_REGISTRY.items():
+        if _normalize_str(item["label"]) == col_norm or _normalize_str(item["name_en"]) == col_norm:
+            return item
+
+    # 3. So khớp theo từ khóa đặc trưng (Patterns)
+    patterns = [
+        (r"thoi gian|time|t_obs|t_vivo|t_vitro", "thoi_gian"),
+        (r"nong do|conc|c_obs|c_plasma", "nong_do"),
+        (r"so ngan|n_comp|compartment", "so_ngan"),
+        (r"\bwss\b|\bssr\b|sum of square", "wss"),
+        (r"r2_adj|r2 hieu chinh|adjusted r", "r2_adj"),
+        (r"\br2\b|he so xac dinh|r squared", "r2"),
+        (r"\baic\b|akaike", "aic"),
+        (r"\bbic\b|schwarz|bayesian", "bic"),
+        (r"\bvc\b|central volume", "vc"),
+        (r"\bvdss\b|steady state volume", "vdss"),
+        (r"\bcl\b|clearance|thanh thai", "cl"),
+        (r"\bk10\b", "k10"),
+        (r"\bk12\b", "k12"),
+        (r"\bk21\b", "k21"),
+        (r"t1/2|ban thai|half life", "t1_2"),
+        (r"auc_0_inf|auc 0 inf|auc toan phan", "auc_0_inf"),
+        (r"mrt_iv|mrt iv", "mrt_iv"),
+        (r"cong thuc|formulation", "cong_thuc"),
+        (r"lieu|dose", "lieu_oral"),
+        (r"pe cmax|sai so cmax", "pe_cmax"),
+        (r"cmax thuc nghiem|cmax_obs|cmax obs", "cmax_obs"),
+        (r"cmax du doan|cmax_pred|cmax pred", "cmax_pred"),
+        (r"\bcmax\b", "cmax"),
+        (r"\btmax\b", "tmax"),
+        (r"lambda_z|lambda z|\blz\b", "lambda_z"),
+        (r"pe auc|sai so auc", "pe_auc"),
+        (r"auc_0_t|auc 0 t", "auc_0_t"),
+        (r"auc thuc nghiem|auc_obs|auc obs", "auc_obs"),
+        (r"auc du doan|auc_pred|auc pred", "auc_pred"),
+        (r"ngoai suy|extrap", "pct_auc_extrap"),
+        (r"aumc", "aumc_0_inf"),
+        (r"mrt_oral|mrt oral", "mrt_oral"),
+        (r"sinh kha dung|bioavail|\bf\b", "sinh_kha_dung_f"),
+        (r"f_abs|pct_f_abs|%f_abs", "pct_f_abs"),
+        (r"r_in|toc do hap thu", "r_in"),
+        (r"hoa tan|dissolution|f_diss|pct_diss", "pct_diss"),
+        (r"f_inf|cuc dai", "f_inf"),
+        (r"\babc\b|dien tich phan bu", "abc_area"),
+        (r"mdt_vitro|mdt", "mdt_vitro"),
+        (r"mo hinh toi uu|best model", "mo_hinh_toi_uu"),
+        (r"\bf1\b|difference factor", "f1_score"),
+        (r"\bf2\b|similarity factor", "f2_score"),
+        (r"level a|muc a", "level_a"),
+        (r"levy", "levy_plot"),
+        (r"he so goc|slope", "he_so_goc"),
+        (r"he so chan|intercept", "he_so_chan"),
+        (r"mat_vivo|mat", "mat_vivo"),
+        (r"ket luan fda|fda outcome|ket luan", "ket_luan_fda"),
+        (r"cmax,ss|cmax ss", "cmax_ss"),
+        (r"cmin,ss|cmin ss", "cmin_ss"),
+        (r"cavg,ss|cavg ss", "cavg_ss"),
+        (r"\bptf\b|dao dong", "ptf"),
+        (r"\brac\b|tich luy", "rac"),
+        (r"thong so.*duoc dong|thong so.*pk", "thong_so_pk"),
+        (r"cong thuc moi", "cong_thuc_moi"),
+        (r"cong thuc co so", "cong_thuc_co_so"),
+        (r"thong so.*can bang|thong so.*steady", "thong_so_ss"),
+        (r"\bgia tri\b|\bvalue\b", "gia_tri"),
+        (r"\bdon vi\b|\bunit\b", "don_vi"),
+        (r"bien tieu chuan|specification limit", "bien_tieu_chuan"),
+        (r"ty so cmax|ratio cmax", "ty_so_cmax_dich"),
+        (r"ty so auc|ratio auc", "ty_so_auc_dich"),
+        (r"ma ca the|subject|nguoi tinh nguyen", "subject_id"),
+        (r"trinh tu|sequence", "sequence"),
+        (r"thoi ky|period", "period"),
+        (r"thuoc dung|treatment", "treatment"),
+        (r"do manh|power", "power_be"),
+        (r"ket luan be|be outcome|be conclusion", "be_conclusion"),
+        (r"\bgmr\b|geometric mean ratio", "gmr"),
+        (r"ci 90|90% ci|khoang tin cay", "ci_90"),
+        (r"iscv|noi ca the", "iscv"),
+        (r"p\(be\)|p_be|xac suat be", "p_be"),
+    ]
+
+    for pat, key in patterns:
+        if re.search(pat, col_norm):
+            return GLOSSARY_REGISTRY[key]
+
+    return None
+
+
+# ==============================================================================
+# 3. HÀM TẠO CẤU HÌNH CỘT (COLUMN_CONFIG) VỚI TOOLTIP TỰ ĐỘNG
+# ==============================================================================
+
+def get_column_config(
+    columns_or_df: Union[List[str], pd.DataFrame],
+    overrides: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """
+    Tự động xây dựng dictionary column_config cho Streamlit st.dataframe và st.data_editor.
+    Mỗi cột được gắn tooltip giải thích (help), định dạng số phù hợp (%.2f, %.4f...) và nhãn rõ ràng.
+    """
+    if isinstance(columns_or_df, pd.DataFrame):
+        cols = list(columns_or_df.columns)
+    else:
+        cols = list(columns_or_df)
+
+    config: Dict[str, Any] = {}
+    overrides = overrides or {}
+
+    for c in cols:
+        if c in overrides:
+            config[c] = overrides[c]
+            continue
+
+        c_str = str(c)
+        entry = find_glossary_entry(c_str)
+        help_text = entry["short_help"] if entry else f"Thông số: {c_str}"
+
+        # Xác định kiểu cột số hay text
+        c_lower = c_str.lower()
+        if any(k in c_lower for k in ("tên", "công thức", "mô hình", "kết luận", "đánh giá", "authority", "design")):
+            config[c] = st.column_config.TextColumn(
+                c_str,
+                help=help_text,
+            )
+        elif any(k in c_lower for k in ("k10", "k12", "k21", "k13", "k31", "λz", "r²", "wss", "f_abs", "r_in", "p-value")):
+            config[c] = st.column_config.NumberColumn(
+                c_str,
+                help=help_text,
+                format="%.4f",
+            )
+        elif any(k in c_lower for k in ("cmax", "cl", "auc", "aumc")):
+            config[c] = st.column_config.NumberColumn(
+                c_str,
+                help=help_text,
+                format="%.3f",
+            )
+        else:
+            config[c] = st.column_config.NumberColumn(
+                c_str,
+                help=help_text,
+                format="%.2f",
+            )
+
+    return config
+
+
+# ==============================================================================
+# 4. COMPONENT XEM CHÚ THÍCH TRỰC TIẾP NGAY TẠI BẢNG (POPOVER / EXPANDER)
+# ==============================================================================
+
+def render_table_glossary_popover(
+    columns_or_df: Union[List[str], pd.DataFrame],
+    title: str = "ℹ️ Chú thích tiêu đề cột & thuật ngữ bảng này",
+    button_label: str = "ℹ️ Chú thích tiêu đề cột & thuật ngữ",
+    key: Optional[str] = None,
+    extra_notes: Optional[List[str]] = None,
+    key_prefix: Optional[str] = None,
+    **kwargs: Any,
+) -> None:
+    """
+    Hiển thị nút bấm st.popover ngay bên cạnh hoặc dưới bảng dữ liệu.
+    Khi nhấn vào, popover bung ra bảng tra cứu súc tích giải thích:
+    - Ký hiệu / Tên cột
+    - Tên khoa học tiếng Anh & Đơn vị đo
+    - Ý nghĩa sinh dược học & Tiêu chuẩn pháp quy (FDA / EMA)
+    Giúp người dùng hiểu ngay bảng số liệu mà không cần tra cứu tài liệu ngoài.
+    """
+    if isinstance(columns_or_df, pd.DataFrame):
+        cols = list(columns_or_df.columns)
+    else:
+        cols = list(columns_or_df)
+
+    # Gom các mục giải thích cho các cột xuất hiện trong bảng
+    matched_entries = []
+    seen_keys = set()
+
+    for c in cols:
+        entry = find_glossary_entry(str(c))
+        if entry:
+            # Tìm key trong registry
+            for k, val in GLOSSARY_REGISTRY.items():
+                if val == entry and k not in seen_keys:
+                    matched_entries.append((str(c), entry))
+                    seen_keys.add(k)
+                    break
+        else:
+            matched_entries.append((
+                str(c),
+                {
+                    "label": str(c),
+                    "name_en": str(c),
+                    "unit": "-",
+                    "meaning": "Thông số tính toán hoặc dữ liệu đo lường trong bảng.",
+                    "guidance": "Tham khảo tài liệu hướng dẫn tương ứng.",
+                    "short_help": str(c),
+                },
+            ))
+
+    # Render st.popover nếu phiên bản Streamlit hỗ trợ, fallback sang expander
+    final_key = key or (f"{key_prefix}_glossary_popover" if key_prefix else None)
+    try:
+        if final_key:
+            popover_container = st.popover(button_label, use_container_width=False, key=final_key)
+        else:
+            popover_container = st.popover(button_label, use_container_width=False)
+    except Exception:
+        popover_container = st.expander(title, expanded=False)
+
+    with popover_container:
+        st.markdown(f"#### {title}")
+        st.caption("Tra cứu nhanh ý nghĩa ký hiệu, đơn vị đo và tiêu chuẩn đánh giá theo US FDA & EMA:")
+
+        table_rows = []
+        for col_name, item in matched_entries:
+            unit_str = f"`{item['unit']}`" if item['unit'] != "-" else "—"
+            table_rows.append({
+                "Tiêu đề cột / Ký hiệu": f"**{col_name}**",
+                "Thuật ngữ Quốc tế (EN)": f"*{item['name_en']}*",
+                "Đơn vị": unit_str,
+                "Ý nghĩa Sinh dược học & Ngưỡng Pháp quy": f"{item['meaning']} <br>*(**Tiêu chuẩn:** {item['guidance']})*",
+            })
+
+        if table_rows:
+            df_glossary = pd.DataFrame(table_rows)
+            st.markdown(df_glossary.to_html(escape=False, index=False), unsafe_allow_html=True)
+
+        if extra_notes:
+            st.markdown("---")
+            st.markdown("📌 **Ghi chú bổ sung:**")
+            for note in extra_notes:
+                st.markdown(f"- {note}")
+
+
+def get_widget_help(term_key: str, default_help: str = "") -> str:
+    """Hàm tiện ích lấy tooltip ngắn gọn cho ô nhập liệu (st.number_input, st.selectbox...)."""
+    entry = find_glossary_entry(term_key)
+    if entry:
+        return f"{entry['meaning']} (Đơn vị: {entry['unit']}). {entry['guidance']}"
+    return default_help

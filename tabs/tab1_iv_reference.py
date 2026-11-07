@@ -12,6 +12,7 @@ from core.consistency import calculation
 
 from components.persistent_data_editor import render_persistent_editor
 from components.plot_utils import style_plotly_figure
+from components.table_glossary import get_column_config, render_table_glossary_popover
 from core.pk_models import fit_all_reference_models
 from core.state_manager import bump_editor_version
 from core.unit_converter import get_unit_conversion_info
@@ -92,6 +93,7 @@ def render_tab1() -> None:
             options=ROUTE_OPTIONS,
             index=route_idx,
             key="ui_tab1_route",
+            help="Đường dùng của dữ liệu tham chiếu để thiết lập hàm đáp ứng xung đơn vị UIR(t): Tiêm tĩnh mạch nhanh (IV Bolus), Truyền tĩnh mạch (IV Infusion) hoặc Dung dịch uống hấp thu tức thì (Oral Solution/IR).",
         )
         st.session_state["iv_route"] = sel_route
 
@@ -102,6 +104,7 @@ def render_tab1() -> None:
             value=float(st.session_state.get("iv_dose", 100.0)),
             step=10.0,
             key="ui_tab1_dose",
+            help="Liều dùng của thuốc tham chiếu D_ref. Dùng để chuẩn hóa nồng độ về hàm đáp ứng xung đơn vị c_delta(t) = C(t)/Dose theo đơn vị liều đã chọn ở Sidebar.",
         )
         st.session_state["iv_dose"] = float(dose_val)
 
@@ -113,10 +116,11 @@ def render_tab1() -> None:
                 value=float(st.session_state.get("iv_t_inf", 1.0)),
                 step=0.25,
                 key="ui_tab1_tinf",
+                help="Thời gian truyền tĩnh mạch T_inf (h). Dùng để giải tích chập khử thời gian truyền, quy đổi về xung Dirac tức thời.",
             )
             st.session_state["iv_t_inf"] = float(t_inf_val)
         else:
-            st.metric("Thời gian truyền T_inf", "0 h (Bolus)")
+            st.metric("Thời gian truyền T_inf", "0 h (Bolus)", help="Tiêm tĩnh mạch nhanh (IV Bolus) coi như thời gian truyền bằng 0.")
 
     with c4:
         cur_w = st.session_state.get("iv_weighting", WEIGHT_OPTIONS[0])
@@ -126,6 +130,7 @@ def render_tab1() -> None:
             options=WEIGHT_OPTIONS,
             index=w_idx,
             key="ui_tab1_weight",
+            help="Trọng số hồi quy phi tuyến: w=1 (Đồng nhất/OLS khi khoảng nồng độ hẹp), w=1/Y_obs hoặc w=1/Y_obs² (Bình phương nghịch đảo - khuyến nghị chuẩn FDA khi nồng độ trải rộng qua 2-3 bậc độ lớn để không bỏ qua pha thải trừ cuối).",
         )
         st.session_state["iv_weighting"] = sel_w
 
@@ -137,7 +142,7 @@ def render_tab1() -> None:
         st.markdown("#### 📋 Bảng dữ liệu Nồng độ Tham chiếu")
         b_col1, b_col2 = st.columns(2)
         with b_col1:
-            if st.button("🔄 Nạp dữ liệu mẫu", key="btn_demo_tab1", width="stretch"):
+            if st.button("🔄 Nạp dữ liệu mẫu", key="btn_demo_tab1", width="stretch", help="Nạp dữ liệu nồng độ - thời gian mẫu chuẩn theo đường dùng đang chọn."):
                 if "Infusion" in sel_route:
                     st.session_state["df_iv"] = get_demo_iv_dataframe("IV Infusion")
                 elif "Oral" in sel_route:
@@ -150,7 +155,7 @@ def render_tab1() -> None:
                 st.rerun()
 
         with b_col2:
-            if st.button("🚀 Khớp 1, 2, 3 Ngăn", key="btn_fit_tab1", type="primary", width="stretch"):
+            if st.button("🚀 Khớp 1, 2, 3 Ngăn", key="btn_fit_tab1", type="primary", width="stretch", help="Khớp đồng thời mô hình 1, 2 và 3 ngăn, xác định thông số dược động học và tính AIC, BIC để tìm mô hình tối ưu."):
                 df_curr = st.session_state.get("df_iv")
                 if df_curr is None or len(df_curr) < 3:
                     st.error("Bảng dữ liệu cần tối thiểu 3 điểm thời gian - nồng độ để khớp mô hình.")
@@ -167,8 +172,18 @@ def render_tab1() -> None:
             state_df_key="df_iv",
             editor_key="editor_tab1_iv",
             column_config={
-                f"Thời gian ({st.session_state.get('time_unit', 'h')})": st.column_config.NumberColumn(f"Thời gian ({st.session_state.get('time_unit', 'h')})", format="%.2f", min_value=0.0),
-                f"Nồng độ ({st.session_state.get('conc_unit', 'mg/L')})": st.column_config.NumberColumn(f"Nồng độ ({st.session_state.get('conc_unit', 'mg/L')})", format="%.4f", min_value=0.0),
+                f"Thời gian ({st.session_state.get('time_unit', 'h')})": st.column_config.NumberColumn(
+                    f"Thời gian ({st.session_state.get('time_unit', 'h')})",
+                    help="Thời điểm lấy mẫu máu sau khi dùng thuốc tham chiếu (h).",
+                    format="%.2f",
+                    min_value=0.0,
+                ),
+                f"Nồng độ ({st.session_state.get('conc_unit', 'mg/L')})": st.column_config.NumberColumn(
+                    f"Nồng độ ({st.session_state.get('conc_unit', 'mg/L')})",
+                    help="Nồng độ dược chất đo được trong huyết tương/huyết thanh (mg/L).",
+                    format="%.4f",
+                    min_value=0.0,
+                ),
             },
             height=330,
             enable_upload=True,
@@ -311,7 +326,16 @@ def render_tab1() -> None:
             st.plotly_chart(fig2, width="stretch")
 
     # Bảng so sánh 3 ngăn (Tô màu xanh dòng có AIC nhỏ nhất)
-    st.markdown("#### 🏆 Bảng Xếp hạng & So sánh Thông số Dược động học giữa 3 Mô hình Ngăn")
+    t1_hdr1, t1_hdr2 = st.columns([0.72, 0.28], vertical_alignment="bottom")
+    with t1_hdr1:
+        st.markdown("#### 🏆 Bảng Xếp hạng & So sánh Thông số Dược động học giữa 3 Mô hình Ngăn")
+    with t1_hdr2:
+        render_table_glossary_popover(
+            summary_df.columns,
+            title="ℹ️ Chú thích tiêu đề cột & thuật ngữ Bảng So sánh 3 Mô hình Ngăn",
+            button_label="ℹ️ Chú thích tiêu đề cột & thuật ngữ",
+            key="pop_tab1_summary",
+        )
     st.caption(
         f"Dòng tô màu xanh lá biểu thị mô hình tối ưu có **$AIC$ nhỏ nhất** "
         f"(Đề xuất tự động: **Mô hình {best_n_comp} ngăn**, $AIC = {summary_df.loc[summary_df['Số ngăn']==best_n_comp, 'AIC'].values[0]:.2f}$)."
@@ -340,7 +364,12 @@ def render_tab1() -> None:
             "MRT_IV (h)": "{:.2f}",
         }
     )
-    st.dataframe(styled_summary, width="stretch", hide_index=True)
+    st.dataframe(
+        styled_summary,
+        column_config=get_column_config(summary_df.columns),
+        width="stretch",
+        hide_index=True,
+    )
 
     # Chọn và khóa mô hình UIR truyền sang Tab 2, 5, 6
     lock_col1, lock_col2 = st.columns([0.52, 0.48])
@@ -355,9 +384,10 @@ def render_tab1() -> None:
             format_func=lambda x: f"Mô hình {x} ngăn {'(Tối ưu AIC ★)' if x == best_n_comp else ''}",
             horizontal=True,
             key="ui_tab1_choose_comp",
+            help="Chọn mô hình ngăn tối ưu (ưu tiên mô hình có AIC nhỏ nhất) để khóa làm hàm đáp ứng xung UIR(t).",
         )
         st.session_state["selected_uir_comp"] = int(chosen_comp)
-        if st.button("🔒 Khóa Mô hình Đang chọn làm Hàm Tham chiếu UIR(t)", key="btn_lock_uir", type="primary"):
+        if st.button("🔒 Khóa Mô hình Đang chọn làm Hàm Tham chiếu UIR(t)", key="btn_lock_uir", type="primary", help="Lưu và khóa mô hình này làm hàm đáp ứng xung đơn vị c_delta(t) truyền sang Phân hệ 2, 5, 6, 7."):
             st.session_state["locked_uir_model"] = models[int(chosen_comp)]
             st.toast(f"Đã khóa Mô hình {chosen_comp} ngăn làm hàm tham chiếu UIR(t)!", icon="🔒")
 
@@ -384,6 +414,19 @@ def render_tab1() -> None:
         )
         f_df = models[int(chosen_comp)]["feather_df"]
         if not f_df.empty:
-            st.dataframe(f_df, width="stretch", hide_index=True)
+            f_col1, f_col2 = st.columns([0.72, 0.28], vertical_alignment="center")
+            with f_col2:
+                render_table_glossary_popover(
+                    f_df.columns,
+                    title="ℹ️ Chú thích các cột của Bảng Tách phần dư Feathering",
+                    button_label="ℹ️ Chú thích cột",
+                    key="pop_tab1_feather",
+                )
+            st.dataframe(
+                f_df,
+                column_config=get_column_config(f_df.columns),
+                width="stretch",
+                hide_index=True,
+            )
         else:
             st.info("Cần tối thiểu 3 điểm nồng độ dương để hiển thị bảng tách phần dư.")

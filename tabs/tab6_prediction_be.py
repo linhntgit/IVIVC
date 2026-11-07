@@ -13,6 +13,7 @@ from core.consistency import calculation
 
 from components.persistent_data_editor import render_persistent_editor
 from components.plot_utils import style_plotly_figure
+from components.table_glossary import get_column_config, render_table_glossary_popover
 from core.convolution import (
     predict_plasma_from_dissolution,
     simulate_multiple_dose_superposition,
@@ -272,6 +273,7 @@ def render_tab6() -> None:
                 options=INPUT_MODES_TAB6,
                 index=mode_idx,
                 key="ui_tab6_input_mode",
+                help="Chọn phương thức cung cấp hồ sơ hòa tan: dùng bảng số liệu thực nghiệm (từng cặp thời gian - %) hoặc dùng phương trình Weibull với các thanh trượt trực quan.",
             )
             st.session_state["tab6_input_mode"] = sel_mode
 
@@ -285,6 +287,7 @@ def render_tab6() -> None:
                 options=all_forms,
                 index=ref_idx,
                 key="ui_tab6_ref_form",
+                help="Chọn một trong các công thức đường uống đã có để làm đường chuẩn đối chiếu trực quan về mức độ hòa tan và nồng độ huyết tương.",
             )
             st.session_state["tab6_ref_formulation"] = sel_ref
 
@@ -295,6 +298,7 @@ def render_tab6() -> None:
                 value=float(st.session_state.get("tab6_test_dose", 100.0)),
                 step=10.0,
                 key="ui_tab6_test_dose",
+                help="Liều dùng đường uống giả định của công thức mới (mg). Dùng để tính toán lượng hấp thu và nồng độ huyết tương.",
             )
             st.session_state["tab6_test_dose"] = float(d_test)
 
@@ -311,6 +315,7 @@ def render_tab6() -> None:
                     value=float(st.session_state.get("tab6_weibull_alpha", 8.1)),
                     step=0.2,
                     key="ui_tab6_w_alpha",
+                    help="Tham số tỷ lệ thời gian alpha (h^beta). Giá trị alpha càng lớn biểu thị tốc độ hòa tan và phóng thích thuốc càng chậm.",
                 )
                 w_b = st.slider(
                     "Hệ số hình dạng β (Shape parameter):",
@@ -319,6 +324,7 @@ def render_tab6() -> None:
                     value=float(st.session_state.get("tab6_weibull_beta", 1.19)),
                     step=0.02,
                     key="ui_tab6_w_beta",
+                    help="Tham số hình dạng beta. beta = 1: hàm mũ bậc 1; beta < 1: dạng parabol dốc ban đầu; beta > 1: đường cong chữ S (sigmoidal).",
                 )
                 w_fmax = st.slider(
                     "Độ hòa tan cực đại F_max (%):",
@@ -327,6 +333,7 @@ def render_tab6() -> None:
                     value=float(st.session_state.get("tab6_weibull_fmax", 99.0)),
                     step=0.5,
                     key="ui_tab6_w_fmax",
+                    help="Độ hòa tan cực đại F_max (%). Mức phần trăm dược chất giải phóng tối đa đạt được khi thời gian tiến đến vô cùng.",
                 )
                 w_tlag = st.slider(
                     "Thời gian trễ hòa tan T_lag (h):",
@@ -335,6 +342,7 @@ def render_tab6() -> None:
                     value=float(st.session_state.get("tab6_weibull_tlag", 0.0)),
                     step=0.05,
                     key="ui_tab6_w_tlag",
+                    help="Thời gian trễ T_lag (h) trước khi viên thuốc bắt đầu giải phóng dược chất vào môi trường hòa tan.",
                 )
                 st.session_state["tab6_weibull_alpha"] = float(w_a)
                 st.session_state["tab6_weibull_beta"] = float(w_b)
@@ -360,12 +368,12 @@ def render_tab6() -> None:
                 )
                 b1, b2 = st.columns([0.8, 1.2], vertical_alignment="center")
                 with b1:
-                    if st.button("🔄 Nạp Demo", key="btn_demo_tab6_test", width="stretch"):
+                    if st.button("🔄 Nạp Demo", key="btn_demo_tab6_test", width="stretch", help="Nạp hồ sơ hòa tan mẫu của một công thức mới để thử nghiệm tính toán nhanh."):
                         st.session_state["df_pred_diss"] = get_demo_tab6_data()["df_pred_diss"]
                         bump_editor_version("editor_tab6_pred_diss")
                         st.rerun()
                 with b2:
-                    st.button("🚀 Chạy Tích chập Dự đoán", key="btn_run_tab6_pred", type="primary", width="stretch")
+                    st.button("🚀 Chạy Tích chập Dự đoán", key="btn_run_tab6_pred", type="primary", width="stretch", help="Thực hiện tích chập số học dự đoán đường cong nồng độ huyết tương C_plasma(t) từ dữ liệu hòa tan đã nhập.")
 
                 def _on_pred_diss_commit():
                     st.session_state["tab6_single_dose_stage"] = None
@@ -467,32 +475,88 @@ def render_tab6() -> None:
                 st.plotly_chart(fig_sd, width="stretch")
 
             st.markdown("**📊 Bảng Tổng hợp Thông số Dược động học Dự đoán Đơn liều:**")
-            st.dataframe(sd["pk_summary_df"], width="stretch", hide_index=True)
+            render_table_glossary_popover(sd["pk_summary_df"].columns, key_prefix="tab6_sd_summary")
+            st.dataframe(
+                sd["pk_summary_df"],
+                column_config=get_column_config(sd["pk_summary_df"].columns),
+                width="stretch",
+                hide_index=True,
+            )
 
             with st.expander("🔍 Xem Bảng Chi tiết Từng Thời điểm Tích chập Dự đoán (White-Box Convolution Table)", expanded=False):
-                st.dataframe(pred_t["step_df"], width="stretch", hide_index=True)
+                render_table_glossary_popover(pred_t["step_df"].columns, key_prefix="tab6_sd_step")
+                st.dataframe(
+                    pred_t["step_df"],
+                    column_config=get_column_config(pred_t["step_df"].columns),
+                    width="stretch",
+                    hide_index=True,
+                )
 
     # --- CHỨC NĂNG 6.2: MÔ PHỎNG ĐA LIỀU (SUPERPOSITION) ---
     with sub2:
         st.markdown("#### 🔁 Chức năng 6.2: Mô phỏng Chế độ Đa liều theo Nguyên lý Chồng chất (Principle of Superposition)")
         m_c1, m_c2, m_c3, m_c4, m_c5, m_c6 = st.columns(6)
         with m_c1:
-            dm_val = st.number_input("Liều duy trì D_m (mg):", min_value=1.0, value=float(st.session_state.get("tab6_md_maint_dose", 100.0)), step=10.0, key="ui_tab6_dm")
+            dm_val = st.number_input(
+                "Liều duy trì D_m (mg):",
+                min_value=1.0,
+                value=float(st.session_state.get("tab6_md_maint_dose", 100.0)),
+                step=10.0,
+                key="ui_tab6_dm",
+                help="Liều duy trì (Maintenance Dose - D_m, mg) dùng định kỳ sau mỗi khoảng thời gian tau.",
+            )
             st.session_state["tab6_md_maint_dose"] = float(dm_val)
         with m_c2:
-            dl_val = st.number_input("Liều nạp D_load (mg):", min_value=1.0, value=float(st.session_state.get("tab6_md_load_dose", 100.0)), step=10.0, key="ui_tab6_dl")
+            dl_val = st.number_input(
+                "Liều nạp D_load (mg):",
+                min_value=1.0,
+                value=float(st.session_state.get("tab6_md_load_dose", 100.0)),
+                step=10.0,
+                key="ui_tab6_dl",
+                help="Liều nạp ban đầu (Loading Dose - D_load, mg) nhằm nhanh chóng đưa nồng độ máu vào cửa sổ điều trị.",
+            )
             st.session_state["tab6_md_load_dose"] = float(dl_val)
         with m_c3:
-            tau_val = st.number_input("Khoảng cách liều τ (h):", min_value=2.0, max_value=48.0, value=float(st.session_state.get("tab6_md_tau", 12.0)), step=2.0, key="ui_tab6_tau")
+            tau_val = st.number_input(
+                "Khoảng cách liều τ (h):",
+                min_value=2.0,
+                max_value=48.0,
+                value=float(st.session_state.get("tab6_md_tau", 12.0)),
+                step=2.0,
+                key="ui_tab6_tau",
+                help="Khoảng cách giữa 2 lần đưa thuốc liên tiếp (tau, h). Ví dụ: 12h (ngày 2 lần), 24h (ngày 1 lần).",
+            )
             st.session_state["tab6_md_tau"] = float(tau_val)
         with m_c4:
-            nd_val = st.number_input("Số liều dùng N_doses:", min_value=2, max_value=20, value=int(st.session_state.get("tab6_md_n_doses", 8)), step=1, key="ui_tab6_ndoses")
+            nd_val = st.number_input(
+                "Số liều dùng N_doses:",
+                min_value=2,
+                max_value=20,
+                value=int(st.session_state.get("tab6_md_n_doses", 8)),
+                step=1,
+                key="ui_tab6_ndoses",
+                help="Tổng số liều liên tiếp được mô phỏng tích lũy theo nguyên lý chồng chất (Superposition).",
+            )
             st.session_state["tab6_md_n_doses"] = int(nd_val)
         with m_c5:
-            mec_val = st.number_input("Ngưỡng hiệu quả MEC (mg/L):", min_value=0.0, value=float(st.session_state.get("tab6_mec", 1.5)), step=0.2, key="ui_tab6_mec")
+            mec_val = st.number_input(
+                "Ngưỡng hiệu quả MEC (mg/L):",
+                min_value=0.0,
+                value=float(st.session_state.get("tab6_mec", 1.5)),
+                step=0.2,
+                key="ui_tab6_mec",
+                help="Nồng độ hiệu quả tối thiểu (Minimum Effective Concentration - MEC, mg/L). Cần duy trì C_min > MEC.",
+            )
             st.session_state["tab6_mec"] = float(mec_val)
         with m_c6:
-            mtc_val = st.number_input("Ngưỡng gây độc MTC (mg/L):", min_value=0.5, value=float(st.session_state.get("tab6_mtc", 6.5)), step=0.5, key="ui_tab6_mtc")
+            mtc_val = st.number_input(
+                "Ngưỡng gây độc MTC (mg/L):",
+                min_value=0.5,
+                value=float(st.session_state.get("tab6_mtc", 6.5)),
+                step=0.5,
+                key="ui_tab6_mtc",
+                help="Nồng độ gây độc tối thiểu (Minimum Toxic Concentration - MTC, mg/L). Cần đảm bảo C_max < MTC.",
+            )
             st.session_state["tab6_mtc"] = float(mtc_val)
 
         _compute_tab6_multi_dose()
@@ -504,7 +568,13 @@ def render_tab6() -> None:
             md_left, md_right = st.columns([0.42, 0.58], gap="medium")
             with md_left:
                 st.markdown("**📊 Bảng Thông số ở Trạng thái Cân bằng (Steady-State):**")
-                st.dataframe(md["ss_table"], width="stretch", hide_index=True)
+                render_table_glossary_popover(md["ss_table"].columns, key_prefix="tab6_md_ss")
+                st.dataframe(
+                    md["ss_table"],
+                    column_config=get_column_config(md["ss_table"].columns),
+                    width="stretch",
+                    hide_index=True,
+                )
                 st.latex(rf"C_{{avg,ss}} = \frac{{AUC_{{0-\tau,ss}}}}{{\tau}} = {md['Cavg_ss']:.3f}\text{{ mg/L}}")
                 st.latex(rf"\%\text{{Fluctuation}} = \frac{{C_{{max,ss}} - C_{{min,ss}}}}{{C_{{avg,ss}}}} \times 100\% = {md['Fluctuation_pct']:.1f}\%")
 
@@ -579,6 +649,7 @@ def render_tab6() -> None:
                 value=float(st.session_state.get("tab6_spec_delta_pct", 8.0)),
                 step=1.0,
                 key="ui_tab6_spec_delta",
+                help="Biên độ dao động dung sai (±Δ%) quanh đường cong hòa tan đích để tự động tạo ra biên trên và biên dưới kiểm nghiệm.",
             )
             st.session_state["tab6_spec_delta_pct"] = float(delta_pct)
         with sp_cfg2:
@@ -722,9 +793,9 @@ def render_tab6() -> None:
 
             if ss_res["fda_pass"]:
                 st.success(
-                    f"✅ **ĐẠT TIÊU CHUẨN BIÊN ĐỘ HÒA TAN CỦA FDA (≤ 20%):** "
-                    f"Chênh lệch $C_{{max}}$ giữa Biên trên và Biên dưới = **{ss_res['diff_Cmax_pct']:.2f}%** ($\le 20\\%$) | "
-                    f"Chênh lệch $AUC_{{0-t}}$ giữa Biên trên và Biên dưới = **{ss_res['diff_AUC_pct']:.2f}%** ($\le 20\\%$). "
+                    rf"✅ **ĐẠT TIÊU CHUẨN BIÊN ĐỘ HÒA TAN CỦA FDA (≤ 20%):** "
+                    rf"Chênh lệch $C_{{max}}$ giữa Biên trên và Biên dưới = **{ss_res['diff_Cmax_pct']:.2f}%** ($\le 20\%$) | "
+                    rf"Chênh lệch $AUC_{{0-t}}$ giữa Biên trên và Biên dưới = **{ss_res['diff_AUC_pct']:.2f}%** ($\le 20\%$). "
                 )
             else:
                 st.error(
@@ -733,4 +804,10 @@ def render_tab6() -> None:
                     f"Chênh lệch $AUC_{{0-t}}$ = **{ss_res['diff_AUC_pct']:.2f}%** (> 20%). Cần thu hẹp biên độ tiêu chuẩn hòa tan!"
                 )
 
-            st.dataframe(ss_res["spec_summary_df"], width="stretch", hide_index=True)
+            render_table_glossary_popover(ss_res["spec_summary_df"].columns, key_prefix="tab6_ss_summary")
+            st.dataframe(
+                ss_res["spec_summary_df"],
+                column_config=get_column_config(ss_res["spec_summary_df"].columns),
+                width="stretch",
+                hide_index=True,
+            )

@@ -271,27 +271,30 @@ with st.sidebar:
             "Tên trường:",
             value=st.session_state.get("institution_name", "Trường Đại học Dược Hà Nội"),
             key="ui_institution_name",
+            help="Tên trường đại học, học viện hoặc viện nghiên cứu thực hiện đề tài/bài thực hành.",
         )
         dept_name = st.text_input(
             "Khoa / Bộ môn:",
             value=st.session_state.get("department_name", "Bào chế và Công nghệ Dược phẩm"),
             key="ui_department_name",
+            help="Khoa, Bộ môn hoặc Phòng thí nghiệm phụ trách.",
         )
         instr_name = st.text_input(
             "Giảng viên hướng dẫn:",
             value=st.session_state.get("instructor_name", "Nguyễn Trần Linh"),
             key="ui_instructor_name",
+            help="Họ và tên giảng viên hướng dẫn hoặc nghiên cứu viên chính.",
         )
         st.session_state["institution_name"] = inst_name
         st.session_state["department_name"] = dept_name
         st.session_state["instructor_name"] = instr_name
 
     with st.expander("👤 Thông tin Sinh viên / Học viên", expanded=False):
-        s_name = st.text_input("Họ và tên:", value=st.session_state.get("student_name", ""), key="ui_student_name")
-        s_id = st.text_input("Mã học viên / MSSV:", value=st.session_state.get("student_id", ""), key="ui_student_id")
-        s_class = st.text_input("Lớp:", value=st.session_state.get("student_class", ""), key="ui_student_class")
-        s_course = st.text_input("Khoá:", value=st.session_state.get("student_course", ""), key="ui_student_course")
-        p_title = st.text_input("Tên bài thực hành:", value=st.session_state.get("project_title", ""), key="ui_proj_title")
+        s_name = st.text_input("Họ và tên:", value=st.session_state.get("student_name", ""), key="ui_student_name", help="Họ và tên sinh viên, học viên cao học hoặc nghiên cứu sinh.")
+        s_id = st.text_input("Mã học viên / MSSV:", value=st.session_state.get("student_id", ""), key="ui_student_id", help="Mã số sinh viên (MSSV) hoặc mã học viên.")
+        s_class = st.text_input("Lớp:", value=st.session_state.get("student_class", ""), key="ui_student_class", help="Lớp sinh hoạt hoặc lớp chuyên ngành.")
+        s_course = st.text_input("Khoá:", value=st.session_state.get("student_course", ""), key="ui_student_course", help="Khóa đào tạo (ví dụ: K74, K75...).")
+        p_title = st.text_input("Tên bài thực hành:", value=st.session_state.get("project_title", ""), key="ui_proj_title", help="Tên đề tài hoặc tên bài thực hành dược động học / IVIVC.")
         st.session_state["student_name"] = s_name
         st.session_state["student_id"] = s_id
         st.session_state["student_class"] = s_class
@@ -308,9 +311,9 @@ with st.sidebar:
         cur_tu = st.session_state.get("time_unit", "h")
 
         units_disabled = any(st.session_state[k] for k in st.session_state if k.startswith("_editor_invalid_"))
-        sel_du = st.selectbox("Đơn vị Liều dùng:", options=d_opts, index=d_opts.index(cur_du) if cur_du in d_opts else 0, key="ui_du", disabled=units_disabled)
-        sel_cu = st.selectbox("Đơn vị Nồng độ:", options=c_opts, index=c_opts.index(cur_cu) if cur_cu in c_opts else 0, key="ui_cu", disabled=units_disabled)
-        sel_tu = st.selectbox("Đơn vị Thời gian:", options=t_opts, index=t_opts.index(cur_tu) if cur_tu in t_opts else 0, key="ui_tu", disabled=units_disabled)
+        sel_du = st.selectbox("Đơn vị Liều dùng:", options=d_opts, index=d_opts.index(cur_du) if cur_du in d_opts else 0, key="ui_du", disabled=units_disabled, help="Đơn vị đo liều dùng tiêm tĩnh mạch ở Phân hệ 1 (mg, g, µg).")
+        sel_cu = st.selectbox("Đơn vị Nồng độ:", options=c_opts, index=c_opts.index(cur_cu) if cur_cu in c_opts else 0, key="ui_cu", disabled=units_disabled, help="Đơn vị đo nồng độ thuốc trong huyết tương ở Phân hệ 1 (mg/L, µg/mL, ng/mL...).")
+        sel_tu = st.selectbox("Đơn vị Thời gian:", options=t_opts, index=t_opts.index(cur_tu) if cur_tu in t_opts else 0, key="ui_tu", disabled=units_disabled, help="Đơn vị thời gian lấy mẫu máu ở Phân hệ 1 (h, min, day).")
 
         st.session_state["dose_unit"] = sel_du
         st.session_state["conc_unit"] = sel_cu
@@ -328,9 +331,10 @@ with st.sidebar:
         "📂 Mở tệp dự án đã lưu (.json / .zip):",
         type=["json", "zip"],
         key="ui_load_project_json",
+        help="Tải lên tệp dự án định dạng .vbeproject.zip hoặc .json đã lưu từ phiên làm việc trước để khôi phục toàn bộ trạng thái.",
     )
     if uploaded_proj is not None:
-        if st.button("📥 Khôi phục dự án đã lưu", key="btn_restore_json", width="stretch"):
+        if st.button("📥 Khôi phục dự án đã lưu", key="btn_restore_json", width="stretch", help="Đọc dữ liệu từ tệp tải lên và nạp lại vào phiên làm việc."):
             try:
                 raw_bytes = uploaded_proj.getvalue()
                 import_project_zip_bytes(raw_bytes)
@@ -348,7 +352,7 @@ with st.sidebar:
         clear_all_data()
         st.rerun()
 
-    if st.button("🔄 Khôi phục dữ liệu mẫu chuẩn (Phân hệ 1 → 7)", key="btn_reset_all_demo", width="stretch"):
+    if st.button("🔄 Khôi phục dữ liệu mẫu chuẩn (Phân hệ 1 → 7)", key="btn_reset_all_demo", width="stretch", help="Khôi phục toàn bộ dữ liệu mẫu chuẩn và đặt lại các phân hệ từ 1 đến 7 về trạng thái ban đầu."):
         reset_all_to_demo()
         for stage_k in [
             "iv_fit_stage",
@@ -382,6 +386,7 @@ with top_c2:
         value=help_on,
         key="ui_top_help_toggle",
         on_change=_on_top_help_change,
+        help="Bật/Tắt thanh tra cứu tài liệu và hướng dẫn lý thuyết ở khung bên phải màn hình.",
     )
 
 if "persist_active_tab_radio" not in st.session_state or st.session_state["persist_active_tab_radio"] not in TAB_NAMES:
@@ -400,6 +405,7 @@ selected_tab = st.radio(
     options=TAB_NAMES,
     horizontal=True,
     key="persist_active_tab_radio",
+    help="Chuyển đổi giữa 7 phân hệ chức năng từ Tiêm tĩnh mạch, Đường uống, Hòa tan, IVIVC, Thẩm định, Dự đoán đến Tương đương sinh học ảo.",
 )
 st.session_state["active_tab"] = selected_tab
 
@@ -448,7 +454,13 @@ def _render_export_controls(slot, formats, namespace, default_format=None):
         options = list(formats)
         current_val = st.session_state.get(f"export_format_{namespace}", default_format or options[0])
         default_idx = options.index(current_val) if current_val in options else 0
-        selected = st.selectbox("Định dạng xuất:", options, index=default_idx, key=f"export_format_{namespace}")
+        selected = st.selectbox(
+            "Định dạng xuất:",
+            options,
+            index=default_idx,
+            key=f"export_format_{namespace}",
+            help="Lựa chọn định dạng tệp xuất dữ liệu dự án hoặc báo cáo tổng hợp.",
+        )
         pending = any(st.session_state[k] for k in st.session_state if k.startswith('_editor_invalid_'))
         blocked = pending or (namespace == 'report' and unsynced)
         if blocked:
@@ -460,7 +472,7 @@ def _render_export_controls(slot, formats, namespace, default_format=None):
             'format': selected,
         })
         generator, filename, mime = formats[selected]
-        if st.button('📦 Chuẩn bị tệp để tải', key=f'prepare_export_{namespace}', disabled=blocked, width='stretch'):
+        if st.button('📦 Chuẩn bị tệp để tải', key=f'prepare_export_{namespace}', disabled=blocked, width='stretch', help="Biên dịch toàn bộ số liệu và đồ họa của các phân hệ đã tính thành tệp hoàn chỉnh."):
             with st.spinner('Đang tạo tệp theo dữ liệu hiện tại...'):
                 payload = generator()
                 if isinstance(payload, str):

@@ -11,6 +11,7 @@ from core.consistency import calculation
 
 from components.persistent_data_editor import render_persistent_editor
 from components.plot_utils import style_plotly_figure
+from components.table_glossary import get_column_config, render_table_glossary_popover
 from core.convolution import run_internal_validation, run_external_validation
 from core.state_manager import bump_editor_version
 from data.sample_datasets import get_demo_external_validation_data
@@ -159,7 +160,22 @@ def render_tab5() -> None:
             f"hoặc có công thức cá biệt có %PE = {max_indiv_val:.2f}% > 15%."
         )
 
-    st.dataframe(int_res["summary_df"], width="stretch", hide_index=True)
+    t5_int_h1, t5_int_h2 = st.columns([0.72, 0.28], vertical_alignment="bottom")
+    with t5_int_h1:
+        st.markdown("##### 📋 Bảng Tổng hợp Sai số Dự đoán Thẩm định Nội (%PE)")
+    with t5_int_h2:
+        render_table_glossary_popover(
+            int_res["summary_df"].columns,
+            title="ℹ️ Chú thích Bảng Sai số Thẩm định Nội (Internal %PE)",
+            button_label="ℹ️ Chú thích tiêu đề cột & %PE",
+            key="pop_tab5_int_sum",
+        )
+    st.dataframe(
+        int_res["summary_df"],
+        column_config=get_column_config(int_res["summary_df"].columns),
+        width="stretch",
+        hide_index=True,
+    )
 
     fig_int = make_subplots(
         rows=1,
@@ -242,8 +258,18 @@ def render_tab5() -> None:
     st.plotly_chart(fig_int, width="stretch")
 
     with st.expander("🔍 Xem bảng tính chi tiết từng bước: Chuỗi Tích chập Dự đoán Nồng độ In Vivo (Thẩm định Nội - Hộp trắng Toán học)"):
-        sel_wb_int = st.selectbox("Chọn công thức để xem các bước tính tích chập tại từng thời điểm lấy mẫu:", options=form_list, key="ui_tab5_wb_int")
-        st.dataframe(by_form[sel_wb_int]["step_df"], width="stretch", hide_index=True)
+        sel_wb_int = st.selectbox(
+            "Chọn công thức để xem các bước tính tích chập tại từng thời điểm lấy mẫu:",
+            options=form_list,
+            key="ui_tab5_wb_int",
+            help="Chọn công thức nội kiểm để soi bảng tính tích chập từng bước.",
+        )
+        st.dataframe(
+            by_form[sel_wb_int]["step_df"],
+            column_config=get_column_config(by_form[sel_wb_int]["step_df"].columns),
+            width="stretch",
+            hide_index=True,
+        )
 
     st.divider()
 
@@ -261,8 +287,8 @@ def render_tab5() -> None:
         em1, em2, em3 = st.columns([1.4, 1.4, 1.0], vertical_alignment="bottom")
         with em1:
             default_new_ext = f"Lô Ngoại {len(all_ext_forms) + 1} (Thử nghiệm)"
-            new_ext_name = st.text_input("Tên công thức / lô kiểm định ngoại mới:", value=default_new_ext, key="ui_tab5_new_ext_name")
-            if st.button("➕ Thêm công thức kiểm định ngoại", key="btn_add_ext_form_tab5"):
+            new_ext_name = st.text_input("Tên công thức / lô kiểm định ngoại mới:", value=default_new_ext, key="ui_tab5_new_ext_name", help="Nhập tên dạng thuốc hoặc số lô thuốc độc lập dùng để thẩm định ngoại.")
+            if st.button("➕ Thêm công thức kiểm định ngoại", key="btn_add_ext_form_tab5", help="Thêm công thức kiểm định ngoại mới vào dự án."):
                 clean_name = new_ext_name.strip()
                 if clean_name and clean_name not in st.session_state["df_ext_diss_dict"]:
                     first_k = all_ext_forms[0]
@@ -277,8 +303,8 @@ def render_tab5() -> None:
                     ensure_tab5_validated()
                     st.rerun()
         with em2:
-            del_ext_name = st.selectbox("Chọn công thức kiểm định ngoại cần xóa:", options=all_ext_forms, key="ui_tab5_del_ext_name")
-            if st.button("🗑️ Xóa công thức đã chọn", key="btn_del_ext_form_tab5", disabled=(len(all_ext_forms) <= 1)):
+            del_ext_name = st.selectbox("Chọn công thức kiểm định ngoại cần xóa:", options=all_ext_forms, key="ui_tab5_del_ext_name", help="Chọn công thức kiểm định ngoại cần xóa.")
+            if st.button("🗑️ Xóa công thức đã chọn", key="btn_del_ext_form_tab5", disabled=(len(all_ext_forms) <= 1), help="Xóa công thức kiểm định ngoại đã chọn."):
                 if len(all_ext_forms) > 1 and del_ext_name in st.session_state["df_ext_diss_dict"]:
                     st.session_state["df_ext_diss_dict"].pop(del_ext_name, None)
                     st.session_state["df_ext_plasma_dict"].pop(del_ext_name, None)
@@ -291,7 +317,7 @@ def render_tab5() -> None:
                     ensure_tab5_validated()
                     st.rerun()
         with em3:
-            if st.button("🔄 Nạp Demo (2 Lô Ngoại Chuẩn)", key="btn_demo_tab5_ext", width="stretch"):
+            if st.button("🔄 Nạp Demo (2 Lô Ngoại Chuẩn)", key="btn_demo_tab5_ext", width="stretch", help="Khôi phục lại dữ liệu mẫu 2 lô kiểm định ngoại chuẩn."):
                 ext_demo = get_demo_external_validation_data()
                 st.session_state["df_ext_diss_dict"] = ext_demo["df_ext_diss_dict"]
                 st.session_state["df_ext_plasma_dict"] = ext_demo["df_ext_plasma_dict"]
@@ -316,6 +342,7 @@ def render_tab5() -> None:
             options=all_ext_forms,
             default=cur_sel_ext,
             key="ui_tab5_multiselect_ext",
+            help="Chọn các công thức hoặc lô độc lập (không tham gia xây dựng mô hình) để thẩm định năng lực ngoại suy (External Predictability) theo FDA 1997.",
         )
         if not chosen_ext_forms:
             chosen_ext_forms = list(all_ext_forms)
@@ -324,7 +351,7 @@ def render_tab5() -> None:
             st.session_state["validation_external_stage"] = None
             ensure_tab5_validated()
     with ex_cfg2:
-        if st.button("🚀 Chạy Thẩm định Ngoại", key="btn_run_tab5_ext", type="primary", width="stretch"):
+        if st.button("🚀 Chạy Thẩm định Ngoại", key="btn_run_tab5_ext", type="primary", width="stretch", help="Kích hoạt thuật toán tích chập số học dự đoán đường cong nồng độ huyết tương và tính %PE cho các công thức ngoại kiểm."):
             st.session_state["validation_external_stage"] = None
             ensure_tab5_validated()
             st.toast("Đã chạy xong tích chập thẩm định ngoại cho các công thức!", icon="✅")
@@ -343,6 +370,7 @@ def render_tab5() -> None:
                     value=cur_d,
                     step=10.0,
                     key=f"ui_tab5_ext_dose_{ext_name}",
+                    help="Liều dùng đường uống của công thức ngoại kiểm (mg). Dùng để tính toán lượng hấp thu tích lũy và tốc độ phóng thích R_in.",
                 )
                 st.session_state["ext_val_doses_dict"][ext_name] = float(new_d)
 
@@ -542,15 +570,28 @@ def render_tab5() -> None:
         else:
             st.error(f"❌ **KẾT LUẬN THẨM ĐỊNH NGOẠI (FDA 1997):** {ext_res['conclusion_vi']}")
 
-        st.dataframe(ext_res["summary_df"], width="stretch", hide_index=True)
+        render_table_glossary_popover(ext_res["summary_df"].columns, key_prefix="tab5_ext_summary")
+        st.dataframe(
+            ext_res["summary_df"],
+            column_config=get_column_config(ext_res["summary_df"].columns),
+            width="stretch",
+            hide_index=True,
+        )
 
         with st.expander("🔍 Xem bảng tính chi tiết từng bước: Chuỗi Tích chập Dự đoán Công thức Kiểm định Ngoại (Hộp trắng Toán học)"):
             sel_wb_ext = st.selectbox(
                 "Chọn công thức kiểm định ngoại để xem các bước tính tích chập tại từng thời điểm lấy mẫu:",
                 options=ext_form_list,
                 key="ui_tab5_wb_ext",
+                help="Lựa chọn công thức ngoại kiểm để hiển thị toàn bộ bảng số liệu trung gian của quá trình tích chập số học.",
             )
             if sel_wb_ext and sel_wb_ext in ext_by_form:
-                st.dataframe(ext_by_form[sel_wb_ext]["step_df"], width="stretch", hide_index=True)
+                render_table_glossary_popover(ext_by_form[sel_wb_ext]["step_df"].columns, key_prefix="tab5_ext_step")
+                st.dataframe(
+                    ext_by_form[sel_wb_ext]["step_df"],
+                    column_config=get_column_config(ext_by_form[sel_wb_ext]["step_df"].columns),
+                    width="stretch",
+                    hide_index=True,
+                )
     else:
         st.info("ℹ️ " + (ext_res.get("conclusion_vi") if ext_res else "Chưa có dữ liệu công thức kiểm định ngoại."))

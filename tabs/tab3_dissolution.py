@@ -13,6 +13,7 @@ from core.consistency import calculation
 
 from components.persistent_data_editor import render_persistent_editor
 from components.plot_utils import style_plotly_figure
+from components.table_glossary import get_column_config, render_table_glossary_popover
 from core.dissolution import compute_f1_f2_matrix, fit_all_dissolution_models
 from core.state_manager import bump_editor_version
 from data.sample_datasets import get_demo_dissolution_dict
@@ -87,7 +88,7 @@ def render_tab3() -> None:
         st.markdown("#### 📋 Bảng dữ liệu Hòa tan In Vitro (% Hòa tan)")
         btn_c1, btn_c2 = st.columns(2)
         with btn_c1:
-            if st.button("🔄 Nạp dữ liệu mẫu hòa tan", key="btn_demo_tab3", width="stretch"):
+            if st.button("🔄 Nạp dữ liệu mẫu hòa tan", key="btn_demo_tab3", width="stretch", help="Nạp dữ liệu thử nghiệm độ hòa tan in vitro mẫu chuẩn cho các công thức."):
                 st.session_state["df_diss_dict"] = get_demo_dissolution_dict()
                 for fk in st.session_state["df_diss_dict"]:
                     bump_editor_version(f"editor_tab3_diss_{fk}")
@@ -96,7 +97,7 @@ def render_tab3() -> None:
                 ensure_tab3_fitted()
                 st.rerun()
         with btn_c2:
-            if st.button("🚀 Tính MDT & Khớp Mô hình", key="btn_fit_tab3", type="primary", width="stretch"):
+            if st.button("🚀 Tính MDT & Khớp Mô hình", key="btn_fit_tab3", type="primary", width="stretch", help="Tính toán thời gian hòa tan trung bình MDT_vitro theo diện tích phần bù ABC và khớp đồng thời 6 phương trình động học hòa tan."):
                 st.session_state["calibration_dissolution_stage"] = None
                 ensure_tab3_fitted()
                 st.toast("Đã tính thời gian hòa tan trung bình (MDT) và khớp các mô hình hòa tan!", icon="✅")
@@ -113,8 +114,8 @@ def render_tab3() -> None:
                     dict_subkey=f_name,
                     editor_key=f"editor_tab3_diss_{f_name}",
                     column_config={
-                        "Thời gian (h)": st.column_config.NumberColumn("Thời gian (h)", format="%.2f", min_value=0.0),
-                        "% Hòa tan": st.column_config.NumberColumn("% Hòa tan (%)", format="%.2f", min_value=0.0, max_value=110.0),
+                        "Thời gian (h)": st.column_config.NumberColumn("Thời gian (h)", help="Thời điểm lấy mẫu hòa tan in vitro (h).", format="%.2f", min_value=0.0),
+                        "% Hòa tan": st.column_config.NumberColumn("% Hòa tan (%)", help="Phần trăm dược chất hòa tan vào môi trường thử nghiệm so với hàm lượng nhãn (%).", format="%.2f", min_value=0.0, max_value=110.0),
                     },
                     height=300,
                     enable_upload=True,
@@ -168,9 +169,23 @@ def render_tab3() -> None:
 
     st.divider()
 
-    st.markdown(r"#### ⏱️ 1. Thời gian Hòa tan Trung bình ($MDT_{\mathrm{vitro}}$ – Phương pháp Diện tích ABC)")
+    t3_hdr1, t3_hdr2 = st.columns([0.72, 0.28], vertical_alignment="bottom")
+    with t3_hdr1:
+        st.markdown(r"#### ⏱️ 1. Thời gian Hòa tan Trung bình ($MDT_{\mathrm{vitro}}$ – Phương pháp Diện tích ABC)")
+    with t3_hdr2:
+        render_table_glossary_popover(
+            diss_stage["mdt_summary_df"].columns,
+            title="ℹ️ Chú thích tiêu đề cột & thuật ngữ Bảng MDT In Vitro",
+            button_label="ℹ️ Chú thích tiêu đề cột & thuật ngữ",
+            key="pop_tab3_mdt",
+        )
     st.caption("Giá trị $MDT_{vitro}$ được tự động truyền sang **Phân hệ 4 (Mức B — Level B Correlation)**.")
-    st.dataframe(diss_stage["mdt_summary_df"], width="stretch", hide_index=True)
+    st.dataframe(
+        diss_stage["mdt_summary_df"],
+        column_config=get_column_config(diss_stage["mdt_summary_df"].columns),
+        width="stretch",
+        hide_index=True,
+    )
 
     st.divider()
 
@@ -182,6 +197,7 @@ def render_tab3() -> None:
             "Chọn công thức để xem bảng xếp hạng 6 mô hình:",
             options=form_names,
             key="ui_tab3_inspect_form",
+            help="Chọn công thức để xem bảng xếp hạng chi tiết 6 mô hình hòa tan.",
         )
         st.markdown("**Chọn Mô hình Đại diện truyền sang Phân hệ 4 (IVIVC):**")
         for f_name in form_names:
@@ -193,6 +209,7 @@ def render_tab3() -> None:
                 options=DISS_MODEL_CHOICES,
                 index=idx_m,
                 key=f"ui_tab3_lock_model_{f_name}",
+                help=f"Chọn mô hình động học hòa tan đại diện cho [{f_name}] để truyền sang Phân hệ 4 xây dựng IVIVC (ưu tiên mô hình có AIC nhỏ nhất: {best_m}).",
             )
             st.session_state["locked_diss_models"][f_name] = by_form[f_name]["models"][chosen_m]
 
@@ -206,7 +223,16 @@ def render_tab3() -> None:
                 return ["background-color: #dcfce7; font-weight: 600; color: #14532d"] * len(row)
             return [""] * len(row)
 
-        st.markdown(f"**Bảng so sánh 6 mô hình động học trên [{inspect_form}]:**")
+        rk_hdr1, rk_hdr2 = st.columns([0.65, 0.35], vertical_alignment="bottom")
+        with rk_hdr1:
+            st.markdown(f"**Bảng so sánh 6 mô hình động học trên [{inspect_form}]:**")
+        with rk_hdr2:
+            render_table_glossary_popover(
+                rk_df.columns,
+                title="ℹ️ Chú thích các chỉ số Đánh giá Mô hình Hòa tan",
+                button_label="ℹ️ Chú thích chỉ số",
+                key=f"pop_tab3_rk_{inspect_form}",
+            )
         st.dataframe(
             rk_df.rename(columns={"R²_adj": "R² hiệu chỉnh"}).style.apply(_highlight_best_diss, axis=1).format(
                 {
@@ -217,6 +243,7 @@ def render_tab3() -> None:
                     "BIC": "{:.2f}",
                 }
             ),
+            column_config=get_column_config(rk_df.columns),
             width="stretch",
             hide_index=True,
         )
@@ -258,4 +285,31 @@ def render_tab3() -> None:
             f"$F_{{\\infty}} = {mdt_info['F_inf']:.2f}\\% \\implies "
             f"MDT_{{vitro}} = \\frac{{ABC}}{{F_{{\\infty}}}} = {mdt_info['MDT_vitro']:.3f}\\text{{ h}}$."
         )
-        st.dataframe(mdt_info["step_df"], width="stretch", hide_index=True)
+        st.dataframe(
+            mdt_info["step_df"],
+            column_config=get_column_config(mdt_info["step_df"].columns),
+            width="stretch",
+            hide_index=True,
+        )
+
+    with st.expander("📊 3. Ma trận Tương đồng Hòa tan f1 / f2 (So sánh từng cặp công thức theo US FDA & EMA)", expanded=False):
+        pair_df = diss_stage.get("pair_df")
+        if pair_df is not None and not pair_df.empty:
+            f_hdr1, f_hdr2 = st.columns([0.72, 0.28], vertical_alignment="center")
+            with f_hdr1:
+                st.caption("Tiêu chuẩn tương đồng FDA/EMA: f2 ≥ 50 (50 - 100) VÀ f1 ≤ 15% (0 - 15%).")
+            with f_hdr2:
+                render_table_glossary_popover(
+                    pair_df.columns,
+                    title="ℹ️ Chú thích Tiêu chí Đánh giá Tương đồng f1 / f2",
+                    button_label="ℹ️ Chú thích tiêu chí f1/f2",
+                    key="pop_tab3_f1f2",
+                )
+            st.dataframe(
+                pair_df,
+                column_config=get_column_config(pair_df.columns),
+                width="stretch",
+                hide_index=True,
+            )
+        else:
+            st.info("Cần tối thiểu 2 công thức hòa tan để tính ma trận f1/f2.")

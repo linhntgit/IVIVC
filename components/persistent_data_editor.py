@@ -7,6 +7,7 @@ from typing import Dict, Any, Optional, List, Callable
 import pandas as pd
 import numpy as np
 import streamlit as st
+from components.table_glossary import get_column_config, render_table_glossary_popover
 
 
 def read_uploaded_file_raw(file_obj: Any, filename: str) -> pd.DataFrame:
@@ -301,12 +302,32 @@ def render_persistent_editor(
                 except Exception as exc:
                     st.error(f"❌ Không thể nạp tệp: {exc}")
 
+    # Tự động bổ sung tooltip cho column_config từ từ điển chuẩn nếu chưa có
+    auto_config = get_column_config(canonical_df.columns)
+    if column_config is None:
+        effective_column_config = auto_config
+    else:
+        effective_column_config = dict(column_config)
+        for col, cfg in auto_config.items():
+            if col not in effective_column_config:
+                effective_column_config[col] = cfg
+
+    # Thanh công cụ xem chú thích các cột ngay tại bảng
+    top_c1, top_c2 = st.columns([0.60, 0.40], vertical_alignment="center")
+    with top_c2:
+        render_table_glossary_popover(
+            canonical_df.columns,
+            title="ℹ️ Chú thích các cột của bảng này",
+            button_label="ℹ️ Chú thích cột",
+            key=f"pop_{editor_key}",
+        )
+
     # --- KHỐI BẢNG DỮ LIỆU ĐÓNG GÓI TRONG ST.FORM (BATCH EDITING) ---
     with st.form(key=form_key, clear_on_submit=False):
         edited_df = st.data_editor(
             current_df,
             key=current_widget_key,
-            column_config=column_config,
+            column_config=effective_column_config,
             num_rows="dynamic",
             width="stretch",
             hide_index=True,

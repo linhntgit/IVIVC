@@ -15,6 +15,7 @@ from core.consistency import calculation
 
 from components.persistent_data_editor import render_persistent_editor
 from components.plot_utils import style_plotly_figure
+from components.table_glossary import get_column_config, render_table_glossary_popover
 from core.deconvolution import run_all_deconvolutions_for_formulation
 from core.metrics import compute_nca_parameters
 from core.pk_models import fit_oral_compartmental_model
@@ -150,8 +151,8 @@ def render_tab2() -> None:
     with st.expander("⚙️ Quản lý Danh sách Công thức Thuốc (Thêm / Xóa Công thức)", expanded=False):
         m_col1, m_col2, m_col3 = st.columns([1.4, 1.4, 1.0], vertical_alignment="bottom")
         with m_col1:
-            new_form_name = st.text_input("Tên công thức mới cần thêm:", value="Công thức D (Thử nghiệm)", key="ui_tab2_new_name")
-            if st.button("➕ Thêm công thức mới", key="btn_add_form_tab2"):
+            new_form_name = st.text_input("Tên công thức mới cần thêm:", value="Công thức D (Thử nghiệm)", key="ui_tab2_new_name", help="Nhập tên dạng thuốc hoặc công thức đường uống mới (ví dụ: Công thức D, Lô Nghiên cứu...).")
+            if st.button("➕ Thêm công thức mới", key="btn_add_form_tab2", help="Thêm công thức mới vào danh mục quản lý đồng bộ cả đường uống và hòa tan."):
                 if new_form_name and new_form_name not in st.session_state["df_oral_dict"]:
                     base_oral = list(st.session_state["df_oral_dict"].values())[0].copy()
                     st.session_state["df_oral_dict"][new_form_name] = base_oral
@@ -166,8 +167,8 @@ def render_tab2() -> None:
                     st.rerun()
         with m_col2:
             existing_forms = list(st.session_state["df_oral_dict"].keys())
-            del_form_name = st.selectbox("Chọn công thức cần xóa:", options=existing_forms, key="ui_tab2_del_name")
-            if st.button("🗑️ Xóa công thức đã chọn", key="btn_del_form_tab2", disabled=(len(existing_forms) <= 2)):
+            del_form_name = st.selectbox("Chọn công thức cần xóa:", options=existing_forms, key="ui_tab2_del_name", help="Chọn công thức cần xóa khỏi dự án (yêu cầu duy trì tối thiểu 2 công thức cho IVIVC).")
+            if st.button("🗑️ Xóa công thức đã chọn", key="btn_del_form_tab2", disabled=(len(existing_forms) <= 2), help="Xóa công thức đã chọn khỏi toàn bộ các phân hệ."):
                 if len(existing_forms) > 2 and del_form_name in st.session_state["df_oral_dict"]:
                     st.session_state["df_oral_dict"].pop(del_form_name, None)
                     st.session_state["oral_doses_dict"].pop(del_form_name, None)
@@ -178,7 +179,7 @@ def render_tab2() -> None:
                     ensure_tab2_calculated()
                     st.rerun()
         with m_col3:
-            if st.button("🔄 Nạp lại 3 công thức mẫu", key="btn_reset_tab2", width="stretch"):
+            if st.button("🔄 Nạp lại 3 công thức mẫu", key="btn_reset_tab2", width="stretch", help="Nạp lại 3 công thức mẫu chuẩn: Chậm (Slow), Trung bình (Medium), Nhanh (Fast)."):
                 st.session_state["df_oral_dict"] = get_demo_oral_dict()
                 st.session_state["df_diss_dict"] = get_demo_dissolution_dict()
                 st.session_state["oral_doses_dict"] = {k: 100.0 for k in st.session_state["df_oral_dict"]}
@@ -203,6 +204,7 @@ def render_tab2() -> None:
                     value=float(st.session_state["oral_doses_dict"].get(f_name, 100.0)),
                     step=10.0,
                     key=f"ui_tab2_dose_{f_name}",
+                    help=f"Liều dùng đường uống D_oral của [{f_name}] (mg). Dùng để tính sinh khả dụng tuyệt đối F và chuẩn hóa % lượng thuốc hấp thu in vivo.",
                 )
                 st.session_state["oral_doses_dict"][f_name] = float(d_val)
 
@@ -216,8 +218,8 @@ def render_tab2() -> None:
                     dict_subkey=f_name,
                     editor_key=f"editor_tab2_oral_{f_name}",
                     column_config={
-                        "Thời gian (h)": st.column_config.NumberColumn("Thời gian (h)", format="%.2f", min_value=0.0),
-                        "Nồng độ (mg/L)": st.column_config.NumberColumn("Nồng độ (mg/L)", format="%.4f", min_value=0.0),
+                        "Thời gian (h)": st.column_config.NumberColumn("Thời gian (h)", help="Thời điểm lấy mẫu máu sau khi uống thuốc (h).", format="%.2f", min_value=0.0),
+                        "Nồng độ (mg/L)": st.column_config.NumberColumn("Nồng độ (mg/L)", help="Nồng độ dược chất trong huyết tương (mg/L).", format="%.4f", min_value=0.0),
                     },
                     height=275,
                     enable_upload=True,
@@ -228,7 +230,7 @@ def render_tab2() -> None:
                     on_commit=_on_oral_commit,
                 )
 
-        if st.button("🚀 Cập nhật NCA & Giải chập", key="btn_calc_tab2", type="primary", width="stretch"):
+        if st.button("🚀 Cập nhật NCA & Giải chập", key="btn_calc_tab2", type="primary", width="stretch", help="Thực hiện tính toán lại toàn bộ thông số Dược động học không ngăn (NCA) và chạy đồng thời 3 phương pháp giải chập cho tất cả công thức."):
             st.session_state["oral_nca_stage"] = None
             st.session_state["deconv_stage"] = None
             ensure_tab2_calculated()
@@ -296,8 +298,17 @@ def render_tab2() -> None:
         return
 
     # --- PHẦN 2.1: PHÂN TÍCH KHÔNG NGĂN (NCA) & MÔ HÌNH HÓA NGĂN ĐƯỜNG UỐNG ---
-    st.markdown("### 📊 Phần 2.1: Phân tích Dược động học Không ngăn (NCA) & Mô hình Ngăn Đường uống")
     nca_summary_df = nca_stage["summary_df"]
+    nca_hdr1, nca_hdr2 = st.columns([0.72, 0.28], vertical_alignment="bottom")
+    with nca_hdr1:
+        st.markdown("### 📊 Phần 2.1: Phân tích Dược động học Không ngăn (NCA) & Mô hình Ngăn Đường uống")
+    with nca_hdr2:
+        render_table_glossary_popover(
+            nca_summary_df.columns,
+            title="ℹ️ Chú thích tiêu đề cột & thuật ngữ Bảng Tổng hợp NCA",
+            button_label="ℹ️ Chú thích tiêu đề cột & thuật ngữ",
+            key="pop_tab2_nca",
+        )
 
     st.dataframe(
         nca_summary_df.style.format(
@@ -316,6 +327,7 @@ def render_tab2() -> None:
                 "F (%)": "{:.2f}%",
             }
         ),
+        column_config=get_column_config(nca_summary_df.columns),
         width="stretch",
         hide_index=True,
     )
@@ -323,13 +335,13 @@ def render_tab2() -> None:
     with st.expander("🧪 Khớp Mô hình Dược động học Ngăn Đường uống (1, 2, 3 ngăn Hấp thu Bậc 1 ± T_lag)", expanded=False):
         oc1, oc2, oc3, oc4 = st.columns([1.3, 1.1, 0.9, 1.0], vertical_alignment="bottom")
         with oc1:
-            sel_form_comp = st.selectbox("Chọn công thức:", options=form_names, key="ui_tab2_comp_form")
+            sel_form_comp = st.selectbox("Chọn công thức:", options=form_names, key="ui_tab2_comp_form", help="Chọn công thức cần khớp mô hình ngăn đường uống.")
         with oc2:
-            sel_n_comp_oral = st.selectbox("Số ngăn phân bố:", options=[1, 2, 3], index=1, format_func=lambda x: f"Mô hình {x} ngăn hấp thu bậc 1", key="ui_tab2_oral_ncomp")
+            sel_n_comp_oral = st.selectbox("Số ngăn phân bố:", options=[1, 2, 3], index=1, format_func=lambda x: f"Mô hình {x} ngăn hấp thu bậc 1", key="ui_tab2_oral_ncomp", help="Số ngăn phân bố cho mô hình đường uống (1, 2 hoặc 3 ngăn có hấp thu bậc 1).")
         with oc3:
-            use_tlag_oral = st.checkbox("Có thời gian trễ hấp thu (T_lag)", value=True, key="ui_tab2_oral_tlag")
+            use_tlag_oral = st.checkbox("Có thời gian trễ hấp thu (T_lag)", value=True, key="ui_tab2_oral_tlag", help="Thời gian trễ hấp thu T_lag (h). Khoảng thời gian từ lúc uống đến khi thuốc bắt đầu xuất hiện trong máu.")
         with oc4:
-            run_oral_fit = st.button("Khớp Mô hình Ngăn", key="btn_fit_oral_comp", type="secondary", width="stretch")
+            run_oral_fit = st.button("Khớp Mô hình Ngăn", key="btn_fit_oral_comp", type="secondary", width="stretch", help="Khớp mô hình ngăn đường uống để ước lượng hằng số tốc độ hấp thu ka và thời gian trễ Tlag.")
 
         df_target = st.session_state["df_oral_dict"].get(sel_form_comp)
         if df_target is None or len(df_target.dropna()) < 4:
@@ -381,6 +393,7 @@ def render_tab2() -> None:
             options=DECONV_METHODS,
             index=dm_idx,
             key="ui_tab2_deconv_method",
+            help="Phương pháp giải chập chính thức để suy ra phân số hấp thu in vivo %F_abs(t) truyền sang xây dựng IVIVC ở Phân hệ 4: Loo-Riegelman (2 ngăn), Volterra-Tikhonov (giải chập số học trực tiếp), hoặc Wagner-Nelson (1 ngăn).",
         )
         st.session_state["selected_deconv_method"] = sel_dm
         st.session_state["ivivc_deconv_source"] = sel_dm
@@ -393,6 +406,7 @@ def render_tab2() -> None:
             value=float(st.session_state.get("deconv_tikhonov_lambda", 0.02)),
             step=0.01,
             key="ui_tab2_tikhonov",
+            help="Hệ số làm mượt Tikhonov λ cho giải chập số học Volterra. Giúp triệt tiêu dao động giả tạo và chống tốc độ hấp thu âm do nhiễu số học.",
         )
         if abs(tik_val - float(st.session_state.get("deconv_tikhonov_lambda", 0.02))) > 1e-6:
             st.session_state["deconv_tikhonov_lambda"] = float(tik_val)
@@ -407,6 +421,7 @@ def render_tab2() -> None:
             options=active_deconv_forms,
             index=comp_idx,
             key="ui_tab2_compare_form",
+            help="Chọn công thức cụ thể để soi đồ thị đối chiếu trực tiếp giữa 3 phương pháp giải chập.",
         )
 
     fig_dec_all = make_subplots(
@@ -520,7 +535,7 @@ def render_tab2() -> None:
     with st.expander("🔍 Xem chi tiết các bước tính trung gian (Hộp trắng Toán học - Đối chiếu tính tay)"):
         wb_col1, wb_col2 = st.columns(2)
         with wb_col1:
-            wb_form = st.selectbox("Chọn công thức cần xem bảng trung gian:", options=active_deconv_forms, key="ui_tab2_wb_form")
+            wb_form = st.selectbox("Chọn công thức cần xem bảng trung gian:", options=active_deconv_forms, key="ui_tab2_wb_form", help="Chọn công thức để soi bảng tính chi tiết từng bước.")
         with wb_col2:
             wb_table_type = st.selectbox(
                 "Chọn bảng tính chi tiết:",
@@ -531,13 +546,29 @@ def render_tab2() -> None:
                     "Bảng Diện tích Hình thang NCA (ΔAUC, ΔAUMC từng phân đoạn)",
                 ],
                 key="ui_tab2_wb_type",
+                help="Chọn bảng thuật toán giải chập hoặc bảng tích phân hình thang NCA cần tra cứu đối chiếu.",
             )
 
         if "Loo-Riegelman" in wb_table_type:
-            st.dataframe(deconv_stage[wb_form]["Loo-Riegelman (2 ngăn - Proost 1985)"]["step_df"], width="stretch", hide_index=True)
+            curr_step_df = deconv_stage[wb_form]["Loo-Riegelman (2 ngăn - Proost 1985)"]["step_df"]
         elif "Wagner-Nelson" in wb_table_type:
-            st.dataframe(deconv_stage[wb_form]["Wagner-Nelson (1 ngăn)"]["step_df"], width="stretch", hide_index=True)
+            curr_step_df = deconv_stage[wb_form]["Wagner-Nelson (1 ngăn)"]["step_df"]
         elif "Volterra" in wb_table_type:
-            st.dataframe(deconv_stage[wb_form]["Giải chập Số học (Volterra - Tikhonov)"]["step_df"], width="stretch", hide_index=True)
+            curr_step_df = deconv_stage[wb_form]["Giải chập Số học (Volterra - Tikhonov)"]["step_df"]
         else:
-            st.dataframe(nca_stage["by_formulation"][wb_form]["step_table"], width="stretch", hide_index=True)
+            curr_step_df = nca_stage["by_formulation"][wb_form]["step_table"]
+
+        s_col1, s_col2 = st.columns([0.72, 0.28], vertical_alignment="center")
+        with s_col2:
+            render_table_glossary_popover(
+                curr_step_df.columns,
+                title="ℹ️ Chú thích các cột của bảng tính trung gian",
+                button_label="ℹ️ Chú thích cột",
+                key=f"pop_tab2_step_{wb_form}",
+            )
+        st.dataframe(
+            curr_step_df,
+            column_config=get_column_config(curr_step_df.columns),
+            width="stretch",
+            hide_index=True,
+        )
