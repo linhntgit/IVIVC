@@ -21,6 +21,7 @@ import unicodedata
 import streamlit as st
 from components.svg_diagrams import (
     get_compartment_svg,
+    get_pk_curve_svg,
     get_lti_deconvolution_svg,
     get_ivivc_pipeline_svg,
 )
@@ -347,56 +348,636 @@ def _render_tab1_help(is_fullscreen: bool = False) -> None:
         )
 
     with st.expander("2. Tóm tắt Lý thuyết (Sơ đồ Minh họa) & Tiêu chuẩn Pháp quy (Theory, Diagrams & Regulatory Standards)", expanded=True):
-        st.markdown(f"**Sơ đồ Mô hình Dược động học {n_comp} Ngăn (*{n_comp}-Compartment PK Model* — {route}):**")
-        st.markdown(get_compartment_svg(n_comp=n_comp, is_oral=is_oral), unsafe_allow_html=True)
+        st.markdown(f"**Sơ đồ Mô hình Ngữ cảnh Hiện tại (*Live Model* — {route}, {n_comp} ngăn):**")
+        st.markdown(get_compartment_svg(n_comp=n_comp, is_oral=is_oral, route=route), unsafe_allow_html=True)
         st.markdown(
             r"""
 - **Bản chất Sinh lý của Các Ngăn Dược động học (*Physiological Compartmental Meaning*):**
-  - **Ngăn trung tâm (*Central Compartment*, $X_c, V_c$):** Đại diện cho huyết tương và các cơ quan tưới máu dồi dào (tim, gan, thận, phổi, não), nơi thuốc đạt cân bằng phân bố gần như tức thời sau khi vào tuần hoàn chung (*Systemic Circulation*).
-  - **Ngăn ngoại vi nông (*Shallow Peripheral Compartment*, $X_{p1}, V_p / V_{p1}$):** Các mô tưới máu trung bình (cơ vân, da), trao đổi thuốc thuận nghịch với ngăn trung tâm qua cặp hằng số tốc độ phân bố vi mô $k_{12}, k_{21}$.
-  - **Ngăn ngoại vi sâu (*Deep Peripheral Compartment*, $X_{p2}, V_{p2}$ — khi chọn 3 ngăn):** Các mô tưới máu kém hoặc gắn kết thuốc mạnh (mô mỡ, xương), trao đổi qua cặp $k_{13}, k_{31}$, tạo ra pha thải trừ cuối rất chậm ($\gamma$-phase, $t_{1/2,\gamma}$) trên đồ thị bán lôgarit (*Semi-log Plot*).
+  - **Ngăn trung tâm (*Central Compartment*, $X_c, V_c$):** Đại diện cho huyết tương và các cơ quan tưới máu dồi dào (tim, gan, thận, phổi, não), nơi thuốc đạt cân bằng phân bố gần như tức thời sau khi vào tuần hoàn chung.
+  - **Ngăn ngoại vi nông (*Shallow Peripheral Compartment*, $X_{p1}, V_{p1}$):** Các mô tưới máu trung bình (cơ vân, da), trao đổi thuốc thuận nghịch với ngăn trung tâm qua cặp hằng số phân bố vi mô $k_{12}, k_{21}$.
+  - **Ngăn ngoại vi sâu (*Deep Peripheral Compartment*, $X_{p2}, V_{p2}$ — khi chọn 3 ngăn):** Các mô tưới máu kém hoặc gắn kết thuốc mạnh (mô mỡ, xương), trao đổi qua cặp $k_{13}, k_{31}$, tạo ra pha thải trừ cuối rất chậm ($\gamma$-phase, $t_{1/2,\gamma}$) trên đồ thị bán lôgarit.
 - **Lý thuyết Hệ thống Tuyến tính Bất biến theo Thời gian (*Linear Time-Invariant System — LTI*):**
-  - Trong dược động học tuyến tính (khi các quá trình phân bố, chuyển hóa, thải trừ không bị bão hòa enzyme hay protein vận chuyển), cơ thể hoạt động như một hệ thống LTI.
-  - Hàm $c_{\delta}(t) = \text{UIR}(t)$ đóng vai trò là **đặc trưng truyền đạt nội tại (*System Transfer Characteristic*)** của riêng dược chất đó trong cơ thể, hoàn toàn độc lập với dạng bào chế giải phóng kéo dài.
-- **Nguyên lý Tiết kiệm Tham số (*Principle of Parsimony*) & Lựa chọn Số Ngăn Tối ưu:**
-  - Thêm ngăn mới luôn làm giảm tổng bình phương sai số có trọng số ($WSS$), nhưng nếu giảm không đáng kể thì hình phạt $2p$ sẽ làm tăng $AIC$. **Mô hình có $AIC$ và $BIC$ nhỏ nhất** tránh được hiện tượng khớp quá mức (*overfitting*) và bất định tham số (*parameter ill-conditioning*).
-- **Chiến lược Chọn Trọng số Hồi quy Phi tuyến (*Nonlinear Regression Weighting Schemes*):**
-  - **Đồng nhất ($w_i = 1$, *Uniform / OLS*):** Phù hợp khi sai số phép đo đồng nhất (*homoscedastic*) và nồng độ chỉ biến thiên trong khoảng hẹp ($< 1$ bậc độ lớn).
-  - **Bình phương nghịch đảo ($w_i = 1/Y_{obs}^2$, *Constant CV% Weighting*):** Bắt buộc sử dụng khi nồng độ huyết tương giảm qua $2 - 3$ bậc độ lớn. Nếu dùng $w_i = 1$, thuật toán tối ưu sẽ chỉ cố khớp các điểm nồng độ đỉnh đầu tiên và bỏ qua hoàn toàn pha thải trừ cuối (*terminal phase*), dẫn đến sai lệch nghiêm trọng $\lambda_z$, $V_{dss}$ và $AUC_{0-\infty}$.
-- **Hướng dẫn Pháp quy Quốc tế (US FDA 1997, EMA):**
-  - Hàm $\text{UIR}(t)$ lý tưởng nhất được xác định từ **tiêm tĩnh mạch nhanh (*IV Bolus*)** hoặc **truyền tĩnh mạch (*IV Infusion*)**. Khi dược chất không có dạng tiêm tĩnh mạch trên người vì lý do an toàn/độ tan, US FDA (1997) cho phép dùng **dung dịch uống (*Oral Solution*)** hoặc **dạng giải phóng ngay (*Immediate-Release — IR*)** hấp thu rất nhanh ($k_a \gg \lambda_z$) để ước lượng hàm đáp ứng đơn vị tương đối.
+  - Trong dược động học tuyến tính (khi quá trình phân bố và thải trừ không bị bão hòa), cơ thể hoạt động như một hệ thống LTI.
+  - Hàm $c_{\delta}(t) = \text{UIR}(t)$ là đặc trưng truyền đạt nội tại (*System Transfer Characteristic*) của riêng dược chất trong cơ thể, hoàn toàn độc lập với dạng bào chế giải phóng kéo dài.
+- **Nguyên lý Tiết kiệm Tham số (*Principle of Parsimony*) & Lựa chọn Mô hình:**
+  - Thêm ngăn mới luôn làm giảm $WSS$, nhưng nếu giảm không đáng kể thì hình phạt $2p$ sẽ làm tăng $AIC$. Mô hình có $AIC$ và $BIC$ nhỏ nhất sẽ tránh được hiện tượng quá khớp (*overfitting*) và suy biến ma trận tham số (*parameter ill-conditioning*).
+- **Chiến lược Chọn Trọng số Hồi quy Phi tuyến (*WLS Weighting Schemes*):**
+  - **Đồng nhất ($w_i = 1$, *Uniform/OLS*):** Phù hợp khi sai số đồng nhất và nồng độ chỉ biến thiên trong khoảng hẹp.
+  - **Bình phương nghịch đảo ($w_i = 1/Y_{obs}^2$, *Constant CV%*):** Bắt buộc khi nồng độ trải rộng $2 - 3$ bậc độ lớn để không bỏ qua pha thải trừ cuối $\lambda_z$, $V_{dss}$ và $AUC_{0-\infty}$.
+- **Tiêu chuẩn Pháp quy Quốc tế (US FDA 1997, EMA):**
+  - Hàm $\text{UIR}(t)$ lý tưởng nhất được xác định từ **tiêm tĩnh mạch nhanh (IV Bolus)** hoặc **truyền tĩnh mạch (IV Infusion)**. Khi dược chất không có dạng tiêm tĩnh mạch trên người vì lý do độc tính hoặc độ tan, US FDA (1997) cho phép dùng **dung dịch uống (Oral Solution)** hoặc **dạng giải phóng ngay (IR)** hấp thu rất nhanh ($k_a \gg \lambda_z$) làm tham chiếu tương đối.
 """
         )
 
-    with st.expander("3. Phương trình Toán học & Giải thích Biến số (Mathematical Formulations & Parameter Nomenclature)", expanded=is_fullscreen):
-        st.markdown("**1. Hàm Đa Mũ (*Polyexponential Function*) & Hàm Đáp ứng Xung Đơn vị (*Unit Impulse Response — UIR*):**")
-        st.latex(r"C_{IV}(t) = \sum_{i=1}^{n} A_i e^{-\lambda_i t} \quad ; \quad c_{\delta}(t) = \text{UIR}(t) = \frac{1}{D_{ref}}\sum_{i=1}^{n} A_i e^{-\lambda_i t}")
-        st.markdown("**2. Hệ Phương trình Vi phân Mô hình Ngăn Tuyến tính (*Linear Mammillary Model*):**")
-        if n_comp == 1:
-            st.latex(r"\frac{dX_c}{dt} = -k_{10} X_c \implies C(t) = \frac{D_{ref}}{V_c} e^{-k_{10} t} \quad (\lambda_1 = k_{10}, \; t_{1/2,\alpha} = \frac{\ln 2}{\lambda_1})")
-        elif n_comp == 2:
-            st.latex(r"\begin{cases} \frac{dX_c}{dt} = -(k_{10} + k_{12})X_c + k_{21}X_{p1} \\ \frac{dX_{p1}}{dt} = k_{12}X_c - k_{21}X_{p1} \end{cases}")
-            st.latex(r"\lambda_1 + \lambda_2 = k_{10} + k_{12} + k_{21} \quad ; \quad \lambda_1 \lambda_2 = k_{10} k_{21}")
-            st.latex(r"k_{21} = \frac{A_1 \lambda_2 + A_2 \lambda_1}{A_1 + A_2} \quad ; \quad k_{10} = \frac{\lambda_1 \lambda_2}{k_{21}} \quad ; \quad k_{12} = (\lambda_1 + \lambda_2) - k_{10} - k_{21}")
+        st.markdown("---")
+        st.markdown("### 📚 Cẩm nang Toàn diện 9 Mô hình Dược động học Ngăn (Compartmental PK Atlas)")
+        st.caption("Khảo sát chi tiết cấu trúc lý thuyết, sơ đồ khối, hệ phương trình vi phân, nghiệm giải tích, thông số PK và đồ thị nồng độ đặc trưng cho 3 đường dùng thuốc × 3 mô hình ngăn.")
+
+        # Interactive navigation inside Help Pane
+        c_nav1, c_nav2 = st.columns([0.55, 0.45])
+        with c_nav1:
+            default_route_idx = 1 if is_inf else (2 if is_oral else 0)
+            sel_atlas_route = st.selectbox(
+                "📌 Chọn đường dùng thuốc để tra cứu cẩm nang:",
+                options=["Tiêm tĩnh mạch nhanh (IV Bolus)", "Truyền tĩnh mạch (IV Infusion)", "Đường uống (Oral)"],
+                index=default_route_idx,
+                key="ui_help_atlas_route_sel",
+                help="Chọn đường dùng thuốc để xem tài liệu hướng dẫn chuyên sâu chi tiết.",
+            )
+        with c_nav2:
+            default_comp_idx = n_comp - 1 if 1 <= n_comp <= 3 else 1
+            sel_atlas_comp = st.selectbox(
+                "🔢 Chọn số ngăn khảo sát:",
+                options=["1 Ngăn", "2 Ngăn", "3 Ngăn", "Xem toàn bộ 3 mô hình ngăn"],
+                index=default_comp_idx,
+                key="ui_help_atlas_comp_sel",
+                help="Chọn mô hình ngăn cụ thể hoặc duyệt toàn bộ cả 3 mô hình.",
+            )
+
+        show_all_comps = "toàn bộ" in sel_atlas_comp.lower()
+        target_comps = [1, 2, 3] if show_all_comps else [int(sel_atlas_comp[0])]
+
+        # ==============================================================================
+        # 1. NHÓM ĐƯỜNG TIÊM TĨNH MẠCH NHANH (IV BOLUS)
+        # ==============================================================================
+        if "Bolus" in sel_atlas_route:
+            st.markdown("## 💉 ĐƯỜNG TIÊM TĨNH MẠCH NHANH (IV BOLUS)")
+
+            # 1.1 IV BOLUS 1 NGĂN
+            if 1 in target_comps:
+                st.markdown("### 1. Mô hình 1 Ngăn — Tiêm Tĩnh mạch Nhanh (1-Compartment IV Bolus)")
+                st.markdown(
+                    r"""
+**A. Cơ sở lý thuyết:**
+- **Khái niệm & Nguyên lý:** Toàn bộ cơ thể được xem như một ngăn động học đồng nhất duy nhất ($V_c$). Thuốc được đưa tức thời vào tuần hoàn chung tại thời điểm $t = 0$.
+- **Đặc điểm Dược động học:**
+  - *Hấp thu:* Không có pha hấp thu (thuốc vào thẳng tuần hoàn, sinh khả dụng $F = 100\%$).
+  - *Phân bố:* Quá trình phân bố giữa huyết tương và mô diễn ra gần như tức thời ($t \approx 0$) so với tốc độ thải trừ, do đó không quan sát thấy pha phân bố riêng biệt trên đồ thị.
+  - *Thải trừ:* Thuốc được thải trừ qua thận và chuyển hóa tại gan tuân theo động học bậc 1 tuyến tính không bão hòa với hằng số tốc độ $k_{10}$ (hoặc $k_e$).
+- **Ý nghĩa Dược động học của Ngăn:** Ngăn trung tâm đại diện cho thể tích dịch trong đó thuốc hòa tan đồng nhất (thể tích phân bố biểu kiến $V_c$).
+- **Điều kiện & Trường hợp Áp dụng:** Thuốc phân bố cực nhanh vào dịch ngoại bào hoặc mô (ví dụ: aminoglycosid như gentamicin, theophylline ở một số bệnh nhân, thuốc cản quang mạch máu), hoặc khi khoảng cách lấy mẫu máu đầu kỳ không đủ dày để bóc tách pha phân bố.
+"""
+                )
+                st.markdown("**B. Sơ đồ minh họa:**")
+                st.markdown(get_compartment_svg(n_comp=1, is_oral=False, route="bolus"), unsafe_allow_html=True)
+                st.caption("Sơ đồ 1 ngăn IV Bolus: Liều $D_0$ vào tức thời Ngăn Trung tâm ($V_c, C_c$), thải trừ bậc 1 qua $k_{10}$ ($CL$).")
+                st.markdown(
+                    r"""
+**C. Hệ phương trình toán học:**
+- **Hệ phương trình vi phân:**
+  $$\frac{dX_c}{dt} = -k_{10} X_c \quad \text{với điều kiện ban đầu } X_c(0) = D_0$$
+- **Nghiệm giải tích lượng thuốc trong cơ thể:**
+  $$X_c(t) = D_0 e^{-k_{10} t}$$
+- **Phương trình nồng độ huyết tương theo thời gian $C(t)$:**
+  $$C(t) = \frac{X_c(t)}{V_c} = \frac{D_0}{V_c} e^{-k_{10} t} = C_0 e^{-k_{10} t}$$
+- **Dạng tuyến tính hóa trên thang Bán Lôgarit (Semi-log):**
+  $$\ln C(t) = \ln C_0 - k_{10} t \quad \Longleftrightarrow \quad \log_{10} C(t) = \log_{10} C_0 - \frac{k_{10}}{2.303} t$$
+- **Hàm đáp ứng xung đơn vị (UIR):**
+  $$c_{\delta}(t) = \text{UIR}(t) = \frac{C(t)}{D_0} = \frac{1}{V_c} e^{-k_{10} t}$$
+- **Giải thích biến số & đơn vị:** $D_0$ (liều tiêm, $\text{mg}$); $V_c$ (thể tích phân bố, $\text{L}$); $C_0$ (nồng độ tức thời tại $t=0$, $\text{mg/L}$); $k_{10}$ (hằng số tốc độ thải trừ, $\text{h}^{-1}$); $t$ (thời gian, $\text{h}$). Giả định thải trừ bậc nhất không bão hòa.
+
+**D. Các thông số dược động học & Quan hệ Tham số:**
+- $C_0 = D_0 / V_c$: Nồng độ ban đầu tại $t=0$.
+- $k_{10}$ (hay $k_e$): Hằng số tốc độ thải trừ bậc 1.
+- $t_{1/2} = \frac{\ln 2}{k_{10}} \approx \frac{0.693}{k_{10}}$: Thời gian bán thải (h).
+- $V_d = V_c = \frac{D_0}{C_0}$: Thể tích phân bố biểu kiến (L).
+- $CL = k_{10} \cdot V_c = \frac{D_0}{AUC_{0-\infty}}$: Độ thanh thải toàn phần của cơ thể ($\text{L/h}$).
+- $AUC_{0-\infty} = \int_0^\infty C(t)dt = \frac{C_0}{k_{10}} = \frac{D_0}{CL}$ ($\text{mg}\cdot\text{h/L}$).
+- $AUMC_{0-\infty} = \int_0^\infty t C(t)dt = \frac{C_0}{k_{10}^2}$ ($\text{mg}\cdot\text{h}^2/\text{L}$).
+- $MRT = \frac{AUMC_{0-\infty}}{AUC_{0-\infty}} = \frac{1}{k_{10}}$: Thời gian lưu trung bình (h).
+
+**E. Minh họa và diễn giải kết quả:**
+"""
+                )
+                st.markdown(get_pk_curve_svg(route="bolus", n_comp=1), unsafe_allow_html=True)
+                st.markdown(
+                    r"""
+- **Diễn giải hình dạng đường cong:** Đường cong $C(t)$ suy giảm đơn điệu dạng hàm mũ lồi. Trên đồ thị bán lôgarit ($\ln C$ vs $t$), đồ thị là một **đường thẳng duy nhất** với độ dốc âm là $-k_{10}$ và tung độ gốc là $\ln C_0$.
+- **Ví dụ minh họa giả định:**
+  - Liều $D_0 = 500\text{ mg}$ tiêm IV bolus.
+  - Đo được: $C_0 = 20.0\text{ mg/L}$, $k_{10} = 0.1386\text{ h}^{-1}$.
+  - Tính được: $V_c = 500 / 20.0 = 25.0\text{ L}$; $t_{1/2} = 0.69315 / 0.1386 = 5.0\text{ h}$.
+  - $CL = 0.1386 \times 25.0 = 3.465\text{ L/h}$; $AUC_{0-\infty} = 20.0 / 0.1386 = 144.3\text{ mg}\cdot\text{h/L}$; $MRT = 1 / 0.1386 = 7.21\text{ h}$.
+- **Lưu ý khi lựa chọn & ước lượng:** Nếu lấy mẫu máu sớm (ví dụ 5–15 phút sau tiêm) mà thấy điểm thực nghiệm nằm cao hơn đáng kể so với đường thẳng ngoại suy từ các điểm cuối, thuốc thực chất có pha phân bố mô và cần chuyển sang mô hình 2 ngăn.
+"""
+                )
+                st.markdown("---")
+
+            # 1.2 IV BOLUS 2 NGĂN
+            if 2 in target_comps:
+                st.markdown("### 2. Mô hình 2 Ngăn — Tiêm Tĩnh mạch Nhanh (2-Compartment IV Bolus)")
+                st.markdown(
+                    r"""
+**A. Cơ sở lý thuyết:**
+- **Khái niệm & Nguyên lý:** Cơ thể được chia làm 2 ngăn: Ngăn trung tâm ($V_c$) và Ngăn ngoại vi ($V_p$ / $V_{p1}$). Thuốc được đưa tức thời vào ngăn trung tâm tại $t = 0$.
+- **Đặc điểm Dược động học:**
+  - *Hấp thu:* Đưa trực tiếp vào máu ($F = 100\%$).
+  - *Phân bố:* Thuốc khuếch tán thuận nghịch giữa ngăn trung tâm và ngăn ngoại vi theo động học bậc 1 với hai hằng số tốc độ chuyển ngăn $k_{12}$ (từ trung tâm ra ngoại vi) và $k_{21}$ (từ ngoại vi về trung tâm).
+  - *Thải trừ:* Thuốc chỉ được thải trừ trực tiếp khỏi ngăn trung tâm với hằng số tốc độ $k_{10}$.
+- **Ý nghĩa Dược động học của từng Ngăn:**
+  - *Ngăn 1 (Trung tâm, $V_c$):* Huyết tương và các mô tưới máu dồi dào (tim, phổi, gan, thận, não).
+  - *Ngăn 2 (Ngoại vi, $V_p$):* Các mô tưới máu chậm hơn như cơ vân, da và mô liên kết.
+- **Điều kiện & Trường hợp Áp dụng:** Áp dụng cho phần lớn các thuốc dùng đường tĩnh mạch (ví dụ: theophylline, vancomycin, lidocaine, gentamicin ở người khỏe mạnh). Đồ thị bán lôgarit có 2 pha rõ rệt: pha dốc ban đầu (phân bố) và pha thoải về sau (thải trừ).
+"""
+                )
+                st.markdown("**B. Sơ đồ minh họa:**")
+                st.markdown(get_compartment_svg(n_comp=2, is_oral=False, route="bolus"), unsafe_allow_html=True)
+                st.caption("Sơ đồ 2 ngăn IV Bolus: Liều $D_0 \to$ Ngăn 1 ($V_c, C_c$), trao đổi thuận nghịch $k_{12}, k_{21}$ với Ngăn 2 ($V_{p1}, C_{p1}$), thải trừ $k_{10}$ từ Ngăn 1.")
+                st.markdown(
+                    r"""
+**C. Hệ phương trình toán học:**
+- **Hệ phương trình vi phân mô tả sự biến thiên lượng thuốc:**
+  $$\begin{cases} \frac{dX_c}{dt} = -(k_{10} + k_{12})X_c + k_{21}X_p, & X_c(0) = D_0 \\ \frac{dX_p}{dt} = k_{12}X_c - k_{21}X_p, & X_p(0) = 0 \end{cases}$$
+- **Nghiệm giải tích nồng độ thuốc trong huyết tương $C(t)$:**
+  $$C(t) = \frac{X_c(t)}{V_c} = A e^{-\alpha t} + B e^{-\beta t}$$
+  trong đó $\alpha > \beta > 0$ là các hằng số tốc độ lai (*macroconstants*); $A, B$ là các hệ số biên độ tại $t = 0$.
+- **Nồng độ ban đầu tại $t = 0$:**
+  $$C(0) = C_0 = A + B = \frac{D_0}{V_c} \implies V_c = \frac{D_0}{A + B}$$
+- **Lượng thuốc trong ngăn ngoại vi $X_p(t)$:**
+  $$X_p(t) = \frac{D_0 k_{12}}{\alpha - \beta} \left(e^{-\beta t} - e^{-\alpha t}\right)$$
+- **Hàm đáp ứng xung đơn vị (UIR):**
+  $$c_{\delta}(t) = \text{UIR}(t) = \frac{A}{D_0} e^{-\alpha t} + \frac{B}{D_0} e^{-\beta t} = c_1 e^{-\alpha t} + c_2 e^{-\beta t}$$
+
+**D. Các thông số dược động học & Mối quan hệ Micro — Macro:**
+- **Phương trình đặc trưng Laplace:** $s^2 + (k_{10} + k_{12} + k_{21})s + k_{10}k_{21} = 0$.
+- **Định lý Viète liên kết Macro $(\alpha, \beta)$ và Micro $(k_{10}, k_{12}, k_{21})$:**
+  $$\alpha + \beta = k_{10} + k_{12} + k_{21}$$
+  $$\alpha \beta = k_{10} k_{21}$$
+- **Chuyển đổi ngược từ Macro $(A, \alpha, B, \beta)$ sang Micro:**
+  $$k_{21} = \frac{A\beta + B\alpha}{A + B} \quad ; \quad k_{10} = \frac{\alpha \beta}{k_{21}} \quad ; \quad k_{12} = (\alpha + \beta) - k_{10} - k_{21}$$
+- **Các thể tích phân bố:**
+  - *Thể tích ngăn trung tâm:* $V_c = \frac{D_0}{A + B}$.
+  - *Thể tích ngăn ngoại vi:* $V_p = V_c \frac{k_{12}}{k_{21}}$.
+  - *Thể tích ở trạng thái cân bằng động (Steady-State):* $V_{dss} = V_c + V_p = V_c \left(1 + \frac{k_{12}}{k_{21}}\right) = CL \times MRT_{IV}$.
+  - *Thể tích theo diện tích (Area/Beta Volume):* $V_{d,\beta} = \frac{CL}{\beta} = \frac{D_0}{\beta \cdot AUC_{0-\infty}} > V_{dss} > V_c$.
+- **Độ thanh thải toàn phần và liên ngăn:**
+  - $CL = k_{10} V_c = \frac{D_0}{AUC_{0-\infty}}$ với $AUC_{0-\infty} = \frac{A}{\alpha} + \frac{B}{\beta}$.
+  - $Q = CL_d = k_{12} V_c = k_{21} V_p$ (Độ thanh thải liên ngăn / Inter-compartmental clearance).
+- **Thời gian bán thải từng pha:**
+  - $t_{1/2,\alpha} = \frac{\ln 2}{\alpha}$ (Bán thải phân bố nhanh).
+  - $t_{1/2,\beta} = \frac{\ln 2}{\beta}$ (Bán thải thải trừ pha cuối $\lambda_z$).
+
+**E. Minh họa và diễn giải kết quả:**
+"""
+                )
+                st.markdown(get_pk_curve_svg(route="bolus", n_comp=2), unsafe_allow_html=True)
+                st.markdown(
+                    r"""
+- **Diễn giải hình dạng đường cong:**
+  - *Pha phân bố ($\alpha$-phase):* Nồng độ giảm rất dốc ngay sau tiêm do thuốc đồng thời vừa bị thải trừ ($k_{10}$), vừa khuếch tán mạnh từ máu sang mô ngoại vi ($k_{12}$).
+  - *Pha thải trừ ($\beta$-phase):* Khi nồng độ thuốc ở máu và mô đạt trạng thái cân bằng giả định ($dX_p/dt \approx 0$), tốc độ giảm nồng độ chậm lại và trở thành một đường thẳng trên đồ thị bán lôgarit với độ dốc $-\beta$.
+- **Ví dụ minh họa giả định:**
+  - $D_0 = 500\text{ mg}$ tiêm IV bolus.
+  - Phân tích bóc tách phần dư thu được: $A = 15.0\text{ mg/L}, \alpha = 1.20\text{ h}^{-1}$; $B = 5.0\text{ mg/L}, \beta = 0.10\text{ h}^{-1}$.
+  - Nồng độ $C_0 = 15.0 + 5.0 = 20.0\text{ mg/L} \implies V_c = 500 / 20.0 = 25.0\text{ L}$.
+  - $k_{21} = \frac{15(0.10) + 5(1.20)}{20.0} = \frac{1.5 + 6.0}{20} = 0.375\text{ h}^{-1}$.
+  - $k_{10} = \frac{1.20 \times 0.10}{0.375} = 0.320\text{ h}^{-1}$.
+  - $k_{12} = (1.20 + 0.10) - 0.320 - 0.375 = 0.605\text{ h}^{-1}$.
+  - $V_p = 25.0 \times \frac{0.605}{0.375} = 40.33\text{ L} \implies V_{dss} = 25.0 + 40.33 = 65.33\text{ L}$.
+  - $CL = 0.320 \times 25.0 = 8.0\text{ L/h}$; $Q = 0.605 \times 25.0 = 15.13\text{ L/h}$.
+  - $t_{1/2,\alpha} = 0.58\text{ h}$; $t_{1/2,\beta} = 6.93\text{ h}$; $AUC_{0-\infty} = \frac{15}{1.2} + \frac{5}{0.1} = 62.5\text{ mg}\cdot\text{h/L}$.
+- **Lưu ý quan trọng:** Tuyệt đối không nhầm lẫn $k_{10}$ với $\beta$. Trong mô hình 2 ngăn luôn có mối quan hệ thứ bậc: $\alpha > k_{12} + k_{21} > k_{10} > \beta$. Nếu dùng $k_{10}$ thay cho $\beta$ để tính thời gian bán thải sẽ làm đánh giá sai lệch tốc độ tích lũy thuốc khi dùng đa liều.
+"""
+                )
+                st.markdown("---")
+
+            # 1.3 IV BOLUS 3 NGĂN
+            if 3 in target_comps:
+                st.markdown("### 3. Mô hình 3 Ngăn — Tiêm Tĩnh mạch Nhanh (3-Compartment IV Bolus)")
+                st.markdown(
+                    r"""
+**A. Cơ sở lý thuyết:**
+- **Khái niệm & Nguyên lý:** Cơ thể được chia làm 3 ngăn: Ngăn trung tâm ($V_c$), Ngăn ngoại vi 1 nông ($V_{p1}$ — mô tưới máu nhanh/trung bình), và Ngăn ngoại vi 2 sâu ($V_{p2}$ — mô tưới máu kém hoặc gắn kết thuốc rất mạnh).
+- **Đặc điểm Dược động học:**
+  - *Phân bố:* Hai ngăn ngoại vi trao đổi độc lập với ngăn trung tâm theo mô hình hình sao (*mammillary model*): cặp $k_{12}, k_{21}$ cho ngăn nông và cặp $k_{13}, k_{31}$ cho ngăn sâu. Không có sự trao đổi trực tiếp giữa hai ngăn ngoại vi.
+  - *Thải trừ:* Thuốc chỉ thải trừ từ ngăn trung tâm với hằng số $k_{10}$.
+- **Ý nghĩa Dược động học của từng Ngăn:**
+  - *Ngăn 1 ($V_c$):* Huyết tương, tim, phổi, gan, thận.
+  - *Ngăn 2 ($V_{p1}$):* Cơ vân, da (tưới máu trung bình).
+  - *Ngăn 3 ($V_{p2}$):* Mô mỡ, xương, răng, hoặc các cấu trúc nội bào gắn kết thuốc chặt chẽ, tạo ra pha thải trừ cuối cực kỳ chậm.
+- **Điều kiện & Trường hợp Áp dụng:** Các thuốc tan mạnh trong lipid, gắn kết mô sâu hoặc có phân bố đa pha phức tạp (ví dụ: fentanyl, digoxin, thiopental, propofol, amiodarone). Dữ liệu quan sát có 3 pha phân rã tuyến tính rõ rệt trên thang logarit.
+"""
+                )
+                st.markdown("**B. Sơ đồ minh họa:**")
+                st.markdown(get_compartment_svg(n_comp=3, is_oral=False, route="bolus"), unsafe_allow_html=True)
+                st.caption("Sơ đồ 3 ngăn IV Bolus: Liều $D_0 \to$ Ngăn 1 ($V_c$), trao đổi đồng thời với Ngăn 2 ($k_{12}, k_{21}$) và Ngăn 3 ($k_{13}, k_{31}$), thải trừ $k_{10}$ từ Ngăn 1.")
+                st.markdown(
+                    r"""
+**C. Hệ phương trình toán học:**
+- **Hệ phương trình vi phân mô tả động học 3 ngăn:**
+  $$\begin{cases} \frac{dX_c}{dt} = -(k_{10} + k_{12} + k_{13})X_c + k_{21}X_{p1} + k_{31}X_{p2}, & X_c(0) = D_0 \\ \frac{dX_{p1}}{dt} = k_{12}X_c - k_{21}X_{p1}, & X_{p1}(0) = 0 \\ \frac{dX_{p2}}{dt} = k_{13}X_c - k_{31}X_{p2}, & X_{p2}(0) = 0 \end{cases}$$
+- **Nghiệm giải tích nồng độ huyết tương $C(t)$ (Dạng hàm tam mũ):**
+  $$C(t) = A e^{-\alpha t} + B e^{-\beta t} + C e^{-\gamma t} \quad (\alpha > \beta > \gamma > 0)$$
+  hoặc ký hiệu $C(t) = \sum_{i=1}^3 A_i e^{-\lambda_i t}$ với $\lambda_1 > \lambda_2 > \lambda_3 > 0$.
+- **Nồng độ tại $t = 0$:**
+  $$C(0) = C_0 = A + B + C = \frac{D_0}{V_c} \implies V_c = \frac{D_0}{A + B + C}$$
+- **Hàm đáp ứng xung đơn vị (UIR):**
+  $$c_{\delta}(t) = \text{UIR}(t) = \frac{A}{D_0} e^{-\alpha t} + \frac{B}{D_0} e^{-\beta t} + \frac{C}{D_0} e^{-\gamma t}$$
+
+**D. Các thông số dược động học & Mối quan hệ Micro — Macro:**
+- **Phương trình đặc trưng bậc 3 Laplace:** $s^3 + a_1 s^2 + a_2 s + a_3 = 0$.
+  $$a_1 = \alpha + \beta + \gamma = k_{10} + k_{12} + k_{21} + k_{13} + k_{31}$$
+  $$a_2 = \alpha\beta + \alpha\gamma + \beta\gamma = k_{10}(k_{21} + k_{31}) + k_{21}k_{31} + k_{12}k_{31} + k_{13}k_{21}$$
+  $$a_3 = \alpha\beta\gamma = k_{10} k_{21} k_{31}$$
+- **Quy đổi từ Macro sang Micro:** Hệ thống sử dụng phương pháp phần dư chuẩn hóa $f_i = A_i/C_0$ giải nghiệm bậc hai để xác định duy nhất bộ $(k_{21}, k_{31})$, từ đó suy ra:
+  $$k_{10} = \frac{\alpha\beta\gamma}{k_{21}k_{31}} \quad ; \quad V_{p1} = V_c \frac{k_{12}}{k_{21}} \quad ; \quad V_{p2} = V_c \frac{k_{13}}{k_{31}}$$
+- **Thể tích phân bố & Độ thanh thải:**
+  - $V_{dss} = V_c + V_{p1} + V_{p2} = CL \times MRT_{IV}$.
+  - $CL = k_{10} V_c = \frac{D_0}{AUC_{0-\infty}} = \frac{D_0}{A/\alpha + B/\beta + C/\gamma}$.
+  - Độ thanh thải liên ngăn: $Q_1 = k_{12} V_c$, $Q_2 = k_{13} V_c$.
+- **Thời gian bán thải 3 pha:**
+  - $t_{1/2,\alpha} = \frac{\ln 2}{\alpha}$ (Phân bố nhanh).
+  - $t_{1/2,\beta} = \frac{\ln 2}{\beta}$ (Phân bố trung gian).
+  - $t_{1/2,\gamma} = \frac{\ln 2}{\gamma}$ (Thải trừ pha cuối $\lambda_z$).
+
+**E. Minh họa và diễn giải kết quả:**
+"""
+                )
+                st.markdown(get_pk_curve_svg(route="bolus", n_comp=3), unsafe_allow_html=True)
+                st.markdown(
+                    r"""
+- **Diễn giải hình dạng đường cong:** Đồ thị bán lôgarit có 3 đoạn độ dốc: Pha $\alpha$ dốc đứng ngay sau tiêm; pha $\beta$ chuyển tiếp lượn cong; và pha $\gamma$ thoải dài dai dẳng phản ánh thuốc từ mô mỡ giải phóng chậm trở lại máu.
+- **Ví dụ minh họa giả định:**
+  - $D_0 = 100\text{ mg}$ tiêm IV bolus.
+  - Ước lượng được: $A = 8.0, \alpha = 3.0\text{ h}^{-1}$; $B = 3.0, \beta = 0.40\text{ h}^{-1}$; $C = 1.0, \gamma = 0.03\text{ h}^{-1}$.
+  - $C_0 = 8 + 3 + 1 = 12.0\text{ mg/L} \implies V_c = 100 / 12 = 8.33\text{ L}$.
+  - $t_{1/2,\alpha} = 0.23\text{ h}$; $t_{1/2,\beta} = 1.73\text{ h}$; $t_{1/2,\gamma} = 23.1\text{ h}$.
+  - $AUC = 8/3 + 3/0.4 + 1/0.03 = 2.67 + 7.50 + 33.33 = 43.5\text{ mg}\cdot\text{h/L} \implies CL = 100 / 43.5 = 2.30\text{ L/h}$.
+- **Lưu ý khi lựa chọn mô hình:** Mô hình 3 ngăn có 6 tham số ($A, \alpha, B, \beta, C, \gamma$). Nếu dữ liệu lấy mẫu không đủ dài (ngừng lấy mẫu trước $3 \times t_{1/2,\gamma}$), thuật toán sẽ bỏ sót pha $\gamma$, dẫn đến ước lượng thiếu hụt nghiêm trọng $AUC_{0-\infty}$ và tính sai $V_{dss}$.
+"""
+                )
+                st.markdown("---")
+
+        # ==============================================================================
+        # 2. NHÓM ĐƯỜNG TRUYỀN TĨNH MẠCH (IV INFUSION)
+        # ==============================================================================
+        elif "Infusion" in sel_atlas_route:
+            st.markdown("## 🩸 ĐƯỜNG TRUYỀN TĨNH MẠCH (IV INFUSION)")
+
+            # 2.1 IV INFUSION 1 NGĂN
+            if 1 in target_comps:
+                st.markdown("### 1. Mô hình 1 Ngăn — Truyền Tĩnh mạch (1-Compartment IV Infusion)")
+                st.markdown(
+                    r"""
+**A. Cơ sở lý thuyết:**
+- **Khái niệm & Nguyên lý:** Thuốc được đưa vào ngăn trung tâm duy nhất ($V_c$) với tốc độ không đổi $R_0 = D / T_{inf}$ (bậc 0) trong khoảng thời gian truyền $T_{inf}$.
+- **Đặc điểm Dược động học:**
+  - *Giai đoạn 1 ($0 \le t \le T_{inf}$ — Đang truyền):* Thuốc vừa đi vào theo tốc độ bậc 0 ($R_0$), vừa bị thải trừ theo bậc 1 ($k_{10}$). Nồng độ tăng dần và tiệm cận về trạng thái ổn định $C_{ss} = R_0 / CL$.
+  - *Giai đoạn 2 ($t > T_{inf}$ — Sau khi ngừng truyền):* Ngừng cấp thuốc ($R_0 = 0$), nồng độ bắt đầu suy giảm đơn điệu theo động học thải trừ bậc 1 ($k_{10}$).
+- **Ý nghĩa Dược động học của Ngăn:** Ngăn trung tâm chứa thể tích dịch phân bố đồng nhất $V_c$.
+- **Điều kiện & Trường hợp Áp dụng:** Kháng sinh, thuốc vận mạch hoặc dịch truyền truyền tĩnh mạch kiểm soát tốc độ (ví dụ: vancomycin, aminophylline truyền tĩnh mạch trong 1–2 giờ).
+"""
+                )
+                st.markdown("**B. Sơ đồ minh họa:**")
+                st.markdown(get_compartment_svg(n_comp=1, is_oral=False, route="infusion"), unsafe_allow_html=True)
+                st.caption("Sơ đồ 1 ngăn IV Infusion: Truyền tốc độ $R_0$ vào Ngăn Trung tâm ($V_c$) trong thời gian $T_{inf}$, thải trừ bậc 1 qua $k_{10}$.")
+                st.markdown(
+                    r"""
+**C. Hệ phương trình toán học:**
+- **Hệ phương trình vi phân:**
+  $$\frac{dX_c}{dt} = \begin{cases} R_0 - k_{10} X_c, & 0 \le t \le T_{inf} \\ -k_{10} X_c, & t > T_{inf} \end{cases}$$
+  với tốc độ truyền $R_0 = \frac{D}{T_{inf}}$ ($\text{mg/h}$).
+- **Phương trình nồng độ huyết tương $C(t)$:**
+  - *Giai đoạn đang truyền ($0 \le t \le T_{inf}$):*
+    $$C(t) = \frac{R_0}{k_{10} V_c} \left(1 - e^{-k_{10} t}\right) = \frac{R_0}{CL} \left(1 - e^{-k_{10} t}\right)$$
+  - *Nồng độ cực đại tại thời điểm ngắt truyền $t = T_{inf}$:*
+    $$C_{max} = C(T_{inf}) = \frac{R_0}{CL} \left(1 - e^{-k_{10} T_{inf}}\right)$$
+  - *Giai đoạn sau khi ngừng truyền ($t > T_{inf}$):*
+    $$C(t) = C(T_{inf}) e^{-k_{10}(t - T_{inf})} = \frac{R_0}{CL} \left(1 - e^{-k_{10} T_{inf}}\right) e^{-k_{10}(t - T_{inf})}$$
+- **Công thức tích hợp tổng quát quy đổi theo hệ số Bolus $A_1 = D / V_c$:**
+  $$C(t) = \frac{A_1}{k_{10} T_{inf}} \left(1 - e^{-k_{10} \min(t, T_{inf})}\right) e^{-k_{10} \max(0, t - T_{inf})}$$
+
+**D. Các thông số dược động học & Ý nghĩa:**
+- $R_0 = D / T_{inf}$: Tốc độ truyền tĩnh mạch ($\text{mg/h}$).
+- $C_{ss} = \frac{R_0}{CL} = \frac{R_0}{k_{10} V_c}$: Nồng độ trạng thái ổn định lý thuyết khi truyền vô hạn định ($T_{inf} \to \infty$).
+- Thời gian đạt $90\% C_{ss}$ bằng $3.3 \times t_{1/2}$; đạt $95\% C_{ss}$ bằng $4.3 \times t_{1/2}$.
+- $CL = \frac{D}{AUC_{0-\infty}} = k_{10} V_c$ ; $AUC_{0-\infty} = \frac{D}{CL}$.
+
+**E. Minh họa và diễn giải kết quả:**
+"""
+                )
+                st.markdown(get_pk_curve_svg(route="infusion", n_comp=1), unsafe_allow_html=True)
+                st.markdown(
+                    r"""
+- **Diễn giải hình dạng đường cong:** Đường cong tăng dần lồi trong pha truyền đạt đỉnh $C_{max}$ đúng tại $t = T_{inf}$, sau đó đổi chiều thành đường suy giảm hàm mũ đơn thuần với độ dốc $-k_{10}$ trên thang bán lôgarit.
+- **Ví dụ minh họa giả định:**
+  - Liều $D = 1000\text{ mg}$ truyền trong $T_{inf} = 2.0\text{ h} \implies R_0 = 500\text{ mg/h}$.
+  - Tham số: $V_c = 20.0\text{ L}$, $k_{10} = 0.15\text{ h}^{-1} \implies CL = 3.0\text{ L/h}$, $t_{1/2} = 4.62\text{ h}$.
+  - Nồng độ $C_{ss} = 500 / 3.0 = 166.7\text{ mg/L}$.
+  - Tại $T_{inf} = 2.0\text{ h}$: $C_{max} = 166.7 \times (1 - e^{-0.15 \times 2}) = 166.7 \times 0.2592 = 43.2\text{ mg/L}$.
+  - Tại $t = 6.0\text{ h}$ (4h sau ngừng truyền): $C(6) = 43.2 \times e^{-0.15 \times 4} = 43.2 \times 0.5488 = 23.7\text{ mg/L}$.
+- **Lưu ý khi ước lượng UIR:** Khi dùng dữ liệu truyền tĩnh mạch để xây dựng hàm $c_{\delta}(t)$, hệ thống phải sử dụng nghiệm giải tích trên để **khử thời gian truyền $T_{inf}$**, quy đổi về hệ số xung Dirac tức thời $A_{\text{bolus}} = A_1$, tránh làm sai lệch hàm đáp ứng xung sang Phân hệ 2.
+"""
+                )
+                st.markdown("---")
+
+            # 2.2 IV INFUSION 2 NGĂN
+            if 2 in target_comps:
+                st.markdown("### 2. Mô hình 2 Ngăn — Truyền Tĩnh mạch (2-Compartment IV Infusion)")
+                st.markdown(
+                    r"""
+**A. Cơ sở lý thuyết:**
+- **Khái niệm & Nguyên lý:** Thuốc được truyền hằng tốc $R_0 = D/T_{inf}$ vào ngăn trung tâm ($V_c$), đồng thời trao đổi thuận nghịch với ngăn ngoại vi ($V_p$) và thải trừ khỏi ngăn trung tâm ($k_{10}$).
+- **Đặc điểm Dược động học:**
+  - *Trong khi truyền ($t \le T_{inf}$):* Thuốc vừa tích lũy trong ngăn trung tâm, vừa phân bố sang ngăn ngoại vi ($k_{12}$) và bị thải trừ ($k_{10}$).
+  - *Sau khi ngừng truyền ($t > T_{inf}$):* Nồng độ huyết tương có **pha phân bố nhanh ($\alpha$)** uốn cong xuống trước khi chuyển sang **pha thải trừ cuối ($\beta$)**.
+- **Ý nghĩa của Ngăn:** Ngăn trung tâm chứa máu và các tạng tưới máu mạnh; ngăn ngoại vi là các mô tưới máu chậm.
+- **Điều kiện Áp dụng:** Kháng sinh nhóm glycopeptide (vancomycin) hoặc aminoglycosid truyền ngắt quãng 30–60 phút; thuốc giãn phế quản aminophylline truyền liên tục.
+"""
+                )
+                st.markdown("**B. Sơ đồ minh họa:**")
+                st.markdown(get_compartment_svg(n_comp=2, is_oral=False, route="infusion"), unsafe_allow_html=True)
+                st.caption("Sơ đồ 2 ngăn IV Infusion: Truyền $R_0$ vào Ngăn 1 trong $T_{inf}$, trao đổi $k_{12}, k_{21}$ với Ngăn 2, thải trừ $k_{10}$.")
+                st.markdown(
+                    r"""
+**C. Hệ phương trình toán học:**
+- **Hệ phương trình vi phân:**
+  $$\begin{cases} \frac{dX_c}{dt} = R(t) - (k_{10} + k_{12})X_c + k_{21}X_p \\ \frac{dX_p}{dt} = k_{12}X_c - k_{21}X_p \end{cases} \quad \text{với } R(t) = \begin{cases} R_0 = D/T_{inf}, & 0 \le t \le T_{inf} \\ 0, & t > T_{inf} \end{cases}$$
+- **Nghiệm giải tích nồng độ huyết tương $C(t)$ (Quy đổi theo hệ số Bolus $A, B$ và số mũ $\alpha, \beta$):**
+  - *Giai đoạn đang truyền ($0 \le t \le T_{inf}$):*
+    $$C(t) = \frac{A}{\alpha T_{inf}} \left(1 - e^{-\alpha t}\right) + \frac{B}{\beta T_{inf}} \left(1 - e^{-\beta t}\right)$$
+  - *Giai đoạn sau khi ngừng truyền ($t > T_{inf}$):*
+    $$C(t) = \frac{A}{\alpha T_{inf}} \left(1 - e^{-\alpha T_{inf}}\right) e^{-\alpha (t - T_{inf})} + \frac{B}{\beta T_{inf}} \left(1 - e^{-\beta T_{inf}}\right) e^{-\beta (t - T_{inf})}$$
+- **Công thức gọn bằng hàm $\min / \max$:**
+  $$C(t) = \sum_{i=1}^2 \frac{A_i}{\lambda_i T_{inf}} \left(1 - e^{-\lambda_i \min(t, T_{inf})}\right) e^{-\lambda_i \max(0, t - T_{inf})}$$
+
+**D. Các thông số dược động học & Mối quan hệ:**
+- $R_0 = D / T_{inf}$; $CL = \frac{D}{AUC_{0-\infty}} = k_{10} V_c$; $C_{ss} = \frac{R_0}{CL}$.
+- $k_{21} = \frac{A\beta + B\alpha}{A + B} \quad ; \quad k_{10} = \frac{\alpha \beta}{k_{21}} \quad ; \quad k_{12} = (\alpha + \beta) - k_{10} - k_{21}$.
+- $V_c = \frac{D}{A + B} \quad ; \quad V_p = V_c \frac{k_{12}}{k_{21}} \quad ; \quad V_{dss} = V_c + V_p$.
+
+**E. Minh họa và diễn giải kết quả:**
+"""
+                )
+                st.markdown(get_pk_curve_svg(route="infusion", n_comp=2), unsafe_allow_html=True)
+                st.markdown(
+                    r"""
+- **Diễn giải hình dạng đường cong:** Đạt đỉnh tại $t = T_{inf}$. Ngay sau ngắt truyền, nồng độ giảm rất dốc do thuốc vừa thải trừ vừa tiếp tục tràn vào mô ngoại vi (pha $\alpha$), sau đó dần chuyển thành đường thẳng $\beta$ trên đồ thị bán lôgarit.
+- **Ví dụ minh họa giả định:**
+  - $D = 500\text{ mg}$, $T_{inf} = 1.0\text{ h} \implies R_0 = 500\text{ mg/h}$.
+  - Giả sử hệ số tương đương Bolus: $A = 15.0\text{ mg/L}, \alpha = 1.20\text{ h}^{-1}$; $B = 5.0\text{ mg/L}, \beta = 0.10\text{ h}^{-1}$.
+  - Tại $t = 1.0\text{ h}$: $C_{max} = \frac{15}{1.2}(1 - e^{-1.2}) + \frac{5}{0.1}(1 - e^{-0.1}) = 12.5(0.6988) + 50(0.09516) = 8.74 + 4.76 = 13.50\text{ mg/L}$.
+- **Lưu ý thực tế:** Nếu lấy mẫu máu giám sát nồng độ trị liệu (TDM) quá sớm ngay sau khi ngừng truyền (trước 1–2 giờ), nồng độ đo được sẽ thuộc pha $\alpha$ và cao hơn nhiều so với nồng độ ở pha thải trừ $\beta$, dễ dẫn đến quyết định giảm liều sai lầm.
+"""
+                )
+                st.markdown("---")
+
+            # 2.3 IV INFUSION 3 NGĂN
+            if 3 in target_comps:
+                st.markdown("### 3. Mô hình 3 Ngăn — Truyền Tĩnh mạch (3-Compartment IV Infusion)")
+                st.markdown(
+                    r"""
+**A. Cơ sở lý thuyết:**
+- **Khái niệm & Nguyên lý:** Truyền hằng tốc $R_0 = D/T_{inf}$ vào ngăn trung tâm ($V_c$), thuốc đồng thời trao đổi thuận nghịch với 2 ngăn ngoại vi (ngăn nông $V_{p1}$ và ngăn sâu $V_{p2}$).
+- **Đặc điểm Dược động học:** Mô tả các thuốc gây mê tĩnh mạch hoặc các thuốc thân dầu mạnh được truyền tĩnh mạch kéo dài. Sau khi ngừng truyền, thuốc phân bố đa pha phức tạp.
+- **Hiện tượng Bán thải Phụ thuộc Thời gian Truyền (*Context-Sensitive Half-Time*):** Khi thời gian truyền $T_{inf}$ càng dài, lượng thuốc tích lũy trong ngăn sâu $V_{p2}$ càng lớn; khi ngừng truyền, thuốc từ mô sâu tái khuếch tán ngược về máu làm kéo dài thời gian để nồng độ giảm đi một nửa.
+"""
+                )
+                st.markdown("**B. Sơ đồ minh họa:**")
+                st.markdown(get_compartment_svg(n_comp=3, is_oral=False, route="infusion"), unsafe_allow_html=True)
+                st.caption("Sơ đồ 3 ngăn IV Infusion: Truyền $R_0$ vào Ngăn 1, trao đổi với Ngăn 2 ($k_{12}, k_{21}$) và Ngăn 3 ($k_{13}, k_{31}$), thải trừ $k_{10}$.")
+                st.markdown(
+                    r"""
+**C. Hệ phương trình toán học:**
+- **Hệ phương trình vi phân:**
+  $$\begin{cases} \frac{dX_c}{dt} = R(t) - (k_{10} + k_{12} + k_{13})X_c + k_{21}X_{p1} + k_{31}X_{p2} \\ \frac{dX_{p1}}{dt} = k_{12}X_c - k_{21}X_{p1} \\ \frac{dX_{p2}}{dt} = k_{13}X_c - k_{31}X_{p2} \end{cases} \quad \text{với } R(t) = \begin{cases} R_0, & 0 \le t \le T_{inf} \\ 0, & t > T_{inf} \end{cases}$$
+- **Nghiệm giải tích nồng độ tổng quát:**
+  $$C(t) = \sum_{i=1}^{3} \frac{A_i}{\lambda_i T_{inf}} \left(1 - e^{-\lambda_i \min(t, T_{inf})}\right) e^{-\lambda_i \max(0, t - T_{inf})}$$
+- **Giải thích biến số:** $A_1, A_2, A_3$ là các biên độ Bolus tương đương; $\lambda_1 > \lambda_2 > \lambda_3 > 0$ là 3 hằng số tốc độ lai ($\alpha, \beta, \gamma$).
+
+**D. Các thông số dược động học:**
+- $CL = \frac{D}{AUC_{0-\infty}} = k_{10} V_c$ ; $V_{dss} = V_c + V_{p1} + V_{p2}$.
+- Độ thanh thải liên ngăn: $Q_1 = k_{12} V_c$, $Q_2 = k_{13} V_c$.
+- Các pha: $\alpha$ (phân bố nhanh), $\beta$ (phân bố trung gian), $\gamma$ (pha thải trừ cuối kéo dài do giải phóng chậm từ ngăn sâu).
+
+**E. Minh họa và diễn giải kết quả:**
+"""
+                )
+                st.markdown(get_pk_curve_svg(route="infusion", n_comp=3), unsafe_allow_html=True)
+                st.markdown(
+                    r"""
+- **Diễn giải hình dạng đường cong:** Đạt đỉnh tại $T_{inf}$, sau đó suy giảm qua 3 giai đoạn rõ rệt: pha phân bố mô nhanh, pha chuyển tiếp, và pha đuôi $\gamma$ kéo dài.
+- **Ví dụ minh họa giả định:** $D = 1000\text{ mg}$, $T_{inf} = 2.0\text{ h}$, $R_0 = 500\text{ mg/h}$. Hệ số Bolus tương đương: $A_1 = 12.0, \lambda_1 = 3.0\text{ h}^{-1}$; $A_2 = 5.0, \lambda_2 = 0.40\text{ h}^{-1}$; $A_3 = 3.0, \lambda_3 = 0.03\text{ h}^{-1}$.
+- **Lưu ý:** Việc ước lượng mô hình 3 ngăn truyền tĩnh mạch đòi hỏi số lượng mẫu máu sau truyền đủ dày (tối thiểu 10–12 điểm) để bóc tách chính xác cả 3 pha mũ.
+"""
+                )
+                st.markdown("---")
+
+        # ==============================================================================
+        # 3. NHÓM ĐƯỜNG UỐNG (ORAL)
+        # ==============================================================================
         else:
-            st.latex(r"\begin{cases} \frac{dX_c}{dt} = -(k_{10} + k_{12} + k_{13})X_c + k_{21}X_{p1} + k_{31}X_{p2} \\ \frac{dX_{p1}}{dt} = k_{12}X_c - k_{21}X_{p1} \quad ; \quad \frac{dX_{p2}}{dt} = k_{13}X_c - k_{31}X_{p2} \end{cases}")
-            st.latex(r"C(t) = A_1 e^{-\lambda_1 t} + A_2 e^{-\lambda_2 t} + A_3 e^{-\lambda_3 t} \quad (\lambda_1 > \lambda_2 > \lambda_3 > 0)")
+            st.markdown("## 💊 ĐƯỜNG UỐNG (ORAL)")
 
-        st.markdown("**3. Hiệu chỉnh khi Truyền Tĩnh mạch Hằng tốc (*Constant-Rate IV Infusion*, thời gian truyền $T_{inf}$):**")
-        st.latex(r"C_{inf}(t) = \sum_{i=1}^{n} \frac{A_i}{\lambda_i T_{inf}} \left(1 - e^{-\lambda_i \min(t, T_{inf})}\right) e^{-\lambda_i \max(0, t - T_{inf})}")
+            # 3.1 ORAL 1 NGĂN
+            if 1 in target_comps:
+                st.markdown("### 1. Mô hình 1 Ngăn — Đường Uống (1-Compartment Oral)")
+                st.markdown(
+                    r"""
+**A. Cơ sở lý thuyết:**
+- **Khái niệm & Nguyên lý:** Thuốc được giải phóng và hấp thu từ ống tiêu hóa vào ngăn trung tâm duy nhất ($V_c$) theo động học bậc 1 với hằng số $k_a$, sau đó thải trừ khỏi cơ thể theo bậc 1 với hằng số $k_{10}$.
+- **Đặc điểm Dược động học:**
+  - *Hấp thu:* Tuân theo động học bậc 1. Có thể xuất hiện thời gian tiềm tàng $T_{lag}$ trước khi thuốc bắt đầu hấp thu vào máu (do thời gian làm rỗng dạ dày, thời gian thấm ướt hoặc rã viên). Sinh khả dụng đường uống là $F$.
+  - *Phân bố:* Diễn ra tức thời trong ngăn trung tâm $V_c$.
+  - *Thải trừ:* Bậc 1 tuyến tính không bão hòa với hằng số $k_{10}$.
+- **Ý nghĩa Ngăn:** Toàn bộ cơ thể hoạt động như một thể tích phân bố đồng nhất $V_c$.
+- **Điều kiện Áp dụng:** Dạng dung dịch uống, viên nén/viên nang giải phóng ngay (IR) của các thuốc phân bố nhanh; thuốc hấp thu tuân theo phương trình Bateman kinh điển.
+"""
+                )
+                st.markdown("**B. Sơ đồ minh họa:**")
+                st.markdown(get_compartment_svg(n_comp=1, is_oral=True, route="oral"), unsafe_allow_html=True)
+                st.caption("Sơ đồ 1 ngăn Đường uống: Ống tiêu hóa ($D_{oral}, F$) $\\xrightarrow{k_a}$ Ngăn Trung tâm ($V_c, C_c$) $\\xrightarrow{k_{10}}$ Thải trừ.")
+                st.markdown(
+                    r"""
+**C. Hệ phương trình toán học:**
+- **Hệ phương trình vi phân mô tả lượng thuốc ($t \ge T_{lag}$):**
+  $$\begin{cases} \frac{dX_{gi}}{dt} = -k_a X_{gi}, & X_{gi}(T_{lag}) = F \cdot D_{oral} \\ \frac{dX_c}{dt} = k_a X_{gi} - k_{10} X_c, & X_c(T_{lag}) = 0 \end{cases}$$
+- **Nghiệm giải tích nồng độ huyết tương (Phương trình Bateman):**
+  - Khi $t < T_{lag}$: $C(t) = 0$.
+  - Khi $t \ge T_{lag}$ (đặt $t' = t - T_{lag}$):
+    $$C(t) = \frac{F \cdot D_{oral} \cdot k_a}{V_c (k_a - k_{10})} \left(e^{-k_{10} t'} - e^{-k_a t'}\right)$$
+- **Thời điểm đạt nồng độ cực đại ($T_{max}$) và Nồng độ cực đại ($C_{max}$):**
+  $$T_{max} = T_{lag} + \frac{\ln(k_a / k_{10})}{k_a - k_{10}}$$
+  $$C_{max} = \frac{F \cdot D_{oral}}{V_c} \left(\frac{k_a}{k_{10}}\right)^{-\frac{k_{10}}{k_a - k_{10}}} = \frac{F \cdot D_{oral}}{V_c} e^{-k_{10}(T_{max} - T_{lag})}$$
 
+**D. Các thông số dược động học & Hiện tượng Đảo pha (Flip-Flop):**
+- $k_a$ ($\text{h}^{-1}$): Hằng số tốc độ hấp thu bậc 1; $t_{1/2,a} = \frac{\ln 2}{k_a}$.
+- $k_{10}$ ($\text{h}^{-1}$): Hằng số tốc độ thải trừ bậc 1; $t_{1/2,e} = \frac{\ln 2}{k_{10}}$.
+- $T_{lag}$ (h): Thời gian tiềm tàng (pha trễ).
+- $CL/F = \frac{D_{oral}}{AUC_{0-\infty}}$ (Độ thanh thải biểu kiến); $V_c/F = \frac{CL/F}{k_{10}}$ (Thể tích biểu kiến).
+- **Hiện tượng Động học Đảo pha (*Flip-Flop Kinetics*):**
+  - Thông thường: $k_a \gg k_{10}$, tốc độ thải trừ quyết định độ dốc pha cuối ($\text{slope} = -k_{10}$).
+  - Ở dạng giải phóng kéo dài (ER/MR): Tốc độ giải phóng/hấp thu diễn ra rất chậm khiến $k_a < k_{10}$. Khi đó, độ dốc pha cuối trên đồ thị bán lôgarit phản ánh **tốc độ hấp thu $k_a$**, chứ không phải tốc độ thải trừ! Nếu không có dữ liệu tĩnh mạch đối chiếu, ta sẽ nhầm lẫn nghiêm trọng về thời gian bán thải thực sự của thuốc.
+
+**E. Minh họa và diễn giải kết quả:**
+"""
+                )
+                st.markdown(get_pk_curve_svg(route="oral", n_comp=1), unsafe_allow_html=True)
+                st.markdown(
+                    r"""
+- **Diễn giải hình dạng đường cong:** Đường cong xuất phát từ $0$ sau khoảng trễ $T_{lag}$, tăng nhanh trong pha hấp thu, đạt đỉnh $C_{max}$ tại $T_{max}$, rồi suy giảm đơn điệu; trên đồ thị bán lôgarit, pha cuối tiệm cận một đường thẳng có độ dốc $-\min(k_a, k_{10})$.
+- **Ví dụ minh họa giả định:**
+  - $D_{oral} = 200\text{ mg}$, $F = 1.0$, $V_c = 20.0\text{ L}$, $k_a = 1.20\text{ h}^{-1}$, $k_{10} = 0.15\text{ h}^{-1}$, $T_{lag} = 0.25\text{ h}$.
+  - $T_{max} = 0.25 + \frac{\ln(1.20 / 0.15)}{1.20 - 0.15} = 0.25 + \frac{2.0794}{1.05} = 0.25 + 1.98 = 2.23\text{ h}$.
+  - $C_{max} = \frac{200 \times 1.2}{20 \times 1.05} \times (e^{-0.15 \times 1.98} - e^{-1.2 \times 1.98}) = 11.43 \times (0.743 - 0.093) = 7.43\text{ mg/L}$.
+  - $AUC_{0-\infty} = \frac{200}{0.15 \times 20} = 66.67\text{ mg}\cdot\text{h/L}$.
+- **Lưu ý khi áp dụng trong IVIVC:** Phương pháp giải chập Wagner-Nelson ở Phân hệ 2 dựa trực tiếp trên giả định mô hình 1 ngăn đường uống này ($k_{10} \approx \lambda_z$).
+"""
+                )
+                st.markdown("---")
+
+            # 3.2 ORAL 2 NGĂN
+            if 2 in target_comps:
+                st.markdown("### 2. Mô hình 2 Ngăn — Đường Uống (2-Compartment Oral)")
+                st.markdown(
+                    r"""
+**A. Cơ sở lý thuyết:**
+- **Khái niệm & Nguyên lý:** Thuốc được hấp thu từ ống tiêu hóa vào ngăn trung tâm ($V_c$) theo bậc 1 ($k_a$), đồng thời trao đổi thuận nghịch với ngăn ngoại vi ($V_p$) qua cặp $k_{12}, k_{21}$ và thải trừ khỏi ngăn trung tâm qua $k_{10}$.
+- **Đặc điểm Dược động học:** Kết hợp đồng thời động học hấp thu và động học phân bố mô. Sau khi thuốc đạt đỉnh $C_{max}$, thuốc vừa bị thải trừ vừa tiếp tục phân bố sâu vào mô ngoại vi.
+- **Ý nghĩa Ngăn:** Phản ánh đúng bản chất sinh lý của các dược chất có thể tích phân bố mô đáng kể (như propranolol, ciprofloxacin, omeprazole).
+- **Điều kiện Áp dụng:** Khớp mô hình ngăn đường uống ở Phân hệ 2 (Section 2.1) hoặc làm cơ sở cho phương pháp giải chập Loo-Riegelman.
+"""
+                )
+                st.markdown("**B. Sơ đồ minh họa:**")
+                st.markdown(get_compartment_svg(n_comp=2, is_oral=True, route="oral"), unsafe_allow_html=True)
+                st.caption("Sơ đồ 2 ngăn Đường uống: Ống tiêu hóa ($D_{oral}, F$) $\\xrightarrow{k_a}$ Ngăn Trung tâm $\\underset{k_{21}}{\\overset{k_{12}}{\\rightleftharpoons}}$ Ngăn Ngoại vi, thải trừ $k_{10}$.")
+                st.markdown(
+                    r"""
+**C. Hệ phương trình toán học:**
+- **Hệ phương trình vi phân mô tả sự biến thiên ($t \ge T_{lag}$):**
+  $$\begin{cases} \frac{dX_{gi}}{dt} = -k_a X_{gi} \\ \frac{dX_c}{dt} = k_a X_{gi} - (k_{10} + k_{12})X_c + k_{21}X_p \\ \frac{dX_p}{dt} = k_{12}X_c - k_{21}X_p \end{cases}$$
+- **Nghiệm giải tích nồng độ huyết tương $C(t)$ (với $t' = t - T_{lag} \ge 0$):**
+  $$C(t) = \frac{F \cdot D_{oral} \cdot k_a}{V_c} \left[ \frac{k_{21} - \alpha}{(k_a - \alpha)(\beta - \alpha)} e^{-\alpha t'} + \frac{k_{21} - \beta}{(k_a - \beta)(\alpha - \beta)} e^{-\beta t'} + \frac{k_{21} - k_a}{(\alpha - k_a)(\beta - k_a)} e^{-k_a t'} \right]$$
+  hoặc biểu diễn tương đương theo tích chập với các hệ số đáp ứng xung Bolus ($A_1, A_2$ và số mũ $\lambda_1, \lambda_2$):
+  $$C(t) = \sum_{i=1}^{2} A_i \frac{k_a}{k_a - \lambda_i} \left(e^{-\lambda_i t'} - e^{-k_a t'}\right)$$
+
+**D. Các thông số dược động học & Kết nối với Loo-Riegelman:**
+- Các hằng số: $k_a, k_{10}, k_{12}, k_{21}$, thời gian trễ $T_{lag}$.
+- Thể tích biểu kiến: $V_c/F, V_p/F, V_{dss}/F$.
+- Thanh thải biểu kiến: $CL/F = k_{10} \cdot (V_c/F)$.
+- **Kết nối cốt lõi với Phân hệ 2:** Phương pháp giải chập Loo-Riegelman (1968) và bản hiệu chỉnh giải tích Proost (1985) sử dụng chính bộ thông số vi mô $k_{10}, k_{12}, k_{21}$ của mô hình 2 ngăn này để tính lượng thuốc trong ngăn ngoại vi $X_p(t)/V_c$, khắc phục hoàn toàn nhược điểm ước lượng vọt của Wagner-Nelson.
+
+**E. Minh họa và diễn giải kết quả:**
+"""
+                )
+                st.markdown(get_pk_curve_svg(route="oral", n_comp=2), unsafe_allow_html=True)
+                st.markdown(
+                    r"""
+- **Diễn giải hình dạng đường cong:** Đỉnh $C_{max}$ xuất hiện sớm và nhọn hơn so với 1 ngăn vì thuốc nhanh chóng thoát sang mô ngoại vi; sau đỉnh có một đoạn uốn chuyển tiếp rõ rệt (pha $\alpha$) trước khi chuyển sang pha thải trừ tuyến tính cuối $\beta$.
+- **Ví dụ minh họa giả định:**
+  - $D_{oral} = 250\text{ mg}$, $k_a = 1.50\text{ h}^{-1}$, $T_{lag} = 0.30\text{ h}$.
+  - $A_1 = 15.0\text{ mg/L}, \lambda_1 = 1.0\text{ h}^{-1}$; $A_2 = 5.0\text{ mg/L}, \lambda_2 = 0.10\text{ h}^{-1}$.
+  - Đường cong đạt đỉnh $C_{max} \approx 9.3\text{ mg/L}$ tại $T_{max} \approx 1.8\text{ h}$.
+- **Lưu ý:** Khi khớp mô hình 2 ngăn đường uống, cần chú ý hiện tượng collinearity giữa $k_a$ và $\lambda_1$ nếu tốc độ hấp thu và tốc độ phân bố có độ lớn tương đương nhau ($k_a \approx \lambda_1$).
+"""
+                )
+                st.markdown("---")
+
+            # 3.3 ORAL 3 NGĂN
+            if 3 in target_comps:
+                st.markdown("### 3. Mô hình 3 Ngăn — Đường Uống (3-Compartment Oral)")
+                st.markdown(
+                    r"""
+**A. Cơ sở lý thuyết:**
+- **Khái niệm & Nguyên lý:** Thuốc được hấp thu từ đường tiêu hóa vào ngăn trung tâm ($V_c$) theo bậc 1 ($k_a$), đồng thời phân bố thuận nghịch sang 2 ngăn ngoại vi độc lập: Ngăn ngoại vi 1 nông ($V_{p1}$) và Ngăn ngoại vi 2 sâu ($V_{p2}$), và thải trừ bậc 1 khỏi ngăn trung tâm ($k_{10}$).
+- **Đặc điểm Dược động học:**
+  - *Hấp thu:* Hấp thu bậc 1 có thời gian trễ $T_{lag}$.
+  - *Phân bố:* Quá trình phân bố đa pha gồm cân bằng nhanh với mô giàu mạch (pha $\alpha$) và chuyển dịch chậm vào mô mỡ hoặc cấu trúc tế bào sâu (pha $\beta$).
+  - *Thải trừ:* Tạo ra một pha thải trừ cuối cực kỳ chậm ($\gamma$-phase) kéo dài nhiều ngày hoặc nhiều tuần do giải phóng từ từ từ ngăn sâu $V_{p2}$ ($k_{31} \ll k_{10}$).
+- **Ý nghĩa Ngăn:** Mô tả các thuốc đường uống có thể tích phân bố rất lớn ($V_{dss} \gg 100\text{ L}$) và gắn kết mô sâu mạnh (ví dụ: amiodarone, chloroquine, hydroxychloroquine, itraconazole, digoxin).
+- **Điều kiện Áp dụng:** Dữ liệu nghiên cứu lâm sàng lấy mẫu kéo dài và dày đặc, khẳng định sự tồn tại của 3 pha phân bố/thải trừ sau khi đạt đỉnh hấp thu.
+"""
+                )
+                st.markdown("**B. Sơ đồ minh họa:**")
+                st.markdown(get_compartment_svg(n_comp=3, is_oral=True, route="oral"), unsafe_allow_html=True)
+                st.caption("Sơ đồ 3 ngăn Đường uống: Ống tiêu hóa ($D_{oral}, F$) $\\xrightarrow{k_a}$ Ngăn Trung tâm, trao đổi với Ngăn 2 ($k_{12}, k_{21}$) và Ngăn 3 ($k_{13}, k_{31}$), thải trừ $k_{10}$.")
+                st.markdown(
+                    r"""
+**C. Hệ phương trình toán học:**
+- **Hệ phương trình vi phân mô tả biến thiên lượng thuốc ($t \ge T_{lag}$):**
+  $$\begin{cases} \frac{dX_{gi}}{dt} = -k_a X_{gi} \\ \frac{dX_c}{dt} = k_a X_{gi} - (k_{10} + k_{12} + k_{13})X_c + k_{21}X_{p1} + k_{31}X_{p2} \\ \frac{dX_{p1}}{dt} = k_{12}X_c - k_{21}X_{p1} \\ \frac{dX_{p2}}{dt} = k_{13}X_c - k_{31}X_{p2} \end{cases}$$
+- **Nghiệm giải tích nồng độ huyết tương $C(t)$ (với $t' = t - T_{lag} \ge 0$):**
+  $$C(t) = \sum_{i=1}^{3} A_i \frac{k_a}{k_a - \lambda_i} \left(e^{-\lambda_i t'} - e^{-k_a t'}\right) \quad (\lambda_1 > \lambda_2 > \lambda_3 > 0)$$
+  trong đó $A_i$ là các hệ số biên độ UIR nhân với liều hấp thu $F \cdot D_{oral}$; $\lambda_1, \lambda_2, \lambda_3$ tương ứng với các hằng số pha $\alpha, \beta, \gamma$.
+
+**D. Các thông số dược động học & Quan hệ Micro — Macro:**
+- Microconstants: $k_a, k_{10}, k_{12}, k_{21}, k_{13}, k_{31}$, thời gian trễ $T_{lag}$.
+- Thể tích biểu kiến: $V_c/F, V_{p1}/F, V_{p2}/F, V_{dss}/F$.
+- Thanh thải biểu kiến: $CL/F = \frac{D_{oral}}{AUC_{0-\infty}}$, $Q_1/F = k_{12}(V_c/F)$, $Q_2/F = k_{13}(V_c/F)$.
+- Các thời gian bán thải:
+  - $t_{1/2,a} = \frac{\ln 2}{k_a}$ (Bán hấp thu).
+  - $t_{1/2,\alpha} = \frac{\ln 2}{\lambda_1}$ (Phân bố nhanh).
+  - $t_{1/2,\beta} = \frac{\ln 2}{\lambda_2}$ (Phân bố trung gian).
+  - $t_{1/2,\gamma} = \frac{\ln 2}{\lambda_3}$ (Thải trừ pha cuối $\lambda_z$).
+
+**E. Minh họa và diễn giải kết quả:**
+"""
+                )
+                st.markdown(get_pk_curve_svg(route="oral", n_comp=3), unsafe_allow_html=True)
+                st.markdown(
+                    r"""
+- **Diễn giải hình dạng đường cong:** Sau khi hấp thu đạt đỉnh $C_{max}$, nồng độ suy giảm nhanh trong pha $\alpha$, sau đó chuyển tiếp qua pha $\beta$, và cuối cùng là đuôi nồng độ cực thấp nhưng kéo dài dai dẳng (pha $\gamma$).
+- **Ví dụ minh họa giả định:**
+  - $D_{oral} = 100\text{ mg}$, $k_a = 2.0\text{ h}^{-1}$, $T_{lag} = 0.25\text{ h}$.
+  - $A_1 = 10.0, \lambda_1 = 2.5\text{ h}^{-1}$; $A_2 = 6.0, \lambda_2 = 0.35\text{ h}^{-1}$; $A_3 = 3.0, \lambda_3 = 0.03\text{ h}^{-1}$.
+  - Đỉnh $C_{max} \approx 7.5\text{ mg/L}$ tại $T_{max} \approx 1.2\text{ h}$; thời gian bán thải pha cuối $t_{1/2,\gamma} = 23.1\text{ h}$.
+- **Cảnh báo nghiên cứu sinh về Nguy cơ Quá khớp (Overfitting):** Mô hình 3 ngăn đường uống có tới 7–8 tham số tự do ($k_a, T_{lag}, A_1, \lambda_1, A_2, \lambda_2, A_3, \lambda_3$). Nếu dữ liệu lấy mẫu không đủ dày ($N < 15$ điểm) hoặc có độ nhiễu lớn, ma trận Jacobian sẽ bị suy biến (*ill-conditioned*). Luôn phải kiểm tra chỉ số $AIC, BIC$ để đối chiếu với mô hình 2 ngăn trước khi quyết định lựa chọn mô hình 3 ngăn.
+"""
+                )
+                st.markdown("---")
+
+    with st.expander("3. Phương trình Toán học & Giải thích Biến số (Mathematical Formulations & Parameter Nomenclature)", expanded=is_fullscreen):
+        st.markdown("**1. Bảng Tổng hợp Toàn diện Phương trình Toán học 9 Mô hình Dược động học Ngăn:**")
         st.markdown(
             r"""
-| Thông số Hiển thị trên UI | Đơn vị | Công thức & Ý nghĩa Sinh dược học |
-| :--- | :--- | :--- |
-| $c_{\delta}(t)$ — *Unit Impulse Response (UIR)* | $\text{L}^{-1}$ | Đáp ứng nồng độ của cơ thể với $1$ đơn vị liều nhập vào tức thời (hạt nhân của phép tích chập/giải chập) |
-| $A_i, \lambda_i$ — *Macro-constants* | $\text{mg/L}, \text{h}^{-1}$ | Hệ số biên độ tại $t=0$ (đã quy chuẩn Bolus) và hằng số tốc độ lai (*hybrid rate constants*) của từng pha mũ ($i = 1..n$) |
-| $k_{10}$ — *Elimination Micro-constant* | $\text{h}^{-1}$ | Hằng số tốc độ thải trừ bậc 1 không thuận nghịch khỏi ngăn trung tâm ($k_{10} = CL / V_c$) |
-| $k_{12}, k_{21}, k_{13}, k_{31}$ — *Distribution Micro-constants* | $\text{h}^{-1}$ | Hằng số tốc độ vận chuyển thuận nghịch giữa ngăn trung tâm và ngăn ngoại vi nông ($1 \leftrightarrow 2$) hoặc sâu ($1 \leftrightarrow 3$) |
-| $V_c, V_p, V_{dss}$ — *Volumes of Distribution* | $\text{L}$ | Thể tích ngăn trung tâm ($V_c = D_{ref}/\sum A_i$), ngăn ngoại vi ($V_p = V_c k_{12}/k_{21}$) và tại trạng thái cân bằng ($V_{dss} = V_c + V_{p1} + V_{p2}$) |
-| $CL$ — *Total Systemic Clearance* | $\text{L/h}$ | Độ thanh thải toàn phần của cơ thể ($CL = D_{ref} / AUC_{0-\infty} = k_{10} V_c$), phản ánh năng lực thải trừ của gan/thận |
-| $t_{1/2,\alpha}, t_{1/2,\beta}, t_{1/2,\gamma}$ — *Phase Half-lives* | $\text{h}$ | Thời gian bán thải của pha phân bố nhanh ($\alpha$), pha trung gian ($\beta$) và pha thải trừ cuối ($\gamma$), tính bằng $\ln(2)/\lambda_i$ |
-| $WSS, AIC, BIC, R^2, R^2_{adj}$ | — | Tổng bình phương sai số có trọng số, Tiêu chuẩn Akaike/Schwarz và Hệ số xác định hiệu chỉnh bậc tự do |
+| Đường dùng | Số ngăn | Hệ phương trình vi phân mô tả | Nghiệm giải tích nồng độ $C(t)$ | Hàm đáp ứng xung đơn vị UIR $c_{\delta}(t)$ |
+| :--- | :--- | :--- | :--- | :--- |
+| **IV Bolus** | **1 Ngăn** | $\frac{dX_c}{dt} = -k_{10}X_c$ | $C(t) = \frac{D_0}{V_c}e^{-k_{10}t}$ | $c_{\delta}(t) = \frac{1}{V_c}e^{-k_{10}t}$ |
+| **IV Bolus** | **2 Ngăn** | $\begin{cases}\frac{dX_c}{dt}=-(k_{10}+k_{12})X_c+k_{21}X_p\\\frac{dX_p}{dt}=k_{12}X_c-k_{21}X_p\end{cases}$ | $C(t) = Ae^{-\alpha t} + Be^{-\beta t}$ | $c_{\delta}(t) = \frac{A}{D_0}e^{-\alpha t} + \frac{B}{D_0}e^{-\beta t}$ |
+| **IV Bolus** | **3 Ngăn** | $\begin{cases}\frac{dX_c}{dt}=-(k_{10}+k_{12}+k_{13})X_c+k_{21}X_{p1}+k_{31}X_{p2}\\\frac{dX_{p1}}{dt}=k_{12}X_c-k_{21}X_{p1}\\\frac{dX_{p2}}{dt}=k_{13}X_c-k_{31}X_{p2}\end{cases}$ | $C(t) = \sum_{i=1}^3 A_i e^{-\lambda_i t}$ | $c_{\delta}(t) = \sum_{i=1}^3 \frac{A_i}{D_0}e^{-\lambda_i t}$ |
+| **IV Infusion** | **1 Ngăn** | $\frac{dX_c}{dt} = R(t) - k_{10}X_c$ | $C(t) = \frac{A_1}{k_{10}T_{inf}}(1-e^{-k_{10}\min(t,T_{inf})})e^{-k_{10}\max(0,t-T_{inf})}$ | $c_{\delta}(t) = \frac{A_1}{D_{ref}}e^{-k_{10}t}$ |
+| **IV Infusion** | **2 Ngăn** | $\begin{cases}\frac{dX_c}{dt}=R(t)-(k_{10}+k_{12})X_c+k_{21}X_p\\\frac{dX_p}{dt}=k_{12}X_c-k_{21}X_p\end{cases}$ | $C(t) = \sum_{i=1}^2 \frac{A_i}{\lambda_i T_{inf}}(1-e^{-\lambda_i\min(t,T_{inf})})e^{-\lambda_i\max(0,t-T_{inf})}$ | $c_{\delta}(t) = \sum_{i=1}^2 \frac{A_i}{D_{ref}}e^{-\lambda_i t}$ |
+| **IV Infusion** | **3 Ngăn** | $\begin{cases}\frac{dX_c}{dt}=R(t)-(k_{10}+k_{12}+k_{13})X_c+k_{21}X_{p1}+k_{31}X_{p2}\\\frac{dX_{p1}}{dt}=k_{12}X_c-k_{21}X_{p1}\\\frac{dX_{p2}}{dt}=k_{13}X_c-k_{31}X_{p2}\end{cases}$ | $C(t) = \sum_{i=1}^3 \frac{A_i}{\lambda_i T_{inf}}(1-e^{-\lambda_i\min(t,T_{inf})})e^{-\lambda_i\max(0,t-T_{inf})}$ | $c_{\delta}(t) = \sum_{i=1}^3 \frac{A_i}{D_{ref}}e^{-\lambda_i t}$ |
+| **Oral** | **1 Ngăn** | $\begin{cases}\frac{dX_{gi}}{dt}=-k_a X_{gi}\\\frac{dX_c}{dt}=k_a X_{gi}-k_{10}X_c\end{cases}$ | $C(t) = \frac{F D k_a}{V_c(k_a-k_{10})}(e^{-k_{10}t'}-e^{-k_a t'})$ | $c_{\delta}(t) = \frac{1}{V_c}e^{-k_{10}t}$ |
+| **Oral** | **2 Ngăn** | $\begin{cases}\frac{dX_{gi}}{dt}=-k_a X_{gi}\\\frac{dX_c}{dt}=k_a X_{gi}-(k_{10}+k_{12})X_c+k_{21}X_p\\\frac{dX_p}{dt}=k_{12}X_c-k_{21}X_p\end{cases}$ | $C(t) = \sum_{i=1}^2 A_i \frac{k_a}{k_a-\lambda_i}(e^{-\lambda_i t'}-e^{-k_a t'})$ | $c_{\delta}(t) = \sum_{i=1}^2 \frac{A_i}{F D}e^{-\lambda_i t}$ |
+| **Oral** | **3 Ngăn** | $\begin{cases}\frac{dX_{gi}}{dt}=-k_a X_{gi}\\\frac{dX_c}{dt}=k_a X_{gi}-(k_{10}+k_{12}+k_{13})X_c+k_{21}X_{p1}+k_{31}X_{p2}\\\frac{dX_{p1}}{dt}=k_{12}X_c-k_{21}X_{p1}\\\frac{dX_{p2}}{dt}=k_{13}X_c-k_{31}X_{p2}\end{cases}$ | $C(t) = \sum_{i=1}^3 A_i \frac{k_a}{k_a-\lambda_i}(e^{-\lambda_i t'}-e^{-k_a t'})$ | $c_{\delta}(t) = \sum_{i=1}^3 \frac{A_i}{F D}e^{-\lambda_i t}$ |
+"""
+        )
+
+        st.markdown("**2. Biểu diễn Hệ Vi phân Ma trận Tuyến tính Tổng quát (State-Space Matrix Representation):**")
+        st.latex(r"\frac{d\mathbf{X}(t)}{dt} = \mathbf{K} \mathbf{X}(t) + \mathbf{R}(t) \quad ; \quad C(t) = \mathbf{H} \mathbf{X}(t)")
+        st.markdown(
+            r"""
+Với mô hình 3 ngăn:
+$$\mathbf{X}(t) = \begin{bmatrix} X_c(t) \\ X_{p1}(t) \\ X_{p2}(t) \end{bmatrix} \quad ; \quad \mathbf{K} = \begin{bmatrix} -(k_{10}+k_{12}+k_{13}) & k_{21} & k_{31} \\ k_{12} & -k_{21} & 0 \\ k_{13} & 0 & -k_{31} \end{bmatrix} \quad ; \quad \mathbf{H} = \begin{bmatrix} \frac{1}{V_c} & 0 & 0 \end{bmatrix}$$
+Nghiệm giải tích dạng ma trận mũ: $\mathbf{X}(t) = e^{\mathbf{K}t}\mathbf{X}(0) + \int_0^t e^{\mathbf{K}(t-\tau)}\mathbf{R}(\tau)\,d\tau$.
+"""
+        )
+
+        st.markdown("**3. Thuật toán Tách Phần dư (Method of Residuals / Feathering) Bóc tách 3 Pha:**")
+        st.latex(r"\begin{aligned} \text{Pha cuối: } & \ln C(t) \approx \ln C_3 - \lambda_3 t \implies R_1(t) = C_{obs}(t) - C_3 e^{-\lambda_3 t} \\ \text{Pha trung gian: } & \ln R_1(t) \approx \ln C_2 - \lambda_2 t \implies R_2(t) = R_1(t) - C_2 e^{-\lambda_2 t} \\ \text{Pha nhanh: } & \ln R_2(t) \approx \ln C_1 - \lambda_1 t \end{aligned}")
+
+        st.markdown("**4. Bảng Tra cứu Thứ nguyên và Đơn vị Chuẩn Quốc tế:**")
+        st.markdown(
+            r"""
+| Ký hiệu | Tên gọi chuẩn Quốc tế (Bilingual) | Thứ nguyên | Đơn vị Chuẩn | Ý nghĩa & Công thức liên hệ |
+| :--- | :--- | :--- | :--- | :--- |
+| $c_{\delta}(t)$ | *Unit Impulse Response (UIR)* | $[L]^{-3}$ | $\text{L}^{-1}$ | Đáp ứng nồng độ xung Dirac đơn vị: $c_{\delta}(t) = C(t)/D$ |
+| $A_i, C_i$ | *Macro-constant Amplitudes* | $[M][L]^{-3}$ | $\text{mg/L}$ | Hệ số biên độ tại $t=0$ của từng pha phân rã hàm mũ |
+| $\lambda_i, \alpha, \beta, \gamma$ | *Hybrid Rate Constants* | $[T]^{-1}$ | $\text{h}^{-1}$ | Hằng số tốc độ lai suy ra từ độ dốc của từng pha trên semi-log |
+| $k_{10}, k_e$ | *Elimination Rate Constant* | $[T]^{-1}$ | $\text{h}^{-1}$ | Hằng số tốc độ thải trừ bậc 1 khỏi ngăn trung tâm: $k_{10} = CL / V_c$ |
+| $k_{12}, k_{21}, k_{13}, k_{31}$ | *Distribution Micro-constants* | $[T]^{-1}$ | $\text{h}^{-1}$ | Hằng số tốc độ trao đổi giữa ngăn trung tâm và các ngăn ngoại vi |
+| $k_a$ | *Absorption Rate Constant* | $[T]^{-1}$ | $\text{h}^{-1}$ | Hằng số tốc độ hấp thu bậc 1 từ ống tiêu hóa vào máu |
+| $T_{lag}$ | *Absorption Lag Time* | $[T]$ | $\text{h}$ | Thời gian tiềm tàng trước khi bắt đầu hấp thu |
+| $V_c$ | *Central Volume of Distribution* | $[L]^3$ | $\text{L}$ | Thể tích ngăn trung tâm: $V_c = D_0 / \sum A_i$ |
+| $V_p, V_{p1}, V_{p2}$ | *Peripheral Volumes* | $[L]^3$ | $\text{L}$ | Thể tích ngăn ngoại vi: $V_{pi} = V_c (k_{1i} / k_{i1})$ |
+| $V_{dss}$ | *Steady-State Volume of Distribution* | $[L]^3$ | $\text{L}$ | Thể tích phân bố ở trạng thái cân bằng: $V_{dss} = V_c + \sum V_{pi} = CL \times MRT_{IV}$ |
+| $CL$ | *Total Body Clearance* | $[L]^3[T]^{-1}$ | $\text{L/h}$ | Độ thanh thải toàn thân: $CL = D / AUC_{0-\infty} = k_{10} V_c$ |
+| $Q, Q_1, Q_2$ | *Inter-compartmental Clearance* | $[L]^3[T]^{-1}$ | $\text{L/h}$ | Độ thanh thải liên ngăn: $Q_i = k_{1i} V_c = k_{i1} V_{pi}$ |
+| $t_{1/2,\alpha}, t_{1/2,\beta}, t_{1/2,\gamma}$ | *Phase Half-lives* | $[T]$ | $\text{h}$ | Thời gian bán thải của từng pha: $t_{1/2,i} = \ln(2) / \lambda_i$ |
+| $AUC_{0-\infty}$ | *Area Under the Curve* | $[M][L]^{-3}[T]$ | $\text{mg}\cdot\text{h/L}$ | Diện tích dưới đường cong nồng độ: $\int_0^\infty C(t)dt = \sum A_i / \lambda_i$ |
+| $MRT$ | *Mean Residence Time* | $[T]$ | $\text{h}$ | Thời gian lưu trung bình của phân tử thuốc: $AUMC / AUC$ |
+| $WSS, AIC, BIC, R^2_{adj}$ | *Goodness-of-Fit Criteria* | — | — | Tiêu chuẩn thống kê đánh giá và lựa chọn cấu trúc ngăn tối ưu |
 """
         )
 
@@ -410,6 +991,7 @@ def _render_tab1_help(is_fullscreen: bool = False) -> None:
 - **Hằng số Lai / Vĩ mô (*Macro-constants*, $A_i, \lambda_i$) vs. Hằng số Vi mô (*Micro-constants*, $k_{10}, k_{12}, k_{21}, k_{13}, k_{31}$):** Các tham số $A_i, \lambda_i$ đọc trực tiếp từ độ dốc và tung độ gốc đồ thị bán lôgarit; từ đó giải hệ phương trình Viète để suy ra các hằng số tốc độ trao đổi chất thực sự giữa các ngăn sinh lý ($k_{ij}$).
 - **Thể tích Phân bố ở Trạng thái Cân bằng (*Steady-State Volume of Distribution — $V_{dss}$*):** Tổng thể tích phân bố của ngăn trung tâm và tất cả các ngăn ngoại vi khi tốc độ trao đổi thuốc giữa máu và mô đạt cân bằng động ($V_{dss} = V_c + V_{p1} + V_{p2} = CL \times MRT_{IV}$).
 - **Phương pháp Tách phần dư (*Method of Residuals / Feathering / Stripping*):** Kỹ thuật bóc tách tuần tự từ pha chậm nhất ($\lambda_n$) ngược về các pha phân bố nhanh hơn để tạo bộ giá trị khởi tạo thông minh (*Smart Initial Guesses*) cho thuật toán tối ưu hóa Levenberg-Marquardt / Trust-Region.
+- **Động học Đảo pha (*Flip-Flop Kinetics*):** Tình huống trong đó hằng số tốc độ hấp thu nhỏ hơn hằng số tốc độ thải trừ ($k_a < k_{10}$), dẫn đến độ dốc pha cuối trên đồ thị nồng độ phản ánh tốc độ hấp thu thay vì tốc độ thải trừ.
 """
         )
 
@@ -420,8 +1002,9 @@ def _render_tab1_help(is_fullscreen: bool = False) -> None:
   1. *Hãy thử chuyển đổi qua lại giữa 3 mức trọng số (`Uniform w = 1`, `w = 1/Y_obs`, `w = 1/Y_obs²`) ngay trên Phân hệ 1: Tại sao khi dùng $w_i = 1/Y_{{obs}}^2$, giá trị ước lượng hằng số tốc độ pha cuối $\\lambda_n$ ($t_{{1/2,\\beta}}$ hoặc $t_{{1/2,\\gamma}}$) và thể tích phân bố cân bằng $V_{{dss}}$ lại ổn định và sát thực tế sinh lý hơn hẳn so với $w_i = 1$?*
   2. *So sánh bảng thông số giữa mô hình 1, 2 và 3 ngăn trên tập dữ liệu hiện tại: Nếu mô hình 3 ngăn có $WSS$ thấp hơn một chút nhưng $AIC$ và $BIC$ lại cao hơn mô hình 2 ngăn (hoặc tỷ số $\\lambda_2 / \\lambda_3 \\approx 1$), hiện tượng suy biến ma trận Jacobian (*Collinearity / Parameter Ill-conditioning*) sẽ gây hậu quả gì khi truyền bộ hằng số vi mô sang phương pháp Loo-Riegelman ở Phân hệ 2?*
   3. *Nếu bạn chuyển đường dùng tham chiếu sang `Truyền tĩnh mạch (IV Infusion)` với thời gian truyền $T_{{inf}} = {t_inf}\\text{{ h}}$, hệ thống khử ảnh hưởng của thời gian truyền như thế nào để quy đổi hệ số biên độ về trạng thái xung Dirac tức thời $A_{{i,\\text{{bolus}}}}$?*
+  4. *Trong trường hợp nào một thuốc đường uống biểu hiện hiện tượng động học đảo pha (*Flip-Flop Kinetics*), và làm thế nào để chứng minh độc lập sự tồn tại của hiện tượng này nếu không có dữ liệu tiêm tĩnh mạch?*
 - **🔬 Chủ đề Nghiên cứu Chuyên sâu Gợi ý cho Nghiên cứu sinh Tiến sĩ:**
-  - **Khả năng định danh cấu trúc & thực nghiệm (*Structural & Practical Identifiability*):** Phân tích ma trận thông tin Fisher (*Fisher Information Matrix — FIM*), hiệp phương sai tiệm cận và số điều kiện (*Condition Number*) trong hồi quy đa mũ.
+  - **Khả năng định danh cấu trúc & thực nghiệm (*Structural & Practical Identifiability*):** Phân tích ma trận thông tin Fisher (*Fisher Information Matrix — FIM*), hiệp phương sai tiệm cận và số điều kiện (*Condition Number*) trong hồi quy đa mũ 3 ngăn.
   - **Mô hình Hiệu ứng Hỗn hợp Phi tuyến (*Nonlinear Mixed-Effects Modeling — NLME / PopPK*):** Cách ước lượng hàm $\\text{{UIR}}(t)$ quần thể và ma trận phương sai liên cá thể $\\Omega$ khi dữ liệu tĩnh mạch thu thập thưa (*sparse sampling*).
   - **Động học phi tuyến Michaelis-Menten (*Capacity-Limited Elimination*):** Nhận diện sự vi phạm giả thiết hệ thống LTI khi độ thanh thải $CL = V_{{max}}/(K_m + C)$ phụ thuộc nồng độ.
 """
@@ -431,17 +1014,16 @@ def _render_tab1_help(is_fullscreen: bool = False) -> None:
         st.markdown(
             r"""
 1. Chow, S. C., & Liu, J. P. (2008). *Design and Analysis of Bioavailability and Bioequivalence Studies* (3rd ed.). Chapman & Hall/CRC.
-2. Gibaldi, M., & Perrier, D. (1982). *Pharmacokinetics* (2nd ed.). Marcel Dekker, New York. *(Chương 1–2: Mô hình một ngăn và đa ngăn tuyến tính).*
-3. Gabrielsson, J., & Weiner, D. (2016). *Pharmacokinetic and Pharmacodynamic Data Analysis: Concepts and Applications* (5th ed.). Swedish Pharmaceutical Press. *(Chiến lược chọn trọng số WLS, chẩn đoán WRES và định danh tham số).*
+2. Gibaldi, M., & Perrier, D. (1982). *Pharmacokinetics* (2nd ed.). Marcel Dekker, New York. *(Chương 1–3: Mô hình một ngăn, hai ngăn và ba ngăn tuyến tính đường IV Bolus, Infusion và Oral).*
+3. Gabrielsson, J., & Weiner, D. (2016). *Pharmacokinetic and Pharmacodynamic Data Analysis: Concepts and Applications* (5th ed.). Swedish Pharmaceutical Press. *(Chiến lược chọn trọng số WLS, chẩn đoán WRES, định danh tham số).*
 4. US FDA (1997). *Guidance for Industry: Extended Release Oral Dosage Forms: Development, Evaluation, and Application of In Vitro/In Vivo Correlations*. Center for Drug Evaluation and Research (CDER).
 5. Wagner, J. G. (1976). Linear pharmacokinetic equations allowing direct calculation of many needed pharmacokinetic parameters from the coefficients and exponents of polyexponential equations which have been fitted to the data. *Journal of Pharmacokinetics and Biopharmaceutics*, 4(5), 443–467.
 6. Rowland, M., & Tozer, T. N. (2011). *Clinical Pharmacokinetics and Pharmacodynamics: Concepts and Applications* (4th ed.). Lippincott Williams & Wilkins.
+7. Proost, J. H. (1985). Wagner's exact Loo-Riegelman equation: the need for a criterion to choose between the linear and logarithmic trapezoidal rule. *Journal of Pharmaceutical Sciences*, 74(7), 793–794.
 """
         )
 
-# ==============================================================================
-# PHÂN HỆ 2: DƯỢC ĐỘNG HỌC ĐƯỜNG UỐNG (NCA, MÔ HÌNH NGĂN) & GIẢI CHẬP (DECONVOLUTION)
-# ==============================================================================
+
 def _render_tab2_help(is_fullscreen: bool = False) -> None:
     deconv_m = st.session_state.get("ui_tab2_deconv_m", "Giải chập Số học (Volterra - Tikhonov)")
     tik_lambda = st.session_state.get("deconv_tikhonov_lambda", 0.01)
@@ -492,19 +1074,23 @@ def _render_tab2_help(is_fullscreen: bool = False) -> None:
         st.markdown("**1. Sơ đồ Hệ thống Tuyến tính Bất biến theo Thời gian (*LTI System — Deconvolution*):**")
         st.markdown(get_lti_deconvolution_svg(), unsafe_allow_html=True)
         st.markdown(f"**2. Sơ đồ Hấp thu Đường uống vào Mô hình {n_comp_oral} Ngăn (*Oral {n_comp_oral}-Compartment Model*):**")
-        st.markdown(get_compartment_svg(n_comp=int(n_comp_oral) if str(n_comp_oral).isdigit() else 2, is_oral=True), unsafe_allow_html=True)
+        st.markdown(get_compartment_svg(n_comp=int(n_comp_oral) if str(n_comp_oral).isdigit() else 2, is_oral=True, route="oral"), unsafe_allow_html=True)
         st.markdown(
             r"""
 - **Bản chất Sinh dược học của Phép Giải chập (*Biopharmaceutics Meaning of Deconvolution*):**
   - Giải chập (*Deconvolution*) là phép toán ngược nhằm bóc tách đường cong nồng độ huyết tương quan sát được $C_{oral}(t)$ thành hai thành phần độc lập: **Tốc độ hấp thu thuốc vào tuần hoàn chung $R_{in}(t)$** (hoặc phân suất liều hấp thu $\%F_{abs}(t)$) và **Hàm đáp ứng xung đơn vị $c_{\delta}(t)$** (phản ánh đặc tính phân bố và thải trừ nội tại của cơ thể đã khóa ở Phân hệ 1).
+- **Hệ thống Mô hình Ngăn Dược động học Đường uống (Oral Compartmental Models 1, 2, 3 Ngăn):**
+  - **Mô hình 1 Ngăn Đường uống (Bateman Model):** Toàn bộ cơ thể xem như 1 ngăn $V_c$. Thuốc hấp thu bậc 1 ($k_a$) qua pha trễ $T_{lag}$, thải trừ bậc 1 ($k_{10}$). Đây là nền tảng lý thuyết của phương pháp giải chập **Wagner-Nelson (1963)**. Nếu thuốc có pha phân bố mô rõ rệt, việc giả định 1 ngăn sẽ làm ước lượng vọt tốc độ hấp thu đầu kỳ.
+  - **Mô hình 2 Ngăn Đường uống:** Thuốc hấp thu bậc 1 vào ngăn trung tâm ($V_c$), phân bố thuận nghịch với ngăn ngoại vi ($V_p$) qua cặp hằng số $k_{12}, k_{21}$ và thải trừ qua $k_{10}$. Đồ thị sau đỉnh tách rõ pha phân bố $\alpha$ và pha thải trừ cuối $\beta$. Đây là nền tảng của phương pháp **Loo-Riegelman (1968) / Proost (1985)**.
+  - **Mô hình 3 Ngăn Đường uống:** Thuốc hấp thu bậc 1 vào ngăn trung tâm, phân bố đồng thời sang ngăn ngoại vi nông ($V_{p1}$, cặp $k_{12}, k_{21}$) và ngăn ngoại vi sâu ($V_{p2}$, cặp $k_{13}, k_{31}$), thải trừ qua $k_{10}$. Mô hình tạo ra 3 pha động học: $\alpha$ (phân bố nhanh), $\beta$ (phân bố trung gian), và $\gamma$ (pha thải trừ cuối kéo dài do giải phóng chậm từ mô sâu/mỡ).
 - **So sánh Chuyên sâu 3 Trường phái Giải chập:**
-  1. **Wagner-Nelson (1963):** Giả định cơ thể là **mô hình 1 ngăn**. Ưu điểm là không bắt buộc phải có dữ liệu tiêm tĩnh mạch (có thể lấy $k_{10} \approx \lambda_z$ từ pha thải trừ cuối của đường uống). Tuy nhiên, nếu dược chất thực sự phân bố theo **mô hình 2 ngăn**, việc bỏ qua lượng thuốc đi vào ngăn ngoại vi ($X_p/V_c$) sẽ làm **ước lượng quá cao (*overestimate*) tốc độ hấp thu ở giai đoạn đầu**.
+  1. **Wagner-Nelson (1963):** Giả định cơ thể là mô hình 1 ngăn. Ưu điểm là không bắt buộc phải có dữ liệu tiêm tĩnh mạch (có thể lấy $k_{10} \approx \lambda_z$ từ pha thải trừ cuối của đường uống). Tuy nhiên, nếu dược chất thực sự phân bố 2 hoặc 3 ngăn, việc bỏ qua lượng thuốc đi vào mô ngoại vi ($X_p/V_c$) sẽ làm **ước lượng quá cao (*overestimate*) tốc độ hấp thu ở giai đoạn đầu**.
   2. **Loo-Riegelman (1968) / Proost (1985):** Bắt buộc phải có bộ hằng số vi mô ($k_{10}, k_{12}, k_{21}$) từ dữ liệu tĩnh mạch ở **Phân hệ 1**. Khắc phục triệt để sai số phân bố mô ngoại vi của Wagner-Nelson đối với thuốc 2 ngăn. Bản hiệu chỉnh của **Proost (1985)** dùng tích phân giải tích chính xác thay cho xấp xỉ Taylor bậc nhất của Loo-Riegelman gốc, loại bỏ sai số khi khoảng cách lấy mẫu máu $\Delta t$ thưa.
-  3. **Giải chập Số học (*Numerical Deconvolution*):** Là **phương pháp chuẩn vàng (*Gold Standard*) được US FDA (1997) và EMA khuyến nghị** vì không bị ràng buộc bởi giả thiết 1 hay 2 ngăn, làm việc trực tiếp với hàm đáp ứng xung đơn vị $c_{\delta}(t)$ bất kỳ.
+  3. **Giải chập Số học (*Numerical Deconvolution*):** Là **phương pháp chuẩn vàng (*Gold Standard*) được US FDA (1997) và EMA khuyến nghị** vì không bị ràng buộc bởi giả thiết 1 hay 2 ngăn, làm việc trực tiếp với hàm đáp ứng xung đơn vị $c_{\delta}(t)$ bất kỳ (kể cả 3 ngăn).
 - **Tại sao Giải chập Số học cần Điều chuẩn Tikhonov (*Tikhonov Regularization*)?**
-  - Về mặt toán học, tích chập là phép làm trơn (*smoothing operator*), do đó phép giải chập ngược là một **bài toán ngược đặt không chỉnh (*ill-posed inverse problem*)**: một sai số định lượng sinh học rất nhỏ ($\pm 2 - 5\%$) trên $C_{oral}(t)$ sẽ bị khuếch đại thành dao động răng cưa cực lớn trên $R_{in}(t)$. Tham số điều chuẩn $\lambda > 0$ phạt đạo hàm bậc hai ($\|\mathbf{D}\mathbf{r}\|_2^2$) kết hợp ràng buộc không âm ($R_{in}(t) \ge 0$) giúp thu được hồ sơ tốc độ hấp thu trơn tru và khả dĩ về mặt sinh lý.
+  - Tích chập là phép làm trơn (*smoothing operator*), do đó phép giải chập ngược là một **bài toán ngược đặt không chỉnh (*ill-posed inverse problem*)**: sai số định lượng sinh học nhỏ ($\pm 2 - 5\%$) trên $C_{oral}(t)$ sẽ bị khuếch đại thành dao động răng cưa cực lớn trên $R_{in}(t)$. Tham số điều chuẩn $\lambda > 0$ phạt đạo hàm bậc hai ($\|\mathbf{D}\mathbf{r}\|_2^2$) kết hợp ràng buộc không âm ($R_{in}(t) \ge 0$) giúp thu được hồ sơ tốc độ hấp thu trơn tru và khả dĩ sinh lý.
 - **Sự khác biệt Sống còn giữa $\%F(t)$ và $\%F_{abs}(t)$ khi xây dựng IVIVC:**
-  - Nếu một viên nén giải phóng kéo dài có sinh khả dụng tuyệt đối $F = 80\%$ (do chuyển hóa bước một qua gan *first-pass metabolism*), thì ở thời điểm vô cùng ($t \to \infty$), $\%F(t)$ dừng ở $80\%$, trong khi độ hòa tan *in vitro* $\%F_{diss}(t)$ đạt $100\%$.
+  - Nếu viên nén giải phóng kéo dài có sinh khả dụng tuyệt đối $F = 80\%$ (do chuyển hóa bước một qua gan), ở thời điểm vô cùng ($t \to \infty$), $\%F(t)$ dừng ở $80\%$, trong khi độ hòa tan *in vitro* $\%F_{diss}(t)$ đạt $100\%$.
   - Do đó, khi xây dựng mô hình IVIVC Mức A ở **Phân hệ 4**, ta dùng **$\%F_{abs}(t)$ (đã chuẩn hóa về $100\%$ lượng hấp thu được)** để so sánh đồng thang đo với $\%F_{diss}(t)$, sau đó nhân lại với hệ số sinh khả dụng $F$ khi chạy tích chập dự đoán nồng độ ở **Phân hệ 5, 6, 7**.
 """
         )
@@ -514,14 +1100,27 @@ def _render_tab2_help(is_fullscreen: bool = False) -> None:
         st.latex(r"\Delta AUC_{i} = \begin{cases} \frac{C_{i-1} + C_i}{2}(t_i - t_{i-1}) & \text{khi } C_i \ge C_{i-1} \text{ (Pha tăng — Linear-Up)} \\ \frac{C_{i-1} - C_i}{\ln(C_{i-1}/C_i)}(t_i - t_{i-1}) & \text{khi } C_i < C_{i-1} \text{ (Pha giảm — Log-Down)} \end{cases}")
         st.latex(r"AUC_{0-\infty} = AUC_{0-t} + \frac{C_{last}}{\lambda_z} \quad ; \quad MRT_{oral} = \frac{AUMC_{0-\infty}}{AUC_{0-\infty}} \quad ; \quad F = \frac{AUC_{0-\infty,oral} \cdot D_{ref}}{AUC_{0-\infty,IV} \cdot D_{oral}}")
 
-        st.markdown("**2. Phương pháp Giải chập Wagner-Nelson (*1-Compartment Mass Balance*, 1963):**")
+        st.markdown("**2. Mô hình Hóa Ngăn Đường Uống Tuyến tính (Oral 1, 2, 3 Compartments — Hấp thu Bậc 1 & Pha Trễ $T_{lag}$):**")
+        st.markdown(
+            r"""
+- **Mô hình 1 Ngăn Đường uống (Bateman Equation, $t \ge T_{lag}$):**
+  $$C(t) = \frac{F \cdot D_{oral} \cdot k_a}{V_c (k_a - k_{10})} \left(e^{-k_{10}(t - T_{lag})} - e^{-k_a(t - T_{lag})}\right)$$
+  $$T_{max} = T_{lag} + \frac{\ln(k_a / k_{10})}{k_a - k_{10}} \quad ; \quad C_{max} = \frac{F \cdot D_{oral}}{V_c} e^{-k_{10}(T_{max} - T_{lag})}$$
+- **Mô hình 2 Ngăn Đường uống ($t \ge T_{lag}$, đặt $t' = t - T_{lag}$):**
+  $$C(t) = \sum_{i=1}^{2} A_i \frac{k_a}{k_a - \lambda_i} \left(e^{-\lambda_i t'} - e^{-k_a t'}\right) \quad (\lambda_1 = \alpha, \; \lambda_2 = \beta)$$
+- **Mô hình 3 Ngăn Đường uống ($t \ge T_{lag}$, đặt $t' = t - T_{lag}$):**
+  $$C(t) = \sum_{i=1}^{3} A_i \frac{k_a}{k_a - \lambda_i} \left(e^{-\lambda_i t'} - e^{-k_a t'}\right) \quad (\lambda_1 = \alpha, \; \lambda_2 = \beta, \; \lambda_3 = \gamma)$$
+"""
+        )
+
+        st.markdown("**3. Phương pháp Giải chập Wagner-Nelson (*1-Compartment Mass Balance*, 1963):**")
         st.latex(r"\frac{A_{abs}(t)}{V_c} = C(t) + k_{10}\int_{0}^{t} C(\tau)\,d\tau \implies \%F_{abs}(t) = \frac{C(t) + k_{10} AUC_{0-t}}{k_{10} AUC_{0-\infty}} \times 100\%")
 
-        st.markdown("**3. Phương pháp Giải chập Loo-Riegelman (*2-Compartment Mass Balance*, 1968 — Công thức Chính xác Proost 1985):**")
+        st.markdown("**4. Phương pháp Giải chập Loo-Riegelman (*2-Compartment Mass Balance*, 1968 — Công thức Chính xác Proost 1985):**")
         st.latex(r"\frac{A_{abs}(t)}{V_c} = C(t) + \frac{X_p(t)}{V_c} + k_{10}\int_{0}^{t} C(\tau)\,d\tau")
         st.latex(r"\left(\frac{X_p}{V_c}\right)_{t_i} = \left(\frac{X_p}{V_c}\right)_{t_{i-1}} e^{-k_{21}\Delta t} + \frac{k_{12}}{k_{21}} C_{i-1}\left(1 - e^{-k_{21}\Delta t}\right) + \frac{k_{12}}{k_{21}}\Delta C\left(1 - \frac{1 - e^{-k_{21}\Delta t}}{k_{21}\Delta t}\right)")
 
-        st.markdown("**4. Giải chập Số học (*Numerical Deconvolution* — Phương trình Tích phân Volterra Loại 1 & Điều chuẩn Tikhonov):**")
+        st.markdown("**5. Giải chập Số học (*Numerical Deconvolution* — Tích phân Volterra Loại 1 & Điều chuẩn Tikhonov):**")
         st.latex(r"C_{oral}(t) = \int_{0}^{t} R_{in}(\tau) \cdot c_{\delta}(t - \tau)\,d\tau \quad \Longleftrightarrow \quad \hat{\mathbf{r}} = \arg\min_{\mathbf{r} \ge 0} \left\{ \|\mathbf{C}_{obs} - \mathbf{U}\mathbf{r}\|_2^2 + \lambda \|\mathbf{D}\mathbf{r}\|_2^2 \right\}")
 
         st.markdown(
@@ -529,6 +1128,7 @@ def _render_tab2_help(is_fullscreen: bool = False) -> None:
 | Thông số Hiển thị trên UI | Đơn vị | Ý nghĩa & Cách Phân biệt Cốt lõi |
 | :--- | :--- | :--- |
 | $C_{max}, T_{max}$ | $\text{mg/L}, \text{h}$ | Nồng độ huyết tương cực đại quan sát được và thời điểm đạt nồng độ cực đại |
+| $k_a, T_{lag}$ | $\text{h}^{-1}, \text{h}$ | Hằng số tốc độ hấp thu bậc 1 và Thời gian tiềm tàng (pha trễ) của dạng thuốc uống |
 | $\lambda_z, t_{1/2}$ | $\text{h}^{-1}, \text{h}$ | Hằng số tốc độ thải trừ biểu kiến pha cuối và thời gian bán thải pha cuối ($t_{1/2} = \ln 2 / \lambda_z$) |
 | $AUC_{0-t}, AUC_{0-\infty}, \%AUC_{extrap}$ | $\text{mg}\cdot\text{h/L}, \%$ | Diện tích dưới đường cong đến $t_{last}$, ngoại suy tới $\infty$ và tỷ lệ diện tích ngoại suy (tiêu chuẩn $\le 20\%$) |
 | $AUMC_{0-\infty}, MRT_{oral}$ | $\text{mg}\cdot\text{h}^2/\text{L}, \text{h}$ | Diện tích dưới đường cong khoảnh khắc bậc nhất ($\int t \cdot C(t)dt$) và Thời gian lưu trung bình đường uống |
@@ -549,6 +1149,7 @@ def _render_tab2_help(is_fullscreen: bool = False) -> None:
 - **Thời gian Tiềm tàng Hấp thu (*Absorption Lag Time — $T_{lag}$*):** Khoảng thời gian trễ từ lúc uống thuốc đến khi thuốc bắt đầu xuất hiện trong tuần hoàn chung (do thời gian thấm ướt viên, rã viên hoặc tháo rỗng dạ dày).
 - **Quy tắc Hình thang Tuyến tính lên / Lôgarit xuống (*Linear-Up / Log-Down Trapezoidal Rule — LULO*):** Phương pháp tính diện tích chuẩn quốc tế dùng công thức tuyến tính khi nồng độ tăng (pha hấp thu) và công thức hàm mũ khi nồng độ giảm (pha thải trừ theo động học bậc 1).
 - **Phương trình Tích phân Volterra Loại 1 (*Volterra Integral Equation of the First Kind*):** Phương trình toán học biểu diễn đầu ra $C_{oral}(t)$ dưới dạng tích phân chập giữa hạt nhân hệ thống $c_{\delta}(t - \tau)$ và hàm tốc độ đầu vào chưa biết $R_{in}(\tau)$.
+- **Động học Đảo pha (*Flip-Flop Kinetics*):** Tình huống đặc thù ở các dạng giải phóng kéo dài khi tốc độ hấp thu chậm hơn tốc độ thải trừ ($k_a < k_{10}$), khiến độ dốc pha cuối của đường cong nồng độ phản ánh $k_a$ thay vì $k_{10}$.
 """
         )
 
@@ -558,7 +1159,8 @@ def _render_tab2_help(is_fullscreen: bool = False) -> None:
 - **❓ Câu hỏi Thực nghiệm & Tư duy Phản biện (Gắn với phương pháp đang chọn: `{deconv_m}`):**
   1. *Hãy chuyển đổi lần lượt giữa 3 phương pháp giải chập (`Wagner-Nelson`, `Loo-Riegelman`, `Volterra - Tikhonov`) trên Phân hệ 2: Tại sao ở giai đoạn đầu ($0 - 4\\text{{ h}}$), đường cong $\\%F_{{abs}}(t)$ của Wagner-Nelson luôn nằm cao hơn Loo-Riegelman khi dược chất có mô hình 2 ngăn ở Phân hệ 1?*
   2. *Khi chọn `Giải chập Số học (Volterra - Tikhonov)` và kéo thanh trượt $\\lambda$ từ `0.00` lên `0.20` (hiện tại $\\lambda = {tik_lambda:.3f}$): Hãy quan sát đồ thị tốc độ hấp thu tức thời $R_{{in}}(t)$. Tại sao khi $\\lambda = 0$, $R_{{in}}(t)$ bị dao động răng cưa mạnh, còn khi $\\lambda$ quá lớn thì đỉnh tốc độ hấp thu lại bị bẹt xuống (*over-smoothing*)?*
-  3. *Trong phần Khớp Mô hình Ngăn Đường uống, hãy bật/tắt tùy chọn `Thời gian tiềm tàng (Tlag)`: Tại sao viên nén bao màng hoặc cốt trương nở thường cần tham số $T_{{lag}} > 0$ để không làm lệch hằng số tốc độ hấp thu $k_a$?*
+  3. *Trong phần Khớp Mô hình Ngăn Đường uống, hãy chuyển đổi giữa 1, 2 và 3 ngăn và bật/tắt tùy chọn `Thời gian tiềm tàng (Tlag)`: Khi nào mô hình 3 ngăn đường uống dẫn đến hiện tượng quá khớp (*overfitting*) hoặc bất định tham số so với mô hình 2 ngăn?*
+  4. *Tại sao ở dạng bào chế giải phóng biến đổi (MR/ER), nếu xảy ra hiện tượng Flip-Flop kinetics ($k_a < k_{{10}}$), việc áp dụng phương pháp Wagner-Nelson lấy hằng số thải trừ từ độ dốc pha cuối đường uống lại dẫn đến sai số nghiêm trọng khi tính toán $\\%F_{{abs}}(t)$?*
 - **🔬 Chủ đề Nghiên cứu Chuyên sâu Gợi ý cho Nghiên cứu sinh Tiến sĩ:**
   - **Bài toán Ngược Đặt không chỉnh Hadamard (*Ill-Posed Inverse Problems*) & Đường cong chữ L (*L-Curve Criterion / Generalized Cross-Validation*):** Thuật toán tự động xác định hệ số điều chuẩn Tikhonov $\\lambda$ tối ưu và giải chập bằng B-Spline có ràng buộc đơn điệu (Verotta, 1996).
   - **Nhận diện Hiện tượng Đảo pha (*Flip-Flop Kinetics*, $k_a < k_{{10}}$):** Cách chứng minh sự tồn tại của động học đảo pha ở dạng bào chế giải phóng kéo dài bằng cách đối chiếu $\\lambda_z$ đường uống với $\\lambda_z$ đường tiêm tĩnh mạch.
@@ -575,6 +1177,7 @@ def _render_tab2_help(is_fullscreen: bool = False) -> None:
 4. Verotta, D. (1996). Concepts, properties, and applications of linear systems to describe distribution, identify input, and control endogenous substances and drugs in biological systems. *Critical Reviews in Biomedical Engineering*, 24(2-3), 73–139.
 5. Cutler, D. J. (1978). Numerical deconvolution by least squares: Use of prescribed input functions. *Journal of Pharmacokinetics and Biopharmaceutics*, 6(3), 227–241.
 6. Murthy, C. D., Sunkara, G., & Young, D. (2007). *Pharmaceutical product development: In vitro-in vivo correlation*. CRC Press.
+7. Gibaldi, M., & Perrier, D. (1982). *Pharmacokinetics* (2nd ed.). Marcel Dekker, New York. *(Chương 2–3: Động học hấp thu đường uống và mô hình đa ngăn).*
 """
         )
 
