@@ -1,8 +1,9 @@
 """
 Các phương pháp Giải chập (Deconvolution) xác định động học hấp thu In Vivo từ nồng độ huyết tương đường uống:
-1. Phương pháp Wagner-Nelson (Mô hình 1 ngăn)
-2. Phương pháp Loo-Riegelman (Mô hình 2 ngăn - Công thức xấp xỉ hình thang chính xác Proost 1985)
-3. Giải chập Số học (Numerical Deconvolution - Phương trình tích phân Volterra với điều chuẩn Tikhonov)
+1. Phương pháp Wagner-Nelson (Mô hình 1 ngăn cổ điển)
+2. Phương pháp Wagner-Nelson hiệu chỉnh (Modified Wagner-Nelson: F.A.T./Bình nguyên, 2 ngăn Wagner 1974, Phi tuyến Michaelis-Menten Hayashi 2001)
+3. Phương pháp Loo-Riegelman (Mô hình 2 ngăn - Công thức xấp xỉ hình thang chính xác Proost 1985)
+4. Giải chập Số học (Numerical Deconvolution - Phương trình tích phân Volterra với điều chuẩn Tikhonov)
 
 Xuất đồng thời:
 - %F(t): Phần trăm liều uống đi vào tuần hoàn chung (tiệm cận về F * 100%)
@@ -76,6 +77,8 @@ def wagner_nelson_deconvolution(
             "AUC_0-t (mg·h/L)": np.round(cum_auc, 4),
             "k10 · AUC_0-t (mg/L)": np.round(k10_auc, 4),
             "C(t) + k10·AUC_0-t": np.round(c_plus_k10_auc, 4),
+            "A_abs ban đầu (mg)": np.round(a_abs, 3),
+            "Điều chỉnh đơn điệu (mg)": np.round(a_abs_mono - a_abs, 3),
             "A_abs(t) (mg)": np.round(a_abs_mono, 3),
             "R_in(t) (mg/h)": np.round(r_in, 3),
             "%F(t) (% Liều)": np.round(pct_f_bio, 2),
@@ -94,6 +97,235 @@ def wagner_nelson_deconvolution(
         "F_estimated": float(a_abs_inf / dose_oral),
         "step_df": step_df,
     }
+
+
+def modified_wagner_nelson_deconvolution(
+    t: np.ndarray,
+    c: np.ndarray,
+    k10: float,
+    vc: float = 10.0,
+    dose_oral: float = 100.0,
+    auc_0_inf: Optional[float] = None,
+    mode: str = "plateau_fat",
+    k12: float = 0.0,
+    k21: float = 0.30,
+    vmax: Optional[float] = None,
+    km: Optional[float] = None,
+    fat_threshold: float = 0.02,
+) -> Dict[str, Any]:
+    """
+    Giải chập bằng phương pháp Wagner-Nelson Hiệu chỉnh (Modified Wagner-Nelson):
+    1. Chế độ 'plateau_fat' (Mặc định - Khuyến nghị):
+       Hiệu chỉnh thời gian hấp thu hữu hạn (Finite Absorption Time - F.A.T. / Macheras & Chryssafidis 2020)
+       và lọc tiệm cận bình nguyên (Asymptotic Plateau Filter). Triệt tiêu dao động / trôi dạt (drift)
+       ở các điểm lấy mẫu cuối mà không phụ thuộc gượng ép vào công thức ngoại suy Clast/k10.
+    2. Chế độ 'two_compartment_feathering' (Wagner 1974):
+       Cân bằng khối lượng 2 ngăn khi không có IV hoặc khi hiệu chỉnh phân bố mô sâu:
+       A_abs(t) / Vc = C(t) + Xp(t)/Vc + k10 * AUC_{0-t}.
+       Xp(t)/Vc tính theo công thức tích phân giải tích chính xác (Proost 1985).
+    3. Chế độ 'michaelis_menten' (Hayashi et al. 2001):
+       Hiệu chỉnh cho dược chất có quá trình thải trừ bão hòa / phi tuyến Michaelis-Menten:
+       dE/dt = Vmax * C / (Km + C).
+    """
+    t, c = _prepare_time_conc(t, c)
+    k10 = max(float(k10), 1e-5)
+    vc = max(float(vc), 1e-4)
+    n = len(t)
+
+    dt = np.diff(t)
+    d_auc = 0.5 * (c[:-1] + c[1:]) * dt
+    cum_auc = np.concatenate([[0.0], np.cumsum(d_auc)])
+
+    if mode == "two_compartment_feathering":
+        # Chế độ B: Cân bằng khối lượng 2 ngăn mở (Wagner 1974 - Bổ sung lượng thuốc mô sâu Xp)
+        k12 = max(float(k12), 0.0)
+        k21 = max(float(k21), 1e-5)
+        xp_vc = np.zeros(n, dtype=float)
+        if k12 > 0:
+            for i in range(1, n):
+                dti = dt[i - 1]
+                if dti <= 0:
+                    xp_vc[i] = xp_vc[i - 1]
+                    continue
+                exp_term = np.exp(-k21 * dti)
+                one_minus_exp = 1.0 - exp_term
+                dc_dt = (c[i] - c[i - 1]) / dti
+                xp_vc[i] = (
+                    xp_vc[i - 1] * exp_term
+                    + (k12 / k21) * c[i - 1] * one_minus_exp
+                    + (k12 / k21) * dc_dt * (dti - one_minus_exp / k21)
+                )
+
+        k10_auc = k10 * cum_auc
+        ab_over_vc = c + xp_vc + k10_auc
+        a_abs_raw = vc * ab_over_vc
+        a_abs_mono = np.maximum.accumulate(a_abs_raw)
+
+        if auc_0_inf is not None and auc_0_inf > cum_auc[-1]:
+            a_abs_inf = max(float(a_abs_mono[-1]), vc * k10 * float(auc_0_inf))
+        else:
+            a_abs_inf = max(float(a_abs_mono[-1]), 1e-6)
+
+        pct_f_bio = (a_abs_mono / max(dose_oral, 1e-6)) * 100.0
+        pct_f_abs = np.clip((a_abs_mono / a_abs_inf) * 100.0, 0.0, 100.0)
+
+        r_in = np.gradient(a_abs_mono, t, edge_order=1)
+        r_in = np.maximum(r_in, 0.0)
+
+        step_df = pd.DataFrame(
+            {
+                "Thời gian t (h)": np.round(t, 2),
+                "C(t) (mg/L)": np.round(c, 4),
+                "ΔAUC (mg·h/L)": np.round(np.concatenate([[0.0], d_auc]), 4),
+                "AUC_0-t (mg·h/L)": np.round(cum_auc, 4),
+                "k10 · AUC_0-t (mg/L)": np.round(k10_auc, 4),
+                "Xp(t) / Vc (mg/L)": np.round(xp_vc, 4),
+                "A_abs ban đầu (mg)": np.round(a_abs_raw, 3),
+                "Hiệu chỉnh phân bố Xp (mg)": np.round(vc * xp_vc, 3),
+                "A_abs(t) hiệu chỉnh (mg)": np.round(a_abs_mono, 3),
+                "R_in(t) (mg/h)": np.round(r_in, 3),
+                "%F(t) (% Liều)": np.round(pct_f_bio, 2),
+                "%F_abs(t) (Chuẩn hóa %)": np.round(pct_f_abs, 2),
+            }
+        )
+
+        return {
+            "method": "Wagner-Nelson hiệu chỉnh (2 ngăn - Wagner 1974)",
+            "mode": mode,
+            "t": t,
+            "c": c,
+            "A_abs": a_abs_mono,
+            "R_in": r_in,
+            "pct_F": pct_f_bio,
+            "pct_F_abs": pct_f_abs,
+            "F_estimated": float(a_abs_inf / dose_oral),
+            "step_df": step_df,
+        }
+
+    elif mode == "michaelis_menten":
+        # Chế độ C: Thải trừ bão hòa phi tuyến Michaelis-Menten (Hayashi et al. 2001)
+        c_max = float(np.max(c))
+        if km is None or km <= 0:
+            km = max(c_max * 0.5, 0.1)
+        if vmax is None or vmax <= 0:
+            vmax = k10 * vc * km  # Khớp độ thanh thải ban đầu Vmax/Km = k10*Vc
+
+        v_elim = (vmax * c) / (km + c)
+        d_elim = 0.5 * (v_elim[:-1] + v_elim[1:]) * dt
+        cum_elim = np.concatenate([[0.0], np.cumsum(d_elim)])
+
+        a_abs_raw = vc * c + cum_elim
+        a_abs_mono = np.maximum.accumulate(a_abs_raw)
+
+        cl_last = vmax / (km + max(c[-1], 1e-6))
+        tail_elim = cl_last * (c[-1] / k10)
+        a_abs_inf = max(float(a_abs_mono[-1]), float(cum_elim[-1] + tail_elim), 1e-6)
+
+        pct_f_bio = (a_abs_mono / max(dose_oral, 1e-6)) * 100.0
+        pct_f_abs = np.clip((a_abs_mono / a_abs_inf) * 100.0, 0.0, 100.0)
+
+        r_in = np.gradient(a_abs_mono, t, edge_order=1)
+        r_in = np.maximum(r_in, 0.0)
+
+        step_df = pd.DataFrame(
+            {
+                "Thời gian t (h)": np.round(t, 2),
+                "C(t) (mg/L)": np.round(c, 4),
+                "ΔAUC (mg·h/L)": np.round(np.concatenate([[0.0], d_auc]), 4),
+                "AUC_0-t (mg·h/L)": np.round(cum_auc, 4),
+                "Tốc độ thải trừ v_elim (mg/h)": np.round(v_elim, 4),
+                "Lượng thải trừ tích lũy (mg)": np.round(cum_elim, 3),
+                "A_abs(t) hiệu chỉnh (mg)": np.round(a_abs_mono, 3),
+                "R_in(t) (mg/h)": np.round(r_in, 3),
+                "%F(t) (% Liều)": np.round(pct_f_bio, 2),
+                "%F_abs(t) (Chuẩn hóa %)": np.round(pct_f_abs, 2),
+            }
+        )
+
+        return {
+            "method": "Wagner-Nelson hiệu chỉnh (Michaelis-Menten - Hayashi 2001)",
+            "mode": mode,
+            "t": t,
+            "c": c,
+            "A_abs": a_abs_mono,
+            "R_in": r_in,
+            "pct_F": pct_f_bio,
+            "pct_F_abs": pct_f_abs,
+            "F_estimated": float(a_abs_inf / dose_oral),
+            "step_df": step_df,
+            "vmax": vmax,
+            "km": km,
+        }
+
+    else:
+        # Chế độ A: Finite Absorption Time (F.A.T.) & Asymptotic Plateau Filter (Macheras & Chryssafidis 2020)
+        k10_auc = k10 * cum_auc
+        c_plus_k10_auc = c + k10_auc
+        a_raw = vc * c_plus_k10_auc
+
+        delta_t = np.diff(t)
+        delta_a = np.diff(a_raw)
+        rates = np.zeros(n, dtype=float)
+        for i in range(1, n):
+            dti = delta_t[i - 1]
+            if dti > 0:
+                rates[i] = max(delta_a[i - 1] / dti, 0.0)
+
+        max_rate = max(float(np.max(rates)), 1e-4)
+        t_max_idx = int(np.argmax(c))
+        k_cutoff = n - 1
+        for i in range(max(t_max_idx, 2), n):
+            remaining_rates = rates[i:]
+            if np.all(remaining_rates <= fat_threshold * max_rate):
+                k_cutoff = i
+                break
+
+        a_mono = np.maximum.accumulate(a_raw)
+        a_plat = float(a_mono[k_cutoff]) if k_cutoff < n else float(a_mono[-1])
+        a_plat = max(a_plat, float(np.max(a_raw)), 1e-6)
+
+        a_mod = a_mono.copy()
+        if k_cutoff < n - 1:
+            a_mod[k_cutoff:] = a_plat
+
+        a_inf = a_plat
+        pct_f_bio = (a_mod / max(dose_oral, 1e-6)) * 100.0
+        pct_f_abs = np.clip((a_mod / a_inf) * 100.0, 0.0, 100.0)
+
+        r_in = np.gradient(a_mod, t, edge_order=1)
+        r_in = np.maximum(r_in, 0.0)
+        if k_cutoff < n - 1:
+            r_in[k_cutoff:] = 0.0
+
+        step_df = pd.DataFrame(
+            {
+                "Thời gian t (h)": np.round(t, 2),
+                "C(t) (mg/L)": np.round(c, 4),
+                "ΔAUC (mg·h/L)": np.round(np.concatenate([[0.0], d_auc]), 4),
+                "AUC_0-t (mg·h/L)": np.round(cum_auc, 4),
+                "k10 · AUC_0-t (mg/L)": np.round(k10_auc, 4),
+                "A_abs ban đầu (mg)": np.round(a_raw, 3),
+                "Hiệu chỉnh bình nguyên (mg)": np.round(a_mod - a_raw, 3),
+                "A_abs(t) hiệu chỉnh (mg)": np.round(a_mod, 3),
+                "R_in(t) (mg/h)": np.round(r_in, 3),
+                "%F(t) (% Liều)": np.round(pct_f_bio, 2),
+                "%F_abs(t) (Chuẩn hóa %)": np.round(pct_f_abs, 2),
+            }
+        )
+
+        return {
+            "method": "Wagner-Nelson hiệu chỉnh (Modified W-N)",
+            "mode": "plateau_fat",
+            "t": t,
+            "c": c,
+            "A_abs": a_mod,
+            "R_in": r_in,
+            "pct_F": pct_f_bio,
+            "pct_F_abs": pct_f_abs,
+            "F_estimated": float(a_inf / dose_oral),
+            "step_df": step_df,
+            "t_cutoff": float(t[k_cutoff]),
+        }
 
 
 def loo_riegelman_deconvolution(
@@ -164,6 +396,8 @@ def loo_riegelman_deconvolution(
             "k10 · AUC_0-t (mg/L)": np.round(k10_auc, 4),
             "Xp(t) / Vc (mg/L)": np.round(xp_vc, 4),
             "C + Xp/Vc + k10·AUC": np.round(ab_over_vc, 4),
+            "A_abs ban đầu (mg)": np.round(a_abs, 3),
+            "Điều chỉnh đơn điệu (mg)": np.round(a_abs_mono - a_abs, 3),
             "A_abs(t) (mg)": np.round(a_abs_mono, 3),
             "R_in(t) (mg/h)": np.round(r_in, 3),
             "%F(t) (% Liều)": np.round(pct_f_bio, 2),
@@ -298,10 +532,17 @@ def run_all_deconvolutions_for_formulation(
     locked_uir_model: Dict[str, Any],
     nca_res: Dict[str, Any],
     tikhonov_lambda: float = 0.02,
+    mod_wn_mode: str = "plateau_fat",
+    mod_wn_vmax: Optional[float] = None,
+    mod_wn_km: Optional[float] = None,
 ) -> Dict[str, Dict[str, Any]]:
     """
-    Chạy đồng thời cả 3 phương pháp giải chập (Wagner-Nelson, Loo-Riegelman, Giải chập Số học)
-    cho một công thức đường uống để sinh viên so sánh trực quan.
+    Chạy đồng thời cả 4 phương pháp giải chập:
+    1. Wagner-Nelson (1 ngăn cổ điển)
+    2. Wagner-Nelson hiệu chỉnh (Modified W-N: F.A.T./Bình nguyên, 2 ngăn Wagner 1974, Michaelis-Menten)
+    3. Loo-Riegelman (2 ngăn - Proost 1985)
+    4. Giải chập Số học (Volterra - Tikhonov)
+    cho một công thức đường uống để người dùng so sánh trực quan và chọn phương pháp tối ưu.
     """
     t = df_oral.iloc[:, 0].to_numpy(dtype=float)
     c = df_oral.iloc[:, 1].to_numpy(dtype=float)
@@ -326,6 +567,19 @@ def run_all_deconvolutions_for_formulation(
         dose_oral=dose_oral,
         auc_0_inf=auc_inf_oral,
     )
+    mod_wn_res = modified_wagner_nelson_deconvolution(
+        t=t,
+        c=c,
+        k10=k10,
+        vc=vc,
+        dose_oral=dose_oral,
+        auc_0_inf=auc_inf_oral,
+        mode=mod_wn_mode,
+        k12=k12,
+        k21=k21,
+        vmax=mod_wn_vmax,
+        km=mod_wn_km,
+    )
     lr_res = loo_riegelman_deconvolution(
         t=t,
         c=c,
@@ -346,6 +600,7 @@ def run_all_deconvolutions_for_formulation(
 
     return {
         "Wagner-Nelson (1 ngăn)": wn_res,
+        "Wagner-Nelson hiệu chỉnh (Modified W-N)": mod_wn_res,
         "Loo-Riegelman (2 ngăn - Proost 1985)": lr_res,
         "Giải chập Số học (Volterra - Tikhonov)": num_res,
     }

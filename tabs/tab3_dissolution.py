@@ -6,6 +6,7 @@ và cho phép chọn hàm đại diện truyền sang Tab 4.
 """
 
 from typing import Dict, Any
+import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
@@ -56,7 +57,7 @@ def ensure_tab3_fitted() -> None:
             mdt_rows.append(
                 {
                     "Công thức": form_name,
-                    "Độ hòa tan cực đại F_∞ (%)": round(mdt_info["F_inf"], 2),
+                    "Độ hòa tan tại mẫu cuối (%)": round(mdt_info["F_inf"], 2),
                     "Diện tích phần bù ABC (%·h)": round(mdt_info["ABC"], 2),
                     "Thời gian hòa tan trung bình MDT_vitro (h)": round(mdt_info["MDT_vitro"], 3),
                     "Mô hình tối ưu (AIC nhỏ nhất)": best_m,
@@ -280,11 +281,14 @@ def render_tab3() -> None:
 
     with st.expander(f"🔍 Xem bảng tính chi tiết từng bước: Thời gian Hòa tan Trung bình MDT in vitro ({inspect_form} - Hộp trắng Toán học)"):
         mdt_info = form_res["mdt_info"]
-        st.markdown(
-            f"Tổng diện tích phần bù $ABC = {mdt_info['ABC']:.3f}\\text{{ \\%}}\\cdot\\text{{h}}$, "
-            f"$F_{{\\infty}} = {mdt_info['F_inf']:.2f}\\% \\implies "
-            f"MDT_{{vitro}} = \\frac{{ABC}}{{F_{{\\infty}}}} = {mdt_info['MDT_vitro']:.3f}\\text{{ h}}$."
-        )
+        st.caption("MDT trong thời gian quan sát. MDT không xác định khi chưa hòa tan hoặc đường tích lũy giảm.")
+        if np.isfinite(mdt_info["MDT_vitro"]):
+            st.markdown(
+                f"ABC = {mdt_info['ABC']:.3f} %·h, F cuối = {mdt_info['F_inf']:.2f}%. "
+                f"MDT = ABC / F cuối = {mdt_info['MDT_vitro']:.3f} h."
+            )
+        else:
+            st.warning("Loại khỏi hồi quy Level B do MDT không xác định.")
         st.dataframe(
             mdt_info["step_df"],
             column_config=get_column_config(mdt_info["step_df"].columns),

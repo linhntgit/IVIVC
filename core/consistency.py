@@ -7,13 +7,13 @@ import streamlit as st
 
 GROUPS = {
     'iv': ('Phân hệ 1', ['df_iv', 'iv_route', 'iv_dose', 'iv_t_inf', 'iv_weighting', 'dose_unit', 'conc_unit', 'time_unit'], [], ['iv_fit_stage', 'locked_uir_model']),
-    'oral': ('Phân hệ 2', ['df_oral_dict', 'oral_doses_dict', 'deconv_tikhonov_lambda', 'locked_uir_model'], ['iv'], ['oral_nca_stage', 'deconv_stage', 'oral_comp_fit_stage']),
+    'oral': ('Phân hệ 2', ['df_oral_dict', 'oral_doses_dict', 'oral_lloq', 'deconv_tikhonov_lambda', 'locked_uir_model'], ['iv'], ['oral_nca_stage', 'deconv_stage', 'oral_comp_fit_stage']),
     'diss': ('Phân hệ 3', ['df_diss_dict'], [], ['calibration_dissolution_stage', 'locked_diss_models']),
     'ivivc': ('Phân hệ 4', ['ivivc_selected_formulations', 'ivivc_deconv_source', 'ivivc_use_levy_scaling', 'levy_scaling_model', 'level_a_corr_model', 'level_b_corr_model', 'level_c_corr_model', 'level_c_single_time', 'level_c_single_pk', 'level_c_multi_times', 'locked_diss_models', 'locked_uir_model'], ['oral', 'diss'], ['ivivc_stage', 'locked_ivivc_model']),
     'validation': ('Phân hệ 5', ['df_ext_diss_dict', 'df_ext_plasma_dict', 'ext_val_doses_dict', 'ext_selected_formulations', 'locked_ivivc_model', 'locked_uir_model'], ['ivivc'], ['validation_internal_stage', 'validation_external_stage']),
     'single': ('Phân hệ 6 — đơn liều', ['df_pred_diss', 'tab6_input_mode', 'tab6_weibull_alpha', 'tab6_weibull_beta', 'tab6_weibull_fmax', 'tab6_weibull_tlag', 'tab6_test_dose', 'tab6_ref_formulation', 'locked_ivivc_model', 'locked_uir_model'], ['ivivc'], ['tab6_single_dose_stage']),
     'multi': ('Phân hệ 6 — đa liều', ['tab6_md_maint_dose', 'tab6_md_load_dose', 'tab6_md_tau', 'tab6_md_n_doses', 'tab6_mec', 'tab6_mtc'], ['single'], ['tab6_multi_dose_stage']),
-    'spec': ('Phân hệ 6 — biên hòa tan', ['df_spec_limits', 'tab6_test_dose', 'locked_ivivc_model', 'locked_uir_model'], ['ivivc'], ['tab6_safe_space_stage']),
+    'spec': ('Phân hệ 6 — biên hòa tan', ['df_spec_limits', 'tab6_test_dose', 'locked_ivivc_model', 'locked_uir_model'], ['validation'], ['tab6_safe_space_stage']),
     'vbe': ('Phân hệ 7', [], ['validation'], ['vbe_stage', 'vbe_sensitivity_df']),
 }
 
@@ -29,7 +29,7 @@ def input_signature(group):
     if group == 'vbe':
         from core.state_manager import EXPORTABLE_KEYS
         keys = [k for k in EXPORTABLE_KEYS if k.startswith('vbe_') and k != 'vbe_error_bar_mode'] + ['df_vbe_diss', 'df_vbe_indiv_units']
-    return fingerprint({'inputs': {k: st.session_state.get(k) for k in keys},
+    return fingerprint({'algorithm_version': 2, 'inputs': {k: st.session_state.get(k) for k in keys},
                         'parents': {p: input_signature(p) for p in parents}})
 
 
@@ -70,7 +70,7 @@ def session_cached(fn, *, ignore=()):
     """
     @wraps(fn)
     def wrapped(*args, **kwargs):
-        sig = fingerprint({'args': args, 'kwargs': {k: v for k, v in kwargs.items() if k not in ignore}})
+        sig = fingerprint({'algorithm_version': 2, 'args': args, 'kwargs': {k: v for k, v in kwargs.items() if k not in ignore}})
         cache = st.session_state.setdefault('_numerical_cache', {})
         entry = cache.get(fn.__name__)
         if entry is not None and entry[0] == sig:

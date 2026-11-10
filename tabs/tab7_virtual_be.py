@@ -1712,6 +1712,7 @@ def render_tab7() -> None:
         if vbe.get("is_ready", False):
             be_st = vbe["step7_be_stats"]
             p_be = be_st["P_BE_pct"]
+            st.caption(f"Sai số chuẩn Monte Carlo của P(BE): {be_st.get('P_BE_mcse_pct', np.nan):.2f} điểm phần trăm.")
 
             sm1, sm2, sm3, sm4, sm5 = st.columns(5)
             sm1.metric("Số Thử nghiệm Yêu cầu / Hoàn thành", f"{be_st['n_completed']} / {be_st['n_requested']}")

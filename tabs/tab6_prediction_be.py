@@ -201,18 +201,20 @@ def _compute_tab6_multi_dose() -> None:
 
 @calculation('spec', memo=True)
 def _compute_tab6_safe_space() -> None:
-    ensure_tab4_calculated()
+    from tabs.tab5_validation import ensure_tab5_validated
+    ensure_tab5_validated()
     locked_ivivc = st.session_state.get("locked_ivivc_model")
     locked_uir = st.session_state.get("locked_uir_model")
     if locked_ivivc is None or locked_uir is None:
         st.session_state["tab6_safe_space_stage"] = None
         return
+    st.session_state["tab6_spec_error"] = None
     df_sp = st.session_state.get("df_spec_limits")
     if df_sp is None or df_sp.shape[1] < 4:
         st.session_state["tab6_safe_space_stage"] = None
         return
     try:
-        df_sp_clean = df_sp.dropna().astype(float)
+        df_sp_clean = df_sp.dropna(how="all").astype(float)
     except Exception:
         st.session_state["tab6_safe_space_stage"] = None
         return
@@ -225,11 +227,13 @@ def _compute_tab6_safe_space() -> None:
     try:
         st.session_state["tab6_safe_space_stage"] = evaluate_safe_space_specifications(
             df_spec_limits=df_sp_clean,
+            validated=(st.session_state.get("validation_internal_stage") or {}).get("overall_pass", False),
             dose_oral=dose_test,
             locked_ivivc=locked_ivivc,
             locked_uir_model=locked_uir,
         )
-    except Exception:
+    except (ValueError, TypeError, KeyError) as exc:
+        st.session_state["tab6_spec_error"] = str(exc)
         st.session_state["tab6_safe_space_stage"] = None
 
 
@@ -247,7 +251,7 @@ def render_tab6() -> None:
         return
     st.caption(
         "Ứng dụng mô hình IVIVC Level A đã thiết lập để dự đoán đường cong nồng độ huyết tương $C_{plasma}(t)$ đơn liều từ hồ sơ hòa tan *in vitro*, "
-        "mô phỏng chế độ đa liều ở trạng thái cân bằng (Steady-State) theo Nguyên lý Chồng chất và đánh giá giới hạn tiêu chuẩn kiểm nghiệm hòa tan. "
+        "mô phỏng chế độ đa liều theo Nguyên lý Chồng chất và đánh giá giới hạn tiêu chuẩn kiểm nghiệm hòa tan. "
         "*(Lưu ý: Toàn bộ quy trình Thử nghiệm Tương đương Sinh học Ảo — Virtual Bioequivalence [VBE] được thực hiện chuyên biệt tại **Phân hệ 7**).* "
     )
 
@@ -567,7 +571,8 @@ def render_tab6() -> None:
             md_ref = md["md_ref"]
             md_left, md_right = st.columns([0.42, 0.58], gap="medium")
             with md_left:
-                st.markdown("**📊 Bảng Thông số ở Trạng thái Cân bằng (Steady-State):**")
+                st.markdown("**📊 Thông số khoảng liều cuối**")
+                st.caption(md.get("interval_status", "Chưa xác nhận hội tụ"))
                 render_table_glossary_popover(md["ss_table"].columns, key_prefix="tab6_md_ss")
                 st.dataframe(
                     md["ss_table"],
@@ -575,8 +580,8 @@ def render_tab6() -> None:
                     width="stretch",
                     hide_index=True,
                 )
-                st.latex(rf"C_{{avg,ss}} = \frac{{AUC_{{0-\tau,ss}}}}{{\tau}} = {md['Cavg_ss']:.3f}\text{{ mg/L}}")
-                st.latex(rf"\%\text{{Fluctuation}} = \frac{{C_{{max,ss}} - C_{{min,ss}}}}{{C_{{avg,ss}}}} \times 100\% = {md['Fluctuation_pct']:.1f}\%")
+                st.latex(rf"C_{{avg,N}} = \frac{{AUC_{{0-\tau,N}}}}{{\tau}} = {md['Cavg_last']:.3f}\text{{ mg/L}}")
+                st.latex(rf"\%\text{{Fluctuation}} = \frac{{C_{{max,N}} - C_{{min,N}}}}{{C_{{avg,N}}}} \times 100\% = {md['Fluctuation_pct']:.1f}\%")
 
             with md_right:
                 fig_md = go.Figure()
@@ -723,7 +728,7 @@ def render_tab6() -> None:
         if ss_res is None:
             with sp_right:
                 st.info(
-                    "ℹ️ Bảng biên tiêu chuẩn hòa tan đang trống hoặc chưa đủ tối thiểu 2 điểm kiểm nghiệm hợp lệ. "
+                    st.session_state.get("tab6_spec_error") or "ℹ️ Bảng biên tiêu chuẩn hòa tan đang trống hoặc chưa đủ tối thiểu 2 điểm kiểm nghiệm hợp lệ. "
                     "Vui lòng nhập liệu ở bảng bên trái (hoặc nhấn '⚡ Tạo Biên Tự động' / '🔄 Nạp Demo') rồi nhấn '🚀 Đánh giá Biên Tiêu chuẩn'."
                 )
         else:
@@ -791,15 +796,20 @@ def render_tab6() -> None:
                 style_plotly_figure(fig_ss, height=390, legend_y=-0.22, bottom_margin=78)
                 st.plotly_chart(fig_ss, width="stretch")
 
-            if ss_res["fda_pass"]:
+            st.caption("Chênh lệch (%) = 100 × |biên trên − biên dưới| / giá trị đích. "
+                       "Mẫu số là quy ước của ứng dụng. [FDA IVIVC, mục V.B.2.a]"
+                       "(https://www.fda.gov/media/70939/download)")
+            if not ss_res["evaluable"]:
+                st.warning("Chỉ mô tả dự đoán. Cần thẩm định nội đạt và các biên nằm trong miền hiệu chuẩn Level A.")
+            elif ss_res["fda_pass"]:
                 st.success(
-                    rf"✅ **ĐẠT TIÊU CHUẨN BIÊN ĐỘ HÒA TAN CỦA FDA (≤ 20%):** "
+                    rf"✅ **ĐẠT NGƯỠNG MÔ PHỎNG SO VỚI ĐÍCH (≤ 20%):** "
                     rf"Chênh lệch $C_{{max}}$ giữa Biên trên và Biên dưới = **{ss_res['diff_Cmax_pct']:.2f}%** ($\le 20\%$) | "
                     rf"Chênh lệch $AUC_{{0-t}}$ giữa Biên trên và Biên dưới = **{ss_res['diff_AUC_pct']:.2f}%** ($\le 20\%$). "
                 )
             else:
                 st.error(
-                    f"❌ **VƯỢT NGƯỠNG 20% CỦA FDA:** "
+                    f"❌ **VƯỢT NGƯỠNG MÔ PHỎNG 20% SO VỚI ĐÍCH:** "
                     f"Chênh lệch $C_{{max}}$ = **{ss_res['diff_Cmax_pct']:.2f}%** | "
                     f"Chênh lệch $AUC_{{0-t}}$ = **{ss_res['diff_AUC_pct']:.2f}%** (> 20%). Cần thu hẹp biên độ tiêu chuẩn hòa tan!"
                 )

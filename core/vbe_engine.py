@@ -1551,8 +1551,8 @@ def simulate_vbe_trials_with_ivivc(
                         "Sequence": seq_str,
                         "Period": per_num,
                         "Treatment": trt_code,
-                        "Time": round(float(t_val), 3),
-                        "Cplasma": round(float(c_val), 5),
+                        "Time": float(t_val),
+                        "Cplasma": float(c_val),
                     }
                 )
 
@@ -1662,13 +1662,13 @@ def compute_single_profile_nca(
         if dt <= 0.0:
             continue
         c1, c2 = float(c_up_to_last[i]), float(c_up_to_last[i + 1])
-        if use_log_down and c2 < c1 and c1 > 1e-9 and c2 > 1e-9:
+        if use_log_down and c2 < c1 and c1 > 0 and c2 > 0:
             auc_0_t += (c1 - c2) / np.log(c1 / c2) * dt
         else:
             auc_0_t += 0.5 * (c1 + c2) * dt
 
     # Ước lượng lambda_z thông minh (Smart lambda_z Selection: Tối đa hóa R^2_adj và Tối thiểu hóa AIC)
-    term_candidates = np.where((t_arr > tmax) & (c_arr > 1e-7))[0]
+    term_candidates = np.where((t_arr > tmax) & (c_arr > 0))[0]
     lambda_z = np.nan
     r2_adj_best = -np.inf
     aic_best = np.inf
@@ -1711,7 +1711,7 @@ def compute_single_profile_nca(
         t_half = float(np.log(2.0) / lambda_z)
         auc_extrap = c_last / lambda_z
         auc_0_inf = float(auc_0_t + auc_extrap)
-        pct_extrap = float((auc_extrap / max(auc_0_inf, 1e-12)) * 100.0)
+        pct_extrap = float((auc_extrap / auc_0_inf) * 100.0)
         if pct_extrap > 20.0:
             status = "WARNING_EXTRAP_GT_20PCT"
         else:
@@ -1781,15 +1781,15 @@ def compute_vbe_individual_nca(
                 "Sequence": str(seq_str),
                 "Period": int(per_id),
                 "Treatment": str(trt_code),
-                "Cmax": round(res["Cmax"], 4) if np.isfinite(res["Cmax"]) else np.nan,
-                "Tmax": round(res["Tmax"], 2) if np.isfinite(res["Tmax"]) else np.nan,
-                "AUC0-t": round(res["AUC0_t"], 3) if np.isfinite(res["AUC0_t"]) else np.nan,
-                "AUC0-inf": round(res["AUC0_inf"], 3) if np.isfinite(res["AUC0_inf"]) else np.nan,
-                "lambda_z": round(res["lambda_z"], 4) if np.isfinite(res["lambda_z"]) else np.nan,
-                "R2_adj_λz": round(res["lambda_z_r2_adj"], 4) if np.isfinite(res.get("lambda_z_r2_adj", np.nan)) else np.nan,
+                "Cmax": res["Cmax"],
+                "Tmax": res["Tmax"],
+                "AUC0-t": res["AUC0_t"],
+                "AUC0-inf": res["AUC0_inf"],
+                "lambda_z": res["lambda_z"],
+                "R2_adj_λz": res.get("lambda_z_r2_adj", np.nan),
                 "Điểm pha cuối": res.get("lambda_z_points", 0),
-                "t1/2": round(res["t_half"], 2) if np.isfinite(res["t_half"]) else np.nan,
-                "%AUC_extrap": round(res["pct_extrap"], 2) if np.isfinite(res["pct_extrap"]) else np.nan,
+                "t1/2": res["t_half"],
+                "%AUC_extrap": res["pct_extrap"],
                 "NCA status": res["NCA_status"],
             }
         )
@@ -2903,6 +2903,8 @@ def evaluate_regulatory_be_statistics(
         "n_failing": int(n_failing),
         "n_non_evaluable": int(n_non_eval),
         "P_BE_pct": round(p_be, 2),
+        "P_BE_mcse_pct": (100 * np.sqrt(p_hat * (1 - p_hat) / n_evaluable)
+                          if n_evaluable else np.nan),
         "P_BE_ci95_low": round(ci_low, 2),
         "P_BE_ci95_high": round(ci_high, 2),
         "trial_summary_df": pd.DataFrame(trial_rows),

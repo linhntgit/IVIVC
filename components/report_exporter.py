@@ -120,7 +120,7 @@ def generate_html_report() -> str:
     ext_val = st.session_state.get("validation_external_stage")
     if int_val is not None:
         int_html = int_val["summary_df"].to_html(index=False, classes="report-table")
-        int_status = "ĐẠT (PASS)" if int_val["overall_pass"] else "KHÔNG ĐẠT (FAIL)"
+        int_status = "CHƯA ĐỦ DỮ LIỆU" if not int_val.get("complete", True) else "ĐẠT (PASS)" if int_val["overall_pass"] else "KHÔNG ĐẠT (FAIL)"
         int_overall_pe = float(int_val.get("overall_mean_PE", (int_val["mean_PE_Cmax"] + int_val["mean_PE_AUC"]) / 2.0))
         int_bias = float(int_val.get("overall_mean_signed_PE", 0.0))
 
@@ -164,7 +164,7 @@ def generate_html_report() -> str:
             f"""
             <div class="section">
                 <h2>6. Phân hệ 6: Dự đoán Nồng độ Đa liều &amp; Biên Tiêu chuẩn Hòa tan</h2>
-                <h3>Thông số Trạng thái Cân bằng Đa liều (Steady-State):</h3>
+                <h3>Thông số khoảng liều cuối:</h3>
                 {md_html}
                 <h3>Biên Tiêu chuẩn Hòa tan (Dissolution Specifications):</h3>
                 {ss_html}

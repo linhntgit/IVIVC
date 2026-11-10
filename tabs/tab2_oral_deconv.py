@@ -28,6 +28,7 @@ DECONV_METHODS = [
     "Loo-Riegelman (2 ngăn - Proost 1985)",
     "Giải chập Số học (Volterra - Tikhonov)",
     "Wagner-Nelson (1 ngăn)",
+    "Wagner-Nelson hiệu chỉnh (Modified W-N)",
 ]
 
 
@@ -64,6 +65,9 @@ def ensure_tab2_calculated() -> None:
     if st.session_state.get("oral_nca_stage") is None or st.session_state.get("deconv_stage") is None:
         doses_dict: Dict[str, float] = st.session_state.get("oral_doses_dict", {})
         tik_lam = float(st.session_state.get("deconv_tikhonov_lambda", 0.02))
+        mod_wn_mode = str(st.session_state.get("mod_wn_mode", "plateau_fat"))
+        mod_wn_vmax = st.session_state.get("mod_wn_vmax")
+        mod_wn_km = st.session_state.get("mod_wn_km")
 
         nca_by_form: Dict[str, Dict[str, Any]] = {}
         deconv_by_form: Dict[str, Dict[str, Dict[str, Any]]] = {}
@@ -84,6 +88,7 @@ def ensure_tab2_calculated() -> None:
                     t=t,
                     c=c,
                     dose=d_oral,
+                    lloq=st.session_state.get("oral_lloq", 0.0),
                     auc_inf_iv=auc_inf_iv,
                     dose_iv=dose_iv,
                 )
@@ -112,11 +117,14 @@ def ensure_tab2_calculated() -> None:
 
             try:
                 deconv_by_form[form_name] = run_all_deconvolutions_for_formulation(
-                    df_oral=df_clean,
+                    df_oral=pd.DataFrame(dict(t=nca_res["t_calc"], c=nca_res["c_calc"])),
                     dose_oral=d_oral,
                     locked_uir_model=locked_uir,
                     nca_res=nca_res,
                     tikhonov_lambda=tik_lam,
+                    mod_wn_mode=mod_wn_mode,
+                    mod_wn_vmax=mod_wn_vmax,
+                    mod_wn_km=mod_wn_km,
                 )
             except Exception:
                 pass
@@ -133,6 +141,11 @@ def ensure_tab2_calculated() -> None:
 
 
 def render_tab2() -> None:
+    st.session_state["oral_lloq"] = st.number_input(
+        "LLOQ huyết tương cho NCA và thẩm định (mg/L)", min_value=0.0,
+        value=float(st.session_state.get("oral_lloq", 0.0)), format="%.6f",
+        help="Mẫu trước liều và mẫu dưới LLOQ giữa hồ sơ được tính bằng 0. AUC kết thúc tại mẫu dương cuối cùng đạt LLOQ.",
+    )
     ensure_tab2_calculated()
 
     st.markdown("## 💊 Phân hệ 2: Dược động học Đường uống (NCA, Mô hình Ngăn) & Giải chập (Deconvolution)")
@@ -380,7 +393,8 @@ def render_tab2() -> None:
     # --- PHẦN 2.2: GIẢI CHẬP (DECONVOLUTION) XÁC ĐỊNH ĐỘNG HỌC HẤP THU IN VIVO ---
     st.markdown("### 🔄 Phần 2.2: Giải chập (Deconvolution) Xác định Động học Hấp thu In Vivo")
     st.caption(
-        "So sánh đồng thời 3 phương pháp: **Wagner-Nelson** (1 ngăn), **Loo-Riegelman** (2 ngăn - công thức hình thang chính xác Proost 1985), "
+        "So sánh đồng thời 4 phương pháp: **Wagner-Nelson** (1 ngăn), **Wagner-Nelson hiệu chỉnh** (Modified W-N), "
+        "**Loo-Riegelman** (2 ngăn - công thức hình thang chính xác Proost 1985), "
         "và **Giải chập Số học** (Phương trình tích phân Volterra bậc thang có điều chuẩn Tikhonov)."
     )
 
@@ -393,7 +407,7 @@ def render_tab2() -> None:
             options=DECONV_METHODS,
             index=dm_idx,
             key="ui_tab2_deconv_method",
-            help="Phương pháp giải chập chính thức để suy ra phân số hấp thu in vivo %F_abs(t) truyền sang xây dựng IVIVC ở Phân hệ 4: Loo-Riegelman (2 ngăn), Volterra-Tikhonov (giải chập số học trực tiếp), hoặc Wagner-Nelson (1 ngăn).",
+            help="Phương pháp giải chập chính thức để suy ra phân số hấp thu in vivo %F_abs(t) truyền sang xây dựng IVIVC ở Phân hệ 4: Loo-Riegelman (2 ngăn), Volterra-Tikhonov (giải chập số học), Wagner-Nelson (1 ngăn), hoặc Wagner-Nelson hiệu chỉnh (Modified W-N).",
         )
         st.session_state["selected_deconv_method"] = sel_dm
         st.session_state["ivivc_deconv_source"] = sel_dm
@@ -417,12 +431,73 @@ def render_tab2() -> None:
     with dc3:
         comp_idx = active_deconv_forms.index(compare_form) if 'compare_form' in locals() and compare_form in active_deconv_forms else 0
         compare_form = st.selectbox(
-            "Chọn công thức để so sánh 3 phương pháp:",
+            "Chọn công thức để so sánh các phương pháp:",
             options=active_deconv_forms,
             index=comp_idx,
             key="ui_tab2_compare_form",
-            help="Chọn công thức cụ thể để soi đồ thị đối chiếu trực tiếp giữa 3 phương pháp giải chập.",
+            help="Chọn công thức cụ thể để soi đồ thị đối chiếu trực tiếp giữa các phương pháp giải chập.",
         )
+
+    with st.expander("⚙️ Cấu hình Tham số cho Phương pháp Wagner-Nelson Hiệu chỉnh", expanded=(sel_dm == "Wagner-Nelson hiệu chỉnh (Modified W-N)")):
+        wnc1, wnc2, wnc3 = st.columns([1.5, 1.0, 1.0])
+        with wnc1:
+            mode_opts = {
+                "plateau_fat": "1. Ổn định bình nguyên & Thời gian hấp thu hữu hạn (F.A.T. - Khuyến nghị)",
+                "two_compartment_feathering": "2. Cân bằng khối lượng 2 ngăn (Wagner 1974 - Bổ sung mô sâu Xp)",
+                "michaelis_menten": "3. Thải trừ phi tuyến bão hòa Michaelis-Menten (Hayashi 2001)",
+            }
+            cur_mode = st.session_state.get("mod_wn_mode", "plateau_fat")
+            sel_mode_idx = list(mode_opts.keys()).index(cur_mode) if cur_mode in mode_opts else 0
+            sel_mode = st.selectbox(
+                "Cơ chế hiệu chỉnh Wagner-Nelson:",
+                options=list(mode_opts.keys()),
+                index=sel_mode_idx,
+                format_func=lambda k: mode_opts[k],
+                key="ui_mod_wn_mode",
+                help="Chọn cơ chế hiệu chỉnh cho Wagner-Nelson: Ổn định bình nguyên F.A.T. (chống drift và khử ngoại suy đuôi), 2 ngăn vi mô (bổ sung Xp không cần IV), hoặc Thải trừ bão hòa Michaelis-Menten.",
+            )
+            if sel_mode != cur_mode:
+                st.session_state["mod_wn_mode"] = sel_mode
+                st.session_state["deconv_stage"] = None
+                ensure_tab2_calculated()
+
+        with wnc2:
+            if sel_mode == "michaelis_menten":
+                cur_vmax = float(st.session_state.get("mod_wn_vmax", 15.0))
+                val_vmax = st.number_input(
+                    "Tốc độ tối đa V_max (mg/h):",
+                    min_value=0.1,
+                    value=cur_vmax,
+                    step=1.0,
+                    key="ui_mod_wn_vmax",
+                    help="Tốc độ thải trừ tối đa của enzym/chuyển hóa V_max (mg/h).",
+                )
+                if abs(val_vmax - cur_vmax) > 1e-4:
+                    st.session_state["mod_wn_vmax"] = float(val_vmax)
+                    st.session_state["deconv_stage"] = None
+                    ensure_tab2_calculated()
+            else:
+                st.info("ℹ️ Chế độ này tự động tính toán dựa trên thông số dược động học và nồng độ quan sát.")
+
+        with wnc3:
+            if sel_mode == "michaelis_menten":
+                cur_km = float(st.session_state.get("mod_wn_km", 2.0))
+                val_km = st.number_input(
+                    "Hằng số Michaelis K_m (mg/L):",
+                    min_value=0.01,
+                    value=cur_km,
+                    step=0.1,
+                    key="ui_mod_wn_km",
+                    help="Nồng độ tại đó tốc độ thải trừ đạt 1/2 V_max (mg/L).",
+                )
+                if abs(val_km - cur_km) > 1e-4:
+                    st.session_state["mod_wn_km"] = float(val_km)
+                    st.session_state["deconv_stage"] = None
+                    ensure_tab2_calculated()
+            elif sel_mode == "plateau_fat":
+                st.caption("🛡️ **Bộ lọc F.A.T.:** Tự động xác định thời điểm kết thúc hấp thu trong ống tiêu hóa và khóa bình nguyên tiệm cận 100%, khử hoàn toàn sai số ngoại suy đuôi.")
+            elif sel_mode == "two_compartment_feathering":
+                st.caption("📐 **Bổ sung Mô sâu Xp:** Khôi phục lượng thuốc phân bố sang mô ngoại vi, loại bỏ hiện tượng đánh giá thấp hấp thu giai đoạn đầu.")
 
     fig_dec_all = make_subplots(
         rows=1,
@@ -478,7 +553,7 @@ def render_tab2() -> None:
     style_plotly_figure(fig_dec_all, height=390, legend_y=-0.22, bottom_margin=72)
     st.plotly_chart(fig_dec_all, width="stretch")
 
-    with st.expander(f"🔬 So sánh trực tiếp 3 Phương pháp Giải chập trên [{compare_form}]", expanded=True):
+    with st.expander(f"🔬 So sánh trực tiếp các Phương pháp Giải chập trên [{compare_form}]", expanded=True):
         fig_cmp = make_subplots(
             rows=1,
             cols=2,
@@ -490,11 +565,13 @@ def render_tab2() -> None:
         )
         m_colors = {
             "Wagner-Nelson (1 ngăn)": "#f59e0b",
+            "Wagner-Nelson hiệu chỉnh (Modified W-N)": "#ec4899",
             "Loo-Riegelman (2 ngăn - Proost 1985)": "#2563eb",
             "Giải chập Số học (Volterra - Tikhonov)": "#059669",
         }
         m_dashes = {
             "Wagner-Nelson (1 ngăn)": "dot",
+            "Wagner-Nelson hiệu chỉnh (Modified W-N)": "dashdot",
             "Loo-Riegelman (2 ngăn - Proost 1985)": "solid",
             "Giải chập Số học (Volterra - Tikhonov)": "dash",
         }
@@ -541,6 +618,7 @@ def render_tab2() -> None:
                 "Chọn bảng tính chi tiết:",
                 options=[
                     "Bảng Giải chập Loo-Riegelman (ΔAUC, k10·AUC, Xp/Vc, %F_abs)",
+                    "Bảng Giải chập Wagner-Nelson hiệu chỉnh (ΔAUC, Hiệu chỉnh, %F_abs)",
                     "Bảng Giải chập Wagner-Nelson (ΔAUC, k10·AUC, %F_abs)",
                     "Bảng Giải chập Số học Volterra (C_tái tạo, R_in bậc thang, ΔA)",
                     "Bảng Diện tích Hình thang NCA (ΔAUC, ΔAUMC từng phân đoạn)",
@@ -551,6 +629,8 @@ def render_tab2() -> None:
 
         if "Loo-Riegelman" in wb_table_type:
             curr_step_df = deconv_stage[wb_form]["Loo-Riegelman (2 ngăn - Proost 1985)"]["step_df"]
+        elif "Wagner-Nelson hiệu chỉnh" in wb_table_type:
+            curr_step_df = deconv_stage[wb_form]["Wagner-Nelson hiệu chỉnh (Modified W-N)"]["step_df"]
         elif "Wagner-Nelson" in wb_table_type:
             curr_step_df = deconv_stage[wb_form]["Wagner-Nelson (1 ngăn)"]["step_df"]
         elif "Volterra" in wb_table_type:

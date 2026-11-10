@@ -32,7 +32,7 @@ def compute_mdt_vitro(t: np.ndarray, f_diss: np.ndarray) -> Dict[str, Any]:
         t = np.insert(t, 0, 0.0)
         f_diss = np.insert(f_diss, 0, 0.0)
 
-    f_inf = float(max(np.max(f_diss), 1e-6))
+    f_inf = float(f_diss[-1])
     dt = np.diff(t)
     df = np.diff(f_diss)
     t_mid = 0.5 * (t[:-1] + t[1:])
@@ -43,7 +43,7 @@ def compute_mdt_vitro(t: np.ndarray, f_diss: np.ndarray) -> Dict[str, Any]:
     d_moment = t_mid * df
 
     abc_total = float(np.sum(d_abc))
-    mdt_abc = float(abc_total / f_inf) if f_inf > 0 else np.nan
+    mdt_abc = float(abc_total / f_inf) if f_inf > 0 and np.all(df >= 0) else np.nan
 
     step_df = pd.DataFrame(
         {
@@ -468,7 +468,9 @@ def invert_dissolution_model(model_info: Dict[str, Any], target_pct: float) -> f
         alpha = float(p.get("alpha", 8.0))
         beta = float(p.get("beta", 1.2))
         tlag = float(p.get("Tlag", 0.0))
-        ratio = min(target_pct / max(fmax, 1e-6), 0.995)
+        if target_pct >= fmax:
+            return np.nan
+        ratio = target_pct / fmax
         return float(tlag + ((-alpha * np.log(1.0 - ratio)) ** (1.0 / beta)))
 
     if name == "Hill (Sigmoid Emax)":
@@ -476,14 +478,18 @@ def invert_dissolution_model(model_info: Dict[str, Any], target_pct: float) -> f
         t50 = float(p.get("t50", 4.0))
         gamma = float(p.get("gamma", 1.5))
         tlag = float(p.get("Tlag", 0.0))
-        ratio = min(target_pct / max(fmax, 1e-6), 0.995)
+        if target_pct >= fmax:
+            return np.nan
+        ratio = target_pct / fmax
         return float(tlag + t50 * ((ratio / (1.0 - ratio)) ** (1.0 / gamma)))
 
     if name == "Wagner (Bậc 1)":
         fmax = float(p.get("Fmax", 100.0))
         kd = float(p.get("kd", 0.25))
         tlag = float(p.get("Tlag", 0.0))
-        ratio = min(target_pct / max(fmax, 1e-6), 0.995)
+        if target_pct >= fmax:
+            return np.nan
+        ratio = target_pct / fmax
         return float(tlag - np.log(1.0 - ratio) / max(kd, 1e-6))
 
     # Giải số học trên đoạn [0, 72h] cho các mô hình còn lại hoặc PCHIP

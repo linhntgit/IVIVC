@@ -42,10 +42,8 @@ def compute_all_ivivc_levels() -> None:
 
     all_oral = list(st.session_state["df_oral_dict"].keys())
     locked_diss = st.session_state.get("locked_diss_models", {})
-    sel_forms = [f for f in st.session_state.get("ivivc_selected_formulations", []) if f in all_oral and f in locked_diss]
-    if len(sel_forms) < 2:
-        sel_forms = [f for f in all_oral if f in locked_diss]
-        st.session_state["ivivc_selected_formulations"] = sel_forms
+    requested_forms = list(st.session_state.get("ivivc_selected_formulations", all_oral))
+    sel_forms = [f for f in requested_forms if f in all_oral and f in locked_diss]
 
     deconv_src = st.session_state.get("ivivc_deconv_source", DECONV_METHODS[0])
     deconv_stage = st.session_state.get("deconv_stage")
@@ -107,8 +105,11 @@ def compute_all_ivivc_levels() -> None:
         "level_d": level_d_res,
     }
 
+    calibration = level_a_res["level_a_df"].get("% Hòa tan In Vitro (%F_diss)", pd.Series(dtype=float))
     st.session_state["locked_ivivc_model"] = {
-        "selected_formulations": list(sel_forms),
+        "calibration_range": (calibration.min(), calibration.max()),
+        "selected_formulations": requested_forms,
+        "calibration_forms": list(deconv_by_form),
         "deconv_source": deconv_src,
         "use_levy_scaling": use_levy,
         "selected_levy_model": level_a_res["selected_levy_model"],
@@ -176,7 +177,7 @@ def render_tab4() -> None:
                 options=deconv_opts,
                 index=src_idx,
                 key="ui_tab4_deconv_src",
-                help="Nguồn dữ liệu hấp thu in vivo %F_abs(t) tính từ phương pháp giải chập nào ở Phân hệ 2 (Loo-Riegelman, Volterra-Tikhonov hoặc Wagner-Nelson).",
+                help="Nguồn dữ liệu hấp thu in vivo %F_abs(t) tính từ phương pháp giải chập nào ở Phân hệ 2 (Loo-Riegelman, Volterra-Tikhonov, Wagner-Nelson cổ điển hoặc Wagner-Nelson hiệu chỉnh).",
             )
             st.session_state["ivivc_deconv_source"] = sel_src
 
@@ -692,6 +693,11 @@ def render_tab4() -> None:
                 hide_index=True,
             )
             s_reg = lc["single_reg"]
+            observations = lc["df_single"][[lc["single_col_x"], lc["single_col_y"]]].dropna()
+            n, p = len(observations), s_reg["n_params"]
+            st.caption(f"{n} công thức · {p} tham số · {n-p} bậc tự do dư")
+            if n <= p:
+                st.info("Chưa đủ dữ liệu đánh giá sai số hồi quy.")
             st.markdown(f"**Phương trình Mức C Đơn điểm ({lc['selected_level_c_model'].split('(')[0].strip()}):**")
             st.latex(s_reg.get("formula_latex", "") + rf" \quad (R^2 = {s_reg['R2']:.4f})")
 

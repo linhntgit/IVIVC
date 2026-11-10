@@ -114,6 +114,7 @@ def init_session_state() -> None:
         "oral_comp_fit_stage": {},
         "deconv_stage": None,
         "selected_deconv_method": "Loo-Riegelman (2 ngăn - Proost 1985)",
+        "oral_lloq": 0.0,
         "deconv_tikhonov_lambda": 0.02,
 
         # --- TAB 3: Dữ liệu Hòa tan In Vitro & Mô hình Động học ---
@@ -255,6 +256,7 @@ def reset_all_to_demo() -> None:
     st.session_state["iv_route"] = "Tiêm tĩnh mạch nhanh (IV Bolus)"
     st.session_state["iv_dose"] = 100.0
     st.session_state["iv_t_inf"] = 1.0
+    st.session_state["oral_lloq"] = 0.0
     st.session_state["df_iv"] = get_demo_iv_dataframe("IV Bolus")
     st.session_state["df_oral_dict"] = get_demo_oral_dict()
     st.session_state["oral_doses_dict"] = {
@@ -298,6 +300,7 @@ def clear_all_data() -> None:
     st.session_state["student_course"] = ""
 
     # Dữ liệu bảng trống cho các phân hệ
+    st.session_state["oral_lloq"] = 0.0
     st.session_state["df_iv"] = pd.DataFrame({
         "Thời gian (h)": pd.Series(dtype=float),
         "Nồng độ (mg/L)": pd.Series(dtype=float),
@@ -446,6 +449,7 @@ EXPORTABLE_KEYS = [
     "df_oral_dict",
     "oral_doses_dict",
     "selected_deconv_method",
+    "oral_lloq",
     "deconv_tikhonov_lambda",
     "df_diss_dict",
     "ivivc_selected_formulations",

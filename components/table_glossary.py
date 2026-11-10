@@ -254,6 +254,30 @@ GLOSSARY_REGISTRY: Dict[str, Dict[str, str]] = {
         "guidance": "Tính từ đạo hàm của đường cong hấp thu hoặc nghiệm của phương trình giải chập Volterra.",
         "short_help": "Tốc độ hấp thu thuốc in vivo tại từng thời điểm (mg/h).",
     },
+    "a_abs_hieu_chinh": {
+        "label": "A_abs(t) hiệu chỉnh (mg)",
+        "name_en": "Corrected Cumulative Amount Absorbed",
+        "unit": "mg",
+        "meaning": "Lượng thuốc tích lũy đã được hấp thu vào tuần hoàn chung sau khi đã áp dụng các cơ chế hiệu chỉnh (F.A.T., phân bố mô sâu 2 ngăn hoặc bão hòa Michaelis-Menten).",
+        "guidance": "Đảm bảo tính đơn điệu không giảm và triệt tiêu sai số trôi dạt ở các mẫu máu cuối.",
+        "short_help": "Lượng thuốc tích lũy hấp thu đã qua hiệu chỉnh (mg).",
+    },
+    "hieu_chinh_binh_nguyen": {
+        "label": "Hiệu chỉnh bình nguyên (mg)",
+        "name_en": "Asymptotic Plateau Adjustment",
+        "unit": "mg",
+        "meaning": "Lượng chênh lệch điều chỉnh để đưa đường cong tích lũy về trạng thái bình nguyên ổn định sau khi quá trình hấp thu sinh học trong đường tiêu hóa đã kết thúc.",
+        "guidance": "Giúp triệt tiêu hiện tượng sụt lún hoặc tăng ảo do nhiễu đo lường nồng độ ở pha thải trừ cuối.",
+        "short_help": "Lượng điều chỉnh để ổn định trạng thái bình nguyên hấp thu (mg).",
+    },
+    "v_elim": {
+        "label": "Tốc độ thải trừ v_elim (mg/h)",
+        "name_en": "Nonlinear Elimination Rate (Michaelis-Menten)",
+        "unit": "mg/h",
+        "meaning": "Tốc độ đào thải thuốc theo động học bão hòa Michaelis-Menten: v_elim = (Vmax · C) / (Km + C).",
+        "guidance": "Thay thế cho tốc độ đào thải bậc 1 tuyến tính k10·Vc·C đối với các thuốc có chuyển hóa bão hòa.",
+        "short_help": "Tốc độ thải trừ phi tuyến Michaelis-Menten: (Vmax·C)/(Km+C) (mg/h).",
+    },
 
     # --- PHÂN HỆ 3: HÒA TAN IN VITRO ---
     "pct_diss": {
@@ -977,6 +1001,9 @@ def find_glossary_entry(column_or_term: str) -> Optional[Dict[str, str]]:
         (r"mrt_oral|mrt oral", "mrt_oral"),
         (r"sinh kha dung|bioavail|\bf\b", "sinh_kha_dung_f"),
         (r"f_abs|pct_f_abs|%f_abs", "pct_f_abs"),
+        (r"a_abs.*hieu chinh", "a_abs_hieu_chinh"),
+        (r"hieu chinh binh nguyen", "hieu_chinh_binh_nguyen"),
+        (r"v_elim|thai tru.*michaelis", "v_elim"),
         (r"r_in|toc do hap thu", "r_in"),
         (r"hoa tan|dissolution|f_diss|pct_diss", "pct_diss"),
         (r"f_inf|cuc dai", "f_inf"),

@@ -918,8 +918,9 @@ def generate_word_report_bytes() -> bytes:
     )
     _add_p(
         doc,
-        f"Hệ thống so sánh đồng thời 3 phương pháp giải chập: Wagner-Nelson (1 ngăn), Loo-Riegelman (2 ngăn - công thức Proost 1985) "
-        f"và Numerical Deconvolution (Phương trình Volterra kết hợp điều chuẩn Tikhonov). "
+        f"Hệ thống so sánh đồng thời 4 phương pháp giải chập: Wagner-Nelson (1 ngăn cổ điển), "
+        f"Wagner-Nelson hiệu chỉnh (Modified W-N: F.A.T./Bình nguyên, 2 ngăn vi mô, Michaelis-Menten), "
+        f"Loo-Riegelman (2 ngăn - công thức Proost 1985) và Numerical Deconvolution (Phương trình Volterra kết hợp điều chuẩn Tikhonov). "
         f"Phương pháp được chọn truyền sang Phân hệ 4 (IVIVC) là: **{st.session_state.get('selected_deconv_method', 'Loo-Riegelman')}**."
     )
 
@@ -1017,13 +1018,13 @@ def generate_word_report_bytes() -> bytes:
         "Sai số dự đoán phần trăm (%PE) đối với C_max và AUC được tính theo công thức: %PE = |Obs - Pred| / Obs × 100%.\n"
         "• Thẩm định Nội (Internal Predictability): Sai số dự đoán trung bình chung (Overall Mean %PE) đối với C_max và AUC phải ≤ 10.0%, "
         "và sai số của từng công thức cá biệt không được vượt quá 15.0%.\n"
-        "• Thẩm định Ngoại (External Predictability): Áp dụng cho các công thức ngoài tập huấn luyện, yêu cầu Overall Mean %PE ≤ 10.0%."
+        "• Thẩm định Ngoại (External Predictability): Đánh giá riêng PE của Cmax và AUC cho mỗi công thức ngoài tập hiệu chuẩn. Cả hai ≤10% được xếp đạt, trên 10% đến 20% cần thêm dữ liệu, trên 20% thường cho thấy dự đoán chưa phù hợp."
     )
 
     int_val = st.session_state.get("validation_internal_stage")
     ext_val = st.session_state.get("validation_external_stage")
     if int_val is not None:
-        int_status = "ĐẠT (PASS)" if int_val.get("overall_pass", False) else "KHÔNG ĐẠT (FAIL)"
+        int_status = "CHƯA ĐỦ DỮ LIỆU" if not int_val.get("complete", True) else "ĐẠT (PASS)" if int_val.get("overall_pass", False) else "KHÔNG ĐẠT (FAIL)"
         int_overall_pe = float(int_val.get("overall_mean_PE", (int_val.get("mean_PE_Cmax", 0.0) + int_val.get("mean_PE_AUC", 0.0)) / 2.0))
         int_bias = float(int_val.get("overall_mean_signed_PE", 0.0))
 
@@ -1044,7 +1045,7 @@ def generate_word_report_bytes() -> bytes:
             _add_p(
                 doc,
                 f"KẾT LUẬN THẨM ĐỊNH NGOẠI: {ext_val.get('conclusion_vi', '—')} | "
-                f"Overall Mean %PE = **{ext_overall_pe:.2f}%** (FDA ≤ 10.0%) | Bias = **{ext_bias:+.2f}%** | "
+                f"Overall Mean %PE = **{ext_overall_pe:.2f}%** | Bias = **{ext_bias:+.2f}%** | "
                 f"Mean %PE (Cmax) = {ext_val.get('mean_PE_Cmax', 0.0):.2f}% | Mean %PE (AUC) = {ext_val.get('mean_PE_AUC', 0.0):.2f}%.",
                 bold_prefix="Kết luận Thẩm định Ngoại:"
             )
@@ -1073,7 +1074,7 @@ def generate_word_report_bytes() -> bytes:
     ss_stage = st.session_state.get("tab6_safe_space_stage")
     md_stage = st.session_state.get("tab6_multi_dose_stage")
     if md_stage is not None and "ss_table" in md_stage:
-        _add_df_table(doc, md_stage["ss_table"], caption="Bảng 6.1: Thông số Dược động học Đa liều ở Trạng thái Cân bằng (Steady-State)")
+        _add_df_table(doc, md_stage["ss_table"], caption="Bảng 6.1: Thông số dược động học khoảng liều cuối")
 
     if ss_stage is not None and "spec_summary_df" in ss_stage:
         _add_df_table(doc, ss_stage["spec_summary_df"], caption="Bảng 6.2: Biên Tiêu chuẩn Hòa tan Xuất xưởng và Đánh giá Chênh lệch Nồng độ (Safe Space)")

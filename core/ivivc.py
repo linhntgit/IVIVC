@@ -419,7 +419,7 @@ def fit_level_a_models(x: np.ndarray, y: np.ndarray) -> Dict[str, Any]:
         coefs3 = np.polyfit(x, y, 3)
         b3, b2, b1, b0 = float(coefs3[0]), float(coefs3[1]), float(coefs3[2]), float(coefs3[3])
         txt3 = f"Y = {b0:.3f} + {b1:.4f}·X + ({b2:.5f})·X² + ({b3:.6f})·X³"
-        lat3 = rf"\%F_{{abs}} = {b0:.3f} + {b1:.4f}\cdot X + ({b2:.5f})\cdot X^2 + ({b3:.6f})\cdot X^3"
+        lat3 = rf"\%F_{{abs}} = {b0:.3f} + {b1:.4f}\cdot \%F_{{diss}} + ({b2:.5f})\cdot \%F_{{diss}}^2 + ({b3:.6f})\cdot \%F_{{diss}}^3"
         models[LEVEL_A_MODEL_NAMES[2]] = _build_nonlinear_model_result(
             model_name=LEVEL_A_MODEL_NAMES[2],
             model_code="cubic",
@@ -649,6 +649,41 @@ def invert_levy_scaling(
     return np.maximum((t_vivo - fallback_a) / max(fallback_b, 1e-4), 0.0)
 
 
+def _to_latex_symbol(symbol: str) -> str:
+    """
+    Chuyển đổi chuỗi tên biến thành ký hiệu LaTeX chuẩn xác để hiển thị toán học qua st.latex (KaTeX).
+    Xử lý triệt để ký tự gạch dưới _, ký tự %, và định dạng đúng chỉ số trên/dưới.
+    """
+    s = str(symbol).strip()
+    if s == "MRT_oral":
+        return r"\mathrm{MRT}_{\mathrm{oral}}"
+    elif s == "MAT_vivo":
+        return r"\mathrm{MAT}_{\mathrm{vivo}}"
+    elif s == "MDT_vitro":
+        return r"\mathrm{MDT}_{\mathrm{vitro}}"
+    elif s == "Cmax":
+        return r"C_{\max}"
+    elif s == "AUC_0-t":
+        return r"\mathrm{AUC}_{0-t}"
+    elif s in ("AUC_0-∞", "AUC_0-inf"):
+        return r"\mathrm{AUC}_{0-\infty}"
+    elif s in ("%Fdiss", "%F_diss"):
+        return r"\%F_{\mathrm{diss}}"
+    elif s.startswith("%Fdiss(") and s.endswith(")"):
+        t_str = s[7:-1]
+        return rf"\%F_{{\mathrm{{diss}}}}({t_str})"
+    elif s in ("%Fabs", "%F_abs"):
+        return r"\%F_{\mathrm{abs}}"
+    elif "_" in s or "%" in s:
+        clean_s = s.replace("%", r"\%")
+        parts = clean_s.split("_", 1)
+        if len(parts) == 2:
+            return rf"\mathrm{{{parts[0]}}}_{{\mathrm{{{parts[1]}}}}}"
+        return rf"\mathrm{{{clean_s}}}"
+    else:
+        return rf"\mathrm{{{s}}}"
+
+
 def fit_level_bc_models(x: np.ndarray, y: np.ndarray, x_symbol: str = "X", y_symbol: str = "Y") -> Dict[str, Any]:
     """
     Khớp đồng thời 6 phương trình tương quan cho Mức B (Level B) và Mức C (Level C):
@@ -666,11 +701,14 @@ def fit_level_bc_models(x: np.ndarray, y: np.ndarray, x_symbol: str = "X", y_sym
     y = y[mask]
     n = len(x)
 
+    x_lat = _to_latex_symbol(x_symbol)
+    y_lat = _to_latex_symbol(y_symbol)
+
     models: Dict[str, Dict[str, Any]] = {}
     lin_res = linear_regression_with_ci(x, y)
     sign_l = "+" if lin_res["intercept"] >= 0 else "-"
     lin_res["formula_text"] = f"{y_symbol} = {lin_res['slope']:.4f}·{x_symbol} {sign_l} {abs(lin_res['intercept']):.4f}"
-    lin_res["formula_latex"] = rf"\text{{{y_symbol}}} = {lin_res['slope']:.4f}\cdot\text{{{x_symbol}}} {sign_l} {abs(lin_res['intercept']):.3f}"
+    lin_res["formula_latex"] = rf"{y_lat} = {lin_res['slope']:.4f}\cdot {x_lat} {sign_l} {abs(lin_res['intercept']):.3f}"
     models[LEVEL_BC_MODEL_NAMES[0]] = lin_res
 
     if n < 2 or np.allclose(x, x[0]):
@@ -701,7 +739,7 @@ def fit_level_bc_models(x: np.ndarray, y: np.ndarray, x_symbol: str = "X", y_sym
             x=x,
             y=y,
             formula_text=f"{y_symbol} = {a_p:.4f}·({x_symbol})^{b_p:.4f}",
-            formula_latex=rf"\text{{{y_symbol}}} = {a_p:.4f}\cdot(\text{{{x_symbol}}})^{{{b_p:.4f}}}",
+            formula_latex=rf"{y_lat} = {a_p:.4f}\cdot ({x_lat})^{{{b_p:.4f}}}",
         )
     except Exception:
         models[LEVEL_BC_MODEL_NAMES[1]] = dict(lin_res, model_name=LEVEL_BC_MODEL_NAMES[1])
@@ -720,7 +758,7 @@ def fit_level_bc_models(x: np.ndarray, y: np.ndarray, x_symbol: str = "X", y_sym
             x=x,
             y=y,
             formula_text=f"{y_symbol} = {b1_ln:.4f}·ln({x_symbol}) {sign_ln} {abs(b0_ln):.4f}",
-            formula_latex=rf"\text{{{y_symbol}}} = {b1_ln:.4f}\cdot\ln(\text{{{x_symbol}}}) {sign_ln} {abs(b0_ln):.3f}",
+            formula_latex=rf"{y_lat} = {b1_ln:.4f}\cdot\ln({x_lat}) {sign_ln} {abs(b0_ln):.3f}",
         )
     except Exception:
         models[LEVEL_BC_MODEL_NAMES[2]] = dict(lin_res, model_name=LEVEL_BC_MODEL_NAMES[2])
@@ -746,7 +784,7 @@ def fit_level_bc_models(x: np.ndarray, y: np.ndarray, x_symbol: str = "X", y_sym
             x=x,
             y=y,
             formula_text=f"{y_symbol} = {a_e:.4f}·e^({b_e:.4f}·{x_symbol})",
-            formula_latex=rf"\text{{{y_symbol}}} = {a_e:.4f}\cdot e^{{{b_e:.4f}\cdot\text{{{x_symbol}}}}}",
+            formula_latex=rf"{y_lat} = {a_e:.4f}\cdot e^{{{b_e:.4f}\cdot {x_lat}}}",
         )
     except Exception:
         models[LEVEL_BC_MODEL_NAMES[3]] = dict(lin_res, model_name=LEVEL_BC_MODEL_NAMES[3])
@@ -771,7 +809,7 @@ def fit_level_bc_models(x: np.ndarray, y: np.ndarray, x_symbol: str = "X", y_sym
             x=x,
             y=y,
             formula_text=f"{y_symbol} = ({vmax_m:.3f}·{x_symbol}) / ({km_m:.3f} + {x_symbol})",
-            formula_latex=rf"\text{{{y_symbol}}} = \frac{{{vmax_m:.3f}\cdot\text{{{x_symbol}}}}}{{{km_m:.3f} + \text{{{x_symbol}}}}}",
+            formula_latex=rf"{y_lat} = \frac{{{vmax_m:.3f}\cdot {x_lat}}}{{{km_m:.3f} + {x_lat}}}",
         )
     except Exception:
         models[LEVEL_BC_MODEL_NAMES[4]] = dict(lin_res, model_name=LEVEL_BC_MODEL_NAMES[4])
@@ -789,7 +827,7 @@ def fit_level_bc_models(x: np.ndarray, y: np.ndarray, x_symbol: str = "X", y_sym
                 x=x,
                 y=y,
                 formula_text=f"{y_symbol} = {b0:.3f} + {b1:.4f}·{x_symbol} + ({b2:.5f})·{x_symbol}²",
-                formula_latex=rf"\text{{{y_symbol}}} = {b0:.3f} + {b1:.4f}\cdot\text{{{x_symbol}}} + ({b2:.5f})\cdot\text{{{x_symbol}}}^2",
+                formula_latex=rf"{y_lat} = {b0:.3f} + {b1:.4f}\cdot {x_lat} + ({b2:.5f})\cdot ({x_lat})^2",
             )
         except Exception:
             models[LEVEL_BC_MODEL_NAMES[5]] = dict(lin_res, model_name=LEVEL_BC_MODEL_NAMES[5])
@@ -863,12 +901,13 @@ def build_levy_plot_and_level_a(
             f_abs_arr = dec_df["% Hấp thu In Vivo (%F_abs)"].to_numpy(dtype=float)
         f_abs_mono = np.maximum.accumulate(np.clip(f_abs_arr, 0.0, 100.0))
 
+        observed_times = np.asarray(diss_m.get("t_obs", []), dtype=float)
         for pct in percent_Targets:
             if np.max(f_abs_mono) < pct:
                 continue
             f_unique, idx_u = np.unique(f_abs_mono, return_index=True)
             t_unique = t_vivo_arr[idx_u]
-            if len(f_unique) < 2 or pct > f_unique[-1]:
+            if len(f_unique) < 2 or not f_unique[0] <= pct <= f_unique[-1]:
                 continue
             pchip_inv_vivo = PchipInterpolator(f_unique, t_unique)
             t_vivo_pct = float(max(0.0, pchip_inv_vivo(pct)))
@@ -880,6 +919,8 @@ def build_levy_plot_and_level_a(
                         "Công thức": form_name,
                         "Mức phần trăm (%)": f"{pct}%",
                         "Phần trăm số (%)": float(pct),
+                        "Ngoại suy thời gian in vitro": (bool(t_vitro_pct < observed_times.min() or t_vitro_pct > observed_times.max())
+                                                         if observed_times.size else None),
                         "t_vitro (h)": round(t_vitro_pct, 3),
                         "t_vivo (h)": round(t_vivo_pct, 3),
                         "Tỷ số t_vivo / t_vitro": round(t_vivo_pct / max(t_vitro_pct, 1e-3), 3),
@@ -1113,7 +1154,7 @@ def build_level_c_correlations(
         active_c = selected_level_c_model if selected_level_c_model in single_models else LEVEL_BC_MODEL_NAMES[0]
         single_reg = single_models[active_c]
     else:
-        single_reg = linear_regression_with_ci(np.array([20.0, 80.0]), np.array([1.0, 4.0]))
+        single_reg = linear_regression_with_ci(np.array([]), np.array([]))
         single_models = {m: dict(single_reg, model_name=m) for m in LEVEL_BC_MODEL_NAMES}
         single_models_df = _create_models_comparison_df(single_models)
         active_c = LEVEL_BC_MODEL_NAMES[0]
@@ -1155,6 +1196,8 @@ def build_level_c_correlations(
 
         mean_diss = float(np.mean(x_vals)) if len(x_vals) > 0 else 0.0
         stage_label = "Giai đoạn đầu (~25%)" if mean_diss < 40 else ("Giai đoạn giữa (~50%)" if mean_diss < 72 else "Giai đoạn cuối (≥80%)")
+        n_cmax = int(np.sum(np.isfinite(x_vals) & np.isfinite(cmax_vals)))
+        n_auc = int(np.sum(np.isfinite(x_vals) & np.isfinite(auct_vals)))
         multi_matrix_rows.append(
             {
                 "Mốc Thời gian t (h)": f"{t_pt:g} h",
@@ -1165,7 +1208,16 @@ def build_level_c_correlations(
                 "Phương trình với AUC_0-t": reg_auct["formula_text"],
                 "R² (AUC_0-t)": round(reg_auct["R2"], 4),
                 "R² (AUC_0-∞)": round(reg_aucinf["R2"], 4),
-                "Đánh giá Tương quan": "ĐẠT (R² ≥ 0.90)" if (reg_cmax["R2"] >= 0.90 and reg_auct["R2"] >= 0.90) else "YẾU (R² < 0.90)",
+                "Số công thức": len(x_vals),
+                "Số tham số Cmax": reg_cmax["n_params"],
+                "Bậc tự do dư Cmax": n_cmax - reg_cmax["n_params"],
+                "Bậc tự do dư AUC0-t": n_auc - reg_auct["n_params"],
+                "Miền % hòa tan": f"{min(x_vals):.2f}–{max(x_vals):.2f}" if x_vals else "—",
+                "Đánh giá Tương quan": (
+                    "Chưa đủ dữ liệu đánh giá sai số hồi quy"
+                    if n_cmax <= reg_cmax["n_params"] or n_auc <= reg_auct["n_params"] or len(set(x_vals)) < 2
+                    else "R² mô tả độ khớp trên tập hiệu chuẩn"
+                ),
             }
         )
 

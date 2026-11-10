@@ -75,6 +75,24 @@ class AuditRegression(unittest.TestCase):
         result = compute_nca_parameters([1, 2, 3, 4], [8, 4, 2, 1], is_iv=True)
         self.assertAlmostEqual(result['AUC_0_t'], 10.5)
 
+    def test_level_bc_latex_symbols_valid_katex(self):
+        from core.ivivc import fit_level_bc_models
+        x = np.array([10.0, 30.0, 60.0])
+        y = np.array([1.2, 3.4, 5.6])
+        res_b = fit_level_bc_models(x, y, x_symbol="MDT_vitro", y_symbol="MRT_oral")
+        for m_name, m_info in res_b["models"].items():
+            lat = m_info["formula_latex"]
+            self.assertNotIn(r"\text{MRT_oral}", lat)
+            self.assertIn(r"\mathrm{MRT}_{\mathrm{oral}}", lat)
+            self.assertIn(r"\mathrm{MDT}_{\mathrm{vitro}}", lat)
+
+        res_c = fit_level_bc_models(x, y, x_symbol="%Fdiss(4h)", y_symbol="Cmax")
+        for m_name, m_info in res_c["models"].items():
+            lat = m_info["formula_latex"]
+            self.assertNotIn(r"\text{%Fdiss(4h)}", lat)
+            self.assertIn(r"C_{\max}", lat)
+            self.assertIn(r"\%F_{\mathrm{diss}}", lat)
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -6,6 +6,7 @@ thông qua Tích chập Số học (Numerical Convolution) và Đánh giá Sai s
 import numpy as np
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
+import pandas as pd
 import streamlit as st
 from core.consistency import calculation
 
@@ -27,12 +28,13 @@ def ensure_tab5_validated() -> None:
     if locked_ivivc is None or locked_uir is None:
         return
     sel_forms = locked_ivivc["selected_formulations"]
-    diss_models_by_form = {f: st.session_state["locked_diss_models"][f] for f in sel_forms}
+    diss_models_by_form = {name: model for name, model in st.session_state.get("locked_diss_models", {}).items()
+                           if name in locked_ivivc.get("calibration_forms", sel_forms)}
 
     # Saved or cached project stages may contain results computed using the
     # old t=0 derivative rule. Recalculate them on first load after the fix.
     def _needs_new_absorption_calculation(stage):
-        return not isinstance(stage, dict) or stage.get("absorption_scheme") != "zero_origin_finite_volume_v1"
+        return not isinstance(stage, dict) or "complete" not in stage or stage.get("absorption_scheme") != "zero_origin_finite_volume_v1"
 
     if _needs_new_absorption_calculation(st.session_state.get("validation_internal_stage")):
         st.session_state["validation_internal_stage"] = run_internal_validation(
@@ -42,21 +44,24 @@ def ensure_tab5_validated() -> None:
             diss_models_by_form=diss_models_by_form,
             locked_ivivc=locked_ivivc,
             locked_uir_model=locked_uir,
+            lloq=st.session_state.get("oral_lloq", 0.0),
         )
 
-    # Đảm bảo cấu trúc từ điển đa công thức cho Thẩm định Ngoại luôn tồn tại (kể cả trên phiên đang mở)
-    if "df_ext_diss_dict" not in st.session_state or not st.session_state["df_ext_diss_dict"]:
-        ext_demo = get_demo_external_validation_data()
-        st.session_state["df_ext_diss_dict"] = ext_demo["df_ext_diss_dict"]
-        st.session_state["df_ext_plasma_dict"] = ext_demo["df_ext_plasma_dict"]
-        st.session_state["ext_val_doses_dict"] = ext_demo["ext_val_doses_dict"]
-        st.session_state["ext_selected_formulations"] = list(ext_demo["df_ext_diss_dict"].keys())
+    # An empty imported project must keep its own intended validation set.
+    diss = st.session_state.setdefault("df_ext_diss_dict", {})
+    plasma = st.session_state.setdefault("df_ext_plasma_dict", {})
+    st.session_state.setdefault("ext_val_doses_dict", {})
+    names = list(dict.fromkeys([*diss, *plasma, *st.session_state.get("ext_selected_formulations", [])]))
+    for name in names:
+        diss.setdefault(name, pd.DataFrame(columns=["Thời gian (h)", "% Hòa tan"]))
+        plasma.setdefault(name, pd.DataFrame(columns=["Thời gian (h)", "Nồng độ (mg/L)"]))
 
     ext_stage = st.session_state.get("validation_external_stage")
     if _needs_new_absorption_calculation(ext_stage):
         st.session_state["validation_external_stage"] = run_external_validation(
             locked_ivivc=locked_ivivc,
             locked_uir_model=locked_uir,
+            lloq=st.session_state.get("oral_lloq", 0.0),
             df_ext_diss_dict=st.session_state["df_ext_diss_dict"],
             df_ext_plasma_dict=st.session_state["df_ext_plasma_dict"],
             ext_val_doses_dict=st.session_state["ext_val_doses_dict"],
@@ -100,176 +105,7 @@ def render_tab5() -> None:
         "(đồng thời $\\text{Mean }\\%PE \\le 10\\%$ cho cả $C_{max}$ và $AUC_{0-t}$) VÀ **không có công thức đơn lẻ nào có $\\%PE > 15\\%$**."
     )
 
-    int_res = st.session_state.get("validation_internal_stage")
-    if int_res is None or not int_res.get("by_formulation"):
-        st.info("ℹ️ Chưa có đủ dữ liệu công thức đường uống để thẩm định nội. Vui lòng kiểm tra lại dữ liệu và mô hình ở Phân hệ 2 & 4.")
-        return
-    by_form = int_res["by_formulation"]
-    form_list = list(by_form.keys())
-    if any(fr.get("initial_dissolution_pct", 0.0) > 1.0 for fr in by_form.values()):
-        st.warning(
-            "Giá trị hòa tan quy đổi tại t=0 lớn hơn 1% (có thể do hàm Levy ngoại suy về thời gian âm). "
-            "Mô hình đã đặt lại gốc hấp thu về 0 để tránh xung số học; cần kiểm tra độ phù hợp Levy gần t=0."
-        )
-
-    overall_mean_val = float(int_res.get("overall_mean_PE", (int_res["mean_PE_Cmax"] + int_res["mean_PE_AUC"]) / 2.0))
-    overall_bias_val = float(int_res.get("overall_mean_signed_PE", 0.0))
-    max_indiv_val = max(int_res["max_PE_Cmax"], int_res["max_PE_AUC"])
-
-    ic1, ic2, ic3, ic4, ic5 = st.columns(5)
-    ic1.metric(
-        "%MAPE / Mean %PE (Cmax) [≤ 10%]",
-        f"{int_res['mean_PE_Cmax']:.2f}%",
-        f"Max cá biệt: {int_res['max_PE_Cmax']:.2f}% (≤ 15%)",
-    )
-    ic2.metric(
-        "%MAPE / Mean %PE (AUC_0-t) [≤ 10%]",
-        f"{int_res['mean_PE_AUC']:.2f}%",
-        f"Max cá biệt: {int_res['max_PE_AUC']:.2f}% (≤ 15%)",
-    )
-    ic3.metric(
-        "🎯 Sai số TB Chung [≤ 10%]",
-        f"{overall_mean_val:.2f}%",
-        f"Bias (MPE): {overall_bias_val:+.2f}%",
-    )
-    ic4.metric(
-        "Max %PE Cá biệt [≤ 15%]",
-        f"{max_indiv_val:.2f}%",
-        "Đạt ngưỡng ≤ 15%" if max_indiv_val <= 15.0 else "Vượt ngưỡng > 15%",
-    )
-    ic5.metric(
-        "Kết luận Thẩm định Nội (FDA)",
-        "ĐẠT (PASS)" if int_res["overall_pass"] else "KHÔNG ĐẠT (FAIL)",
-    )
-
-    if int_res["overall_pass"]:
-        st.success(
-            f"✅ **KẾT LUẬN THẨM ĐỊNH NỘI (FDA 1997): ĐẠT (PASS)** — "
-            f"Sai số dự đoán tuyệt đối trung bình chung (Overall Mean %PE) = **{overall_mean_val:.2f}% ≤ 10%** "
-            f"(Mean %PE Cmax = {int_res['mean_PE_Cmax']:.2f}% ≤ 10%, Mean %PE AUC = {int_res['mean_PE_AUC']:.2f}% ≤ 10%, "
-            f"Độ chệch trung bình Bias = {overall_bias_val:+.2f}%), "
-            f"và toàn bộ các công thức đơn lẻ đều có %PE ≤ 15% (Max cá biệt = {max_indiv_val:.2f}%). "
-            f"Mô hình IVIVC Mức A thỏa mãn hoàn toàn tiêu chuẩn thẩm định nội của FDA."
-        )
-    else:
-        st.error(
-            f"❌ **KẾT LUẬN THẨM ĐỊNH NỘI (FDA 1997): KHÔNG ĐẠT (FAIL)** — "
-            f"Sai số dự đoán vượt ngưỡng cho phép của FDA (1997): "
-            f"Overall Mean %PE = {overall_mean_val:.2f}% (ngưỡng ≤ 10%), "
-            f"Mean %PE Cmax = {int_res['mean_PE_Cmax']:.2f}%, Mean %PE AUC = {int_res['mean_PE_AUC']:.2f}%, "
-            f"hoặc có công thức cá biệt có %PE = {max_indiv_val:.2f}% > 15%."
-        )
-
-    t5_int_h1, t5_int_h2 = st.columns([0.72, 0.28], vertical_alignment="bottom")
-    with t5_int_h1:
-        st.markdown("##### 📋 Bảng Tổng hợp Sai số Dự đoán Thẩm định Nội (%PE)")
-    with t5_int_h2:
-        render_table_glossary_popover(
-            int_res["summary_df"].columns,
-            title="ℹ️ Chú thích Bảng Sai số Thẩm định Nội (Internal %PE)",
-            button_label="ℹ️ Chú thích tiêu đề cột & %PE",
-            key="pop_tab5_int_sum",
-        )
-    st.dataframe(
-        int_res["summary_df"],
-        column_config=get_column_config(int_res["summary_df"].columns),
-        width="stretch",
-        hide_index=True,
-    )
-
-    fig_int = make_subplots(
-        rows=1,
-        cols=2,
-        subplot_titles=(
-            "1. Đối chiếu C_obs & C_pred (Tích chập - Thẩm định Nội)",
-            "2. Động học Tốc độ Hấp thu Dự đoán R_in,pred(t) [mg/h]",
-        ),
-        horizontal_spacing=0.12,
-    )
-    palette = ["#2563eb", "#059669", "#dc2626", "#9333ea", "#d97706"]
-    rgba_palette = [
-        "rgba(37, 99, 235, 0.12)",
-        "rgba(5, 150, 105, 0.12)",
-        "rgba(220, 38, 38, 0.12)",
-        "rgba(147, 51, 234, 0.12)",
-        "rgba(217, 119, 6, 0.12)",
-    ]
-    max_rin_51 = 10.0
-    for i, f_name in enumerate(form_list):
-        fr = by_form[f_name]
-        col_hex = palette[i % len(palette)]
-        col_rgba = rgba_palette[i % len(rgba_palette)]
-        cur_max = float(np.max(fr["R_in_grid"])) if len(fr["R_in_grid"]) > 0 else 0.0
-        if cur_max > max_rin_51:
-            max_rin_51 = cur_max
-
-        fig_int.add_trace(
-            go.Scatter(
-                x=fr["t_obs"],
-                y=fr["c_obs"],
-                mode="markers",
-                name=f"{f_name} (C_obs)",
-                legendgroup=f_name,
-                marker=dict(size=8, color=col_hex, symbol="circle"),
-                hovertemplate="<b>" + f_name + " (Obs)</b><br>Thời gian: %{x:.2f} h<br>Nồng độ: %{y:.3f} mg/L<extra></extra>",
-            ),
-            row=1,
-            col=1,
-        )
-        fig_int.add_trace(
-            go.Scatter(
-                x=fr["t_grid"],
-                y=fr["c_pred_grid"],
-                mode="lines",
-                name=f"{f_name} (C_pred)",
-                legendgroup=f_name,
-                line=dict(color=col_hex, width=2.5),
-                hovertemplate="<b>" + f_name + " (Pred)</b><br>Thời gian: %{x:.2f} h<br>Nồng độ: %{y:.3f} mg/L<extra></extra>",
-            ),
-            row=1,
-            col=1,
-        )
-        fig_int.add_trace(
-            go.Scatter(
-                x=fr["t_grid"],
-                y=fr["R_in_grid"],
-                mode="lines",
-                name=f"{f_name} (R_in)",
-                legendgroup=f_name,
-                line=dict(color=col_hex, width=2.2),
-                fill="tozeroy",
-                fillcolor=col_rgba,
-                hovertemplate="<b>" + f_name + " (R_in,pred)</b><br>Thời gian: %{x:.2f} h<br>Tốc độ hấp thu: %{y:.2f} mg/h<extra></extra>",
-            ),
-            row=1,
-            col=2,
-        )
-
-    fig_int.update_xaxes(title_text="Thời gian t_vivo (h)", row=1, col=1)
-    fig_int.update_yaxes(title_text="Nồng độ C_plasma (mg/L)", row=1, col=1, rangemode="tozero")
-    fig_int.update_xaxes(title_text="Thời gian t_vivo (h)", row=1, col=2)
-    fig_int.update_yaxes(
-        title_text="Tốc độ hấp thu R_in,pred (mg/h)",
-        row=1,
-        col=2,
-        range=[0, max_rin_51 * 1.18],
-    )
-    style_plotly_figure(fig_int, height=430, legend_y=-0.24, bottom_margin=88)
-    st.plotly_chart(fig_int, width="stretch")
-
-    with st.expander("🔍 Xem bảng tính chi tiết từng bước: Chuỗi Tích chập Dự đoán Nồng độ In Vivo (Thẩm định Nội - Hộp trắng Toán học)"):
-        sel_wb_int = st.selectbox(
-            "Chọn công thức để xem các bước tính tích chập tại từng thời điểm lấy mẫu:",
-            options=form_list,
-            key="ui_tab5_wb_int",
-            help="Chọn công thức nội kiểm để soi bảng tính tích chập từng bước.",
-        )
-        st.dataframe(
-            by_form[sel_wb_int]["step_df"],
-            column_config=get_column_config(by_form[sel_wb_int]["step_df"].columns),
-            width="stretch",
-            hide_index=True,
-        )
+    _render_internal_results()
 
     st.divider()
 
@@ -277,7 +113,7 @@ def render_tab5() -> None:
     st.markdown("### 🧪 Phần 5.2: Thẩm định Ngoại (External Predictability - Các Công thức / Lô Kiểm định Độc lập)")
     st.caption(
         "Hỗ trợ nhập và thẩm định đồng thời **một hoặc nhiều công thức / lô thuốc độc lập** không tham gia xây dựng IVIVC. "
-        "Tiêu chuẩn FDA (1997): **Sai số dự đoán tuyệt đối trung bình chung (Overall Mean %PE) ≤ 10%** và từng công thức ngoại: "
+        "Đánh giá riêng PE của Cmax và AUC cho từng công thức ngoại. "
         "**%PE ≤ 10% (ĐẠT)** | **10% < %PE ≤ 20% (CHƯA KẾT LUẬN ĐƯỢC)** | **%PE > 20% (KHÔNG ĐẠT)**."
     )
 
@@ -291,9 +127,8 @@ def render_tab5() -> None:
             if st.button("➕ Thêm công thức kiểm định ngoại", key="btn_add_ext_form_tab5", help="Thêm công thức kiểm định ngoại mới vào dự án."):
                 clean_name = new_ext_name.strip()
                 if clean_name and clean_name not in st.session_state["df_ext_diss_dict"]:
-                    first_k = all_ext_forms[0]
-                    st.session_state["df_ext_diss_dict"][clean_name] = st.session_state["df_ext_diss_dict"][first_k].copy()
-                    st.session_state["df_ext_plasma_dict"][clean_name] = st.session_state["df_ext_plasma_dict"][first_k].copy()
+                    st.session_state["df_ext_diss_dict"][clean_name] = pd.DataFrame(columns=["Thời gian (h)", "% Hòa tan"])
+                    st.session_state["df_ext_plasma_dict"][clean_name] = pd.DataFrame(columns=["Thời gian (h)", "Nồng độ (mg/L)"])
                     st.session_state["ext_val_doses_dict"][clean_name] = 100.0
                     cur_sel = list(st.session_state.get("ext_selected_formulations", all_ext_forms))
                     if clean_name not in cur_sel:
@@ -332,8 +167,6 @@ def render_tab5() -> None:
 
     all_ext_forms = list(st.session_state["df_ext_diss_dict"].keys())
     cur_sel_ext = [f for f in st.session_state.get("ext_selected_formulations", all_ext_forms) if f in all_ext_forms]
-    if not cur_sel_ext:
-        cur_sel_ext = list(all_ext_forms)
 
     ex_cfg1, ex_cfg2 = st.columns([2.6, 1.0], vertical_alignment="bottom")
     with ex_cfg1:
@@ -344,8 +177,6 @@ def render_tab5() -> None:
             key="ui_tab5_multiselect_ext",
             help="Chọn các công thức hoặc lô độc lập (không tham gia xây dựng mô hình) để thẩm định năng lực ngoại suy (External Predictability) theo FDA 1997.",
         )
-        if not chosen_ext_forms:
-            chosen_ext_forms = list(all_ext_forms)
         if chosen_ext_forms != st.session_state.get("ext_selected_formulations"):
             st.session_state["ext_selected_formulations"] = chosen_ext_forms
             st.session_state["validation_external_stage"] = None
@@ -360,7 +191,7 @@ def render_tab5() -> None:
 
     with ext_left:
         st.markdown("#### 📋 Bảng dữ liệu Hòa tan & C_plasma theo từng Công thức Ngoại")
-        ext_tabs = st.tabs(all_ext_forms)
+        ext_tabs = st.tabs(all_ext_forms) if all_ext_forms else []
         for idx_e, ext_name in enumerate(all_ext_forms):
             with ext_tabs[idx_e]:
                 cur_d = float(st.session_state["ext_val_doses_dict"].get(ext_name, 100.0))
@@ -420,6 +251,8 @@ def render_tab5() -> None:
 
     ensure_tab5_validated()
     ext_res = st.session_state.get("validation_external_stage")
+    if ext_res and ext_res.get("excluded") and not ext_res.get("by_formulation"):
+        st.dataframe(ext_res["summary_df"], hide_index=True)
     ext_by_form = ext_res["by_formulation"] if ext_res else {}
     ext_form_list = list(ext_by_form.keys())
 
@@ -560,12 +393,12 @@ def render_tab5() -> None:
             "Kết luận Thẩm định Ngoại (FDA)",
             "ĐẠT (PASS)"
             if ext_res["status_code"] == "PASS"
-            else ("CHƯA KẾT LUẬN (10–20%)" if ext_res["status_code"] == "INCONCLUSIVE" else "KHÔNG ĐẠT (FAIL)"),
+            else "CHƯA ĐỦ DỮ LIỆU" if ext_res["status_code"] == "INCOMPLETE" else ("CHƯA KẾT LUẬN (10–20%)" if ext_res["status_code"] == "INCONCLUSIVE" else "KHÔNG ĐẠT (FAIL)"),
         )
 
         if ext_res["status_code"] == "PASS":
             st.success(f"✅ **KẾT LUẬN THẨM ĐỊNH NGOẠI (FDA 1997):** {ext_res['conclusion_vi']}")
-        elif ext_res["status_code"] == "INCONCLUSIVE":
+        elif ext_res["status_code"] in ("INCONCLUSIVE", "INCOMPLETE"):
             st.warning(f"⚠️ **KẾT LUẬN THẨM ĐỊNH NGOẠI (FDA 1997):** {ext_res['conclusion_vi']}")
         else:
             st.error(f"❌ **KẾT LUẬN THẨM ĐỊNH NGOẠI (FDA 1997):** {ext_res['conclusion_vi']}")
@@ -595,3 +428,180 @@ def render_tab5() -> None:
                 )
     else:
         st.info("ℹ️ " + (ext_res.get("conclusion_vi") if ext_res else "Chưa có dữ liệu công thức kiểm định ngoại."))
+
+
+def _render_internal_results() -> None:
+    int_res = st.session_state.get("validation_internal_stage")
+    if int_res is None or not int_res.get("by_formulation"):
+        if int_res and int_res.get("excluded"):
+            st.dataframe(int_res["summary_df"], hide_index=True)
+        st.info("ℹ️ Chưa có đủ dữ liệu công thức đường uống để thẩm định nội. Vui lòng kiểm tra lại dữ liệu và mô hình ở Phân hệ 2 & 4.")
+        return
+    by_form = int_res["by_formulation"]
+    form_list = list(by_form.keys())
+    if any(fr.get("initial_dissolution_pct", 0.0) > 1.0 for fr in by_form.values()):
+        st.warning(
+            "Giá trị hòa tan quy đổi tại t=0 lớn hơn 1% (có thể do hàm Levy ngoại suy về thời gian âm). "
+            "Mô hình đã đặt lại gốc hấp thu về 0 để tránh xung số học; cần kiểm tra độ phù hợp Levy gần t=0."
+        )
+
+    overall_mean_val = float(int_res.get("overall_mean_PE", (int_res["mean_PE_Cmax"] + int_res["mean_PE_AUC"]) / 2.0))
+    overall_bias_val = float(int_res.get("overall_mean_signed_PE", 0.0))
+    max_indiv_val = max(int_res["max_PE_Cmax"], int_res["max_PE_AUC"])
+
+    ic1, ic2, ic3, ic4, ic5 = st.columns(5)
+    ic1.metric(
+        "%MAPE / Mean %PE (Cmax) [≤ 10%]",
+        f"{int_res['mean_PE_Cmax']:.2f}%",
+        f"Max cá biệt: {int_res['max_PE_Cmax']:.2f}% (≤ 15%)",
+    )
+    ic2.metric(
+        "%MAPE / Mean %PE (AUC_0-t) [≤ 10%]",
+        f"{int_res['mean_PE_AUC']:.2f}%",
+        f"Max cá biệt: {int_res['max_PE_AUC']:.2f}% (≤ 15%)",
+    )
+    ic3.metric(
+        "🎯 Sai số TB Chung [≤ 10%]",
+        f"{overall_mean_val:.2f}%",
+        f"Bias (MPE): {overall_bias_val:+.2f}%",
+    )
+    ic4.metric(
+        "Max %PE Cá biệt [≤ 15%]",
+        f"{max_indiv_val:.2f}%",
+        "Đạt ngưỡng ≤ 15%" if max_indiv_val <= 15.0 else "Vượt ngưỡng > 15%",
+    )
+    ic5.metric(
+        "Kết luận Thẩm định Nội (FDA)",
+        "CHƯA ĐỦ DỮ LIỆU" if not int_res.get("complete", True) else "ĐẠT (PASS)" if int_res["overall_pass"] else "KHÔNG ĐẠT (FAIL)",
+    )
+
+    if not int_res.get("complete", True):
+        st.warning("Chưa đủ dữ liệu để kết luận cho toàn bộ công thức đã chọn.")
+    elif int_res["overall_pass"]:
+        st.success(
+            f"✅ **KẾT LUẬN THẨM ĐỊNH NỘI (FDA 1997): ĐẠT (PASS)** — "
+            f"Sai số dự đoán tuyệt đối trung bình chung (Overall Mean %PE) = **{overall_mean_val:.2f}% ≤ 10%** "
+            f"(Mean %PE Cmax = {int_res['mean_PE_Cmax']:.2f}% ≤ 10%, Mean %PE AUC = {int_res['mean_PE_AUC']:.2f}% ≤ 10%, "
+            f"Độ chệch trung bình Bias = {overall_bias_val:+.2f}%), "
+            f"và toàn bộ các công thức đơn lẻ đều có %PE ≤ 15% (Max cá biệt = {max_indiv_val:.2f}%). "
+            f"Mô hình IVIVC Mức A thỏa mãn hoàn toàn tiêu chuẩn thẩm định nội của FDA."
+        )
+    else:
+        st.error(
+            f"❌ **KẾT LUẬN THẨM ĐỊNH NỘI (FDA 1997): KHÔNG ĐẠT (FAIL)** — "
+            f"Sai số dự đoán vượt ngưỡng cho phép của FDA (1997): "
+            f"Overall Mean %PE = {overall_mean_val:.2f}% (ngưỡng ≤ 10%), "
+            f"Mean %PE Cmax = {int_res['mean_PE_Cmax']:.2f}%, Mean %PE AUC = {int_res['mean_PE_AUC']:.2f}%, "
+            f"hoặc có công thức cá biệt có %PE = {max_indiv_val:.2f}% > 15%."
+        )
+
+    t5_int_h1, t5_int_h2 = st.columns([0.72, 0.28], vertical_alignment="bottom")
+    with t5_int_h1:
+        st.markdown("##### 📋 Bảng Tổng hợp Sai số Dự đoán Thẩm định Nội (%PE)")
+    with t5_int_h2:
+        render_table_glossary_popover(
+            int_res["summary_df"].columns,
+            title="ℹ️ Chú thích Bảng Sai số Thẩm định Nội (Internal %PE)",
+            button_label="ℹ️ Chú thích tiêu đề cột & %PE",
+            key="pop_tab5_int_sum",
+        )
+    st.dataframe(
+        int_res["summary_df"],
+        column_config=get_column_config(int_res["summary_df"].columns),
+        width="stretch",
+        hide_index=True,
+    )
+
+    fig_int = make_subplots(
+        rows=1,
+        cols=2,
+        subplot_titles=(
+            "1. Đối chiếu C_obs & C_pred (Tích chập - Thẩm định Nội)",
+            "2. Động học Tốc độ Hấp thu Dự đoán R_in,pred(t) [mg/h]",
+        ),
+        horizontal_spacing=0.12,
+    )
+    palette = ["#2563eb", "#059669", "#dc2626", "#9333ea", "#d97706"]
+    rgba_palette = [
+        "rgba(37, 99, 235, 0.12)",
+        "rgba(5, 150, 105, 0.12)",
+        "rgba(220, 38, 38, 0.12)",
+        "rgba(147, 51, 234, 0.12)",
+        "rgba(217, 119, 6, 0.12)",
+    ]
+    max_rin_51 = 10.0
+    for i, f_name in enumerate(form_list):
+        fr = by_form[f_name]
+        col_hex = palette[i % len(palette)]
+        col_rgba = rgba_palette[i % len(rgba_palette)]
+        cur_max = float(np.max(fr["R_in_grid"])) if len(fr["R_in_grid"]) > 0 else 0.0
+        if cur_max > max_rin_51:
+            max_rin_51 = cur_max
+
+        fig_int.add_trace(
+            go.Scatter(
+                x=fr["t_obs"],
+                y=fr["c_obs"],
+                mode="markers",
+                name=f"{f_name} (C_obs)",
+                legendgroup=f_name,
+                marker=dict(size=8, color=col_hex, symbol="circle"),
+                hovertemplate="<b>" + f_name + " (Obs)</b><br>Thời gian: %{x:.2f} h<br>Nồng độ: %{y:.3f} mg/L<extra></extra>",
+            ),
+            row=1,
+            col=1,
+        )
+        fig_int.add_trace(
+            go.Scatter(
+                x=fr["t_grid"],
+                y=fr["c_pred_grid"],
+                mode="lines",
+                name=f"{f_name} (C_pred)",
+                legendgroup=f_name,
+                line=dict(color=col_hex, width=2.5),
+                hovertemplate="<b>" + f_name + " (Pred)</b><br>Thời gian: %{x:.2f} h<br>Nồng độ: %{y:.3f} mg/L<extra></extra>",
+            ),
+            row=1,
+            col=1,
+        )
+        fig_int.add_trace(
+            go.Scatter(
+                x=fr["t_grid"],
+                y=fr["R_in_grid"],
+                mode="lines",
+                name=f"{f_name} (R_in)",
+                legendgroup=f_name,
+                line=dict(color=col_hex, width=2.2),
+                fill="tozeroy",
+                fillcolor=col_rgba,
+                hovertemplate="<b>" + f_name + " (R_in,pred)</b><br>Thời gian: %{x:.2f} h<br>Tốc độ hấp thu: %{y:.2f} mg/h<extra></extra>",
+            ),
+            row=1,
+            col=2,
+        )
+
+    fig_int.update_xaxes(title_text="Thời gian t_vivo (h)", row=1, col=1)
+    fig_int.update_yaxes(title_text="Nồng độ C_plasma (mg/L)", row=1, col=1, rangemode="tozero")
+    fig_int.update_xaxes(title_text="Thời gian t_vivo (h)", row=1, col=2)
+    fig_int.update_yaxes(
+        title_text="Tốc độ hấp thu R_in,pred (mg/h)",
+        row=1,
+        col=2,
+        range=[0, max_rin_51 * 1.18],
+    )
+    style_plotly_figure(fig_int, height=430, legend_y=-0.24, bottom_margin=88)
+    st.plotly_chart(fig_int, width="stretch")
+
+    with st.expander("🔍 Xem bảng tính chi tiết từng bước: Chuỗi Tích chập Dự đoán Nồng độ In Vivo (Thẩm định Nội - Hộp trắng Toán học)"):
+        sel_wb_int = st.selectbox(
+            "Chọn công thức để xem các bước tính tích chập tại từng thời điểm lấy mẫu:",
+            options=form_list,
+            key="ui_tab5_wb_int",
+            help="Chọn công thức nội kiểm để soi bảng tính tích chập từng bước.",
+        )
+        st.dataframe(
+            by_form[sel_wb_int]["step_df"],
+            column_config=get_column_config(by_form[sel_wb_int]["step_df"].columns),
+            width="stretch",
+            hide_index=True,
+        )

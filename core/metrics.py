@@ -104,6 +104,7 @@ def compute_nca_parameters(
     n_terminal_points: int = 4,
     auto_lambda_z: bool = True,
     is_iv: bool = False,
+    lloq: float = 0.0,
 ) -> Dict[str, Any]:
     """
     Tính toán đầy đủ các thông số Phân tích Không ngăn (Non-Compartmental Analysis - NCA)
@@ -118,6 +119,16 @@ def compute_nca_parameters(
     order = np.argsort(t)
     t = t[order]
     c = np.maximum(c[order], 0.0)
+
+    if not np.isfinite(lloq) or lloq < 0:
+        raise ValueError("LLOQ phải hữu hạn và không âm.")
+    blq = (c < lloq) | (c == 0)
+    blq_times = t[blq].tolist()
+    c[blq] = 0.0
+    quantifiable = np.flatnonzero(~blq)
+    if quantifiable.size:
+        last = quantifiable[-1] + 1
+        t, c = t[:last], c[:last]
 
     # Only assume a zero predose concentration for oral data, never an IV bolus.
     if len(t) > 0 and t[0] > 0 and not is_iv:
@@ -264,6 +275,9 @@ def compute_nca_parameters(
         "Vz_F": vz_f,
         "F": f_abs_bioavail,
         "step_table": pd.DataFrame(step_rows),
+        "lloq": lloq,
+        "blq_times": blq_times,
+        "t_last": t_last if quantifiable.size else np.nan,
         "t_calc": t_calc,
         "c_calc": c_calc,
         "cum_auc": cum_auc,
@@ -337,6 +351,6 @@ def compute_percent_pe(obs: float, pred: float) -> float:
     Tính Sai số Dự đoán Phần trăm (%PE) theo hướng dẫn IVIVC của FDA (1997):
     %PE = |Obs - Pred| / Obs * 100%
     """
-    if obs is None or not np.isfinite(obs) or abs(obs) < 1e-12:
+    if obs is None or not np.isfinite(obs) or obs <= 0:
         return np.nan
     return float(abs(obs - pred) / abs(obs) * 100.0)

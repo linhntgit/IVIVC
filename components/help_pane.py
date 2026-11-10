@@ -1083,10 +1083,14 @@ def _render_tab2_help(is_fullscreen: bool = False) -> None:
   - **Mô hình 1 Ngăn Đường uống (Bateman Model):** Toàn bộ cơ thể xem như 1 ngăn $V_c$. Thuốc hấp thu bậc 1 ($k_a$) qua pha trễ $T_{lag}$, thải trừ bậc 1 ($k_{10}$). Đây là nền tảng lý thuyết của phương pháp giải chập **Wagner-Nelson (1963)**. Nếu thuốc có pha phân bố mô rõ rệt, việc giả định 1 ngăn sẽ làm ước lượng vọt tốc độ hấp thu đầu kỳ.
   - **Mô hình 2 Ngăn Đường uống:** Thuốc hấp thu bậc 1 vào ngăn trung tâm ($V_c$), phân bố thuận nghịch với ngăn ngoại vi ($V_p$) qua cặp hằng số $k_{12}, k_{21}$ và thải trừ qua $k_{10}$. Đồ thị sau đỉnh tách rõ pha phân bố $\alpha$ và pha thải trừ cuối $\beta$. Đây là nền tảng của phương pháp **Loo-Riegelman (1968) / Proost (1985)**.
   - **Mô hình 3 Ngăn Đường uống:** Thuốc hấp thu bậc 1 vào ngăn trung tâm, phân bố đồng thời sang ngăn ngoại vi nông ($V_{p1}$, cặp $k_{12}, k_{21}$) và ngăn ngoại vi sâu ($V_{p2}$, cặp $k_{13}, k_{31}$), thải trừ qua $k_{10}$. Mô hình tạo ra 3 pha động học: $\alpha$ (phân bố nhanh), $\beta$ (phân bố trung gian), và $\gamma$ (pha thải trừ cuối kéo dài do giải phóng chậm từ mô sâu/mỡ).
-- **So sánh Chuyên sâu 3 Trường phái Giải chập:**
-  1. **Wagner-Nelson (1963):** Giả định cơ thể là mô hình 1 ngăn. Ưu điểm là không bắt buộc phải có dữ liệu tiêm tĩnh mạch (có thể lấy $k_{10} \approx \lambda_z$ từ pha thải trừ cuối của đường uống). Tuy nhiên, nếu dược chất thực sự phân bố 2 hoặc 3 ngăn, việc bỏ qua lượng thuốc đi vào mô ngoại vi ($X_p/V_c$) sẽ làm **ước lượng quá cao (*overestimate*) tốc độ hấp thu ở giai đoạn đầu**.
-  2. **Loo-Riegelman (1968) / Proost (1985):** Bắt buộc phải có bộ hằng số vi mô ($k_{10}, k_{12}, k_{21}$) từ dữ liệu tĩnh mạch ở **Phân hệ 1**. Khắc phục triệt để sai số phân bố mô ngoại vi của Wagner-Nelson đối với thuốc 2 ngăn. Bản hiệu chỉnh của **Proost (1985)** dùng tích phân giải tích chính xác thay cho xấp xỉ Taylor bậc nhất của Loo-Riegelman gốc, loại bỏ sai số khi khoảng cách lấy mẫu máu $\Delta t$ thưa.
-  3. **Giải chập Số học (*Numerical Deconvolution*):** Là **phương pháp chuẩn vàng (*Gold Standard*) được US FDA (1997) và EMA khuyến nghị** vì không bị ràng buộc bởi giả thiết 1 hay 2 ngăn, làm việc trực tiếp với hàm đáp ứng xung đơn vị $c_{\delta}(t)$ bất kỳ (kể cả 3 ngăn).
+- **So sánh Chuyên sâu 4 Trường phái Giải chập:**
+  1. **Wagner-Nelson Cổ điển (1963):** Giả định cơ thể là mô hình 1 ngăn. Ưu điểm là không bắt buộc phải có dữ liệu tiêm tĩnh mạch (có thể lấy $k_{10} \approx \lambda_z$ từ pha thải trừ cuối của đường uống). Tuy nhiên, nếu dược chất thực sự phân bố 2 hoặc 3 ngăn, việc bỏ qua lượng thuốc đi vào mô ngoại vi ($X_p/V_c$) sẽ làm **ước lượng quá cao (*overestimate*) tốc độ hấp thu ở giai đoạn đầu**, đồng thời việc ép vô cùng $C_{last}/k_{10}$ dễ gây nhiễu trôi dạt ở pha cuối.
+  2. **Wagner-Nelson Hiệu chỉnh (*Modified Wagner-Nelson*):** Phiên bản cải tiến giải quyết triệt để các giới hạn của bản cổ điển thông qua 3 cơ chế:
+     - *Ổn định Bình nguyên & Thời gian Hấp thu Hữu hạn (F.A.T. — Macheras & Chryssafidis 2020):* Nhận diện điểm dừng hấp thu sinh học thực tế trong ruột ($t_{cutoff}$), loại bỏ sai số ngoại suy đuôi $C_{last}/k_{10}$, khóa tiệm cận bình nguyên vững chắc giúp $\%F_{abs}(t)$ đạt chuẩn 100% mượt mà.
+     - *Cân bằng Khối lượng 2 Ngăn (Wagner 1974):* Tích hợp thành phần phân bố mô sâu $X_p(t)/V_c$ (tính theo công thức giải tích Proost 1985), bù đắp lượng thuốc phân bố mô và giải quyết hiện tượng đánh giá thấp hấp thu đầu kỳ.
+     - *Thải trừ Phi tuyến Michaelis-Menten (Hayashi 2001):* Tích hợp tích phân số học phương trình bão hòa $(V_{max} \cdot C)/(K_m + C)$ cho các thuốc có chuyển hóa enzym gan hoặc thanh thải bão hòa qua trung gian thụ thể.
+  3. **Loo-Riegelman (1968) / Proost (1985):** Bắt buộc phải có bộ hằng số vi mô ($k_{10}, k_{12}, k_{21}$) từ dữ liệu tĩnh mạch ở **Phân hệ 1**. Khắc phục triệt để sai số phân bố mô ngoại vi của Wagner-Nelson đối với thuốc 2 ngăn. Bản hiệu chỉnh của **Proost (1985)** dùng tích phân giải tích chính xác thay cho xấp xỉ Taylor bậc nhất của Loo-Riegelman gốc, loại bỏ sai số khi khoảng cách lấy mẫu máu $\Delta t$ thưa.
+  4. **Giải chập Số học (*Numerical Deconvolution*):** Là **phương pháp chuẩn vàng (*Gold Standard*) được US FDA (1997) và EMA khuyến nghị** vì không bị ràng buộc bởi giả thiết 1 hay 2 ngăn, làm việc trực tiếp với hàm đáp ứng xung đơn vị $c_{\delta}(t)$ bất kỳ (kể cả 3 ngăn).
 - **Tại sao Giải chập Số học cần Điều chuẩn Tikhonov (*Tikhonov Regularization*)?**
   - Tích chập là phép làm trơn (*smoothing operator*), do đó phép giải chập ngược là một **bài toán ngược đặt không chỉnh (*ill-posed inverse problem*)**: sai số định lượng sinh học nhỏ ($\pm 2 - 5\%$) trên $C_{oral}(t)$ sẽ bị khuếch đại thành dao động răng cưa cực lớn trên $R_{in}(t)$. Tham số điều chuẩn $\lambda > 0$ phạt đạo hàm bậc hai ($\|\mathbf{D}\mathbf{r}\|_2^2$) kết hợp ràng buộc không âm ($R_{in}(t) \ge 0$) giúp thu được hồ sơ tốc độ hấp thu trơn tru và khả dĩ sinh lý.
 - **Sự khác biệt Sống còn giữa $\%F(t)$ và $\%F_{abs}(t)$ khi xây dựng IVIVC:**
@@ -1113,14 +1117,18 @@ def _render_tab2_help(is_fullscreen: bool = False) -> None:
 """
         )
 
-        st.markdown("**3. Phương pháp Giải chập Wagner-Nelson (*1-Compartment Mass Balance*, 1963):**")
+        st.markdown("**3. Phương pháp Giải chập Wagner-Nelson Cổ điển (*1-Compartment Mass Balance*, 1963):**")
         st.latex(r"\frac{A_{abs}(t)}{V_c} = C(t) + k_{10}\int_{0}^{t} C(\tau)\,d\tau \implies \%F_{abs}(t) = \frac{C(t) + k_{10} AUC_{0-t}}{k_{10} AUC_{0-\infty}} \times 100\%")
 
-        st.markdown("**4. Phương pháp Giải chập Loo-Riegelman (*2-Compartment Mass Balance*, 1968 — Công thức Chính xác Proost 1985):**")
+        st.markdown("**4. Phương pháp Giải chập Wagner-Nelson Hiệu chỉnh (*Modified Wagner-Nelson*):**")
+        st.latex(r"\text{F.A.T. / Bình nguyên: } A_{abs,\infty} = \max_{t_i}[V_c(C_i + k_{10}AUC_{0-t_i})] \implies \%F_{abs}(t) = \min\left(100\%, \; \frac{A_{abs}(t)}{A_{abs,\infty}} \times 100\%\right)")
+        st.latex(r"\text{2 Ngăn (Wagner 1974): } \frac{A_{abs}(t)}{V_c} = C(t) + \frac{X_p(t)}{V_c} + k_{10} AUC_{0-t} \quad ; \quad \text{Phi tuyến MM: } A_{abs}(t) = V_c C(t) + \int_0^t \frac{V_{max} C(\tau)}{K_m + C(\tau)} d\tau")
+
+        st.markdown("**5. Phương pháp Giải chập Loo-Riegelman (*2-Compartment Mass Balance*, 1968 — Công thức Chính xác Proost 1985):**")
         st.latex(r"\frac{A_{abs}(t)}{V_c} = C(t) + \frac{X_p(t)}{V_c} + k_{10}\int_{0}^{t} C(\tau)\,d\tau")
         st.latex(r"\left(\frac{X_p}{V_c}\right)_{t_i} = \left(\frac{X_p}{V_c}\right)_{t_{i-1}} e^{-k_{21}\Delta t} + \frac{k_{12}}{k_{21}} C_{i-1}\left(1 - e^{-k_{21}\Delta t}\right) + \frac{k_{12}}{k_{21}}\Delta C\left(1 - \frac{1 - e^{-k_{21}\Delta t}}{k_{21}\Delta t}\right)")
 
-        st.markdown("**5. Giải chập Số học (*Numerical Deconvolution* — Tích phân Volterra Loại 1 & Điều chuẩn Tikhonov):**")
+        st.markdown("**6. Giải chập Số học (*Numerical Deconvolution* — Tích phân Volterra Loại 1 & Điều chuẩn Tikhonov):**")
         st.latex(r"C_{oral}(t) = \int_{0}^{t} R_{in}(\tau) \cdot c_{\delta}(t - \tau)\,d\tau \quad \Longleftrightarrow \quad \hat{\mathbf{r}} = \arg\min_{\mathbf{r} \ge 0} \left\{ \|\mathbf{C}_{obs} - \mathbf{U}\mathbf{r}\|_2^2 + \lambda \|\mathbf{D}\mathbf{r}\|_2^2 \right\}")
 
         st.markdown(
@@ -1463,6 +1471,8 @@ def _render_tab5_help(is_fullscreen: bool = False) -> None:
             m_auc = int_stage.get("mean_pe_auc")
             ov_pe = int_stage.get("overall_mean_pe")
             status_badge = "✅ **ĐẠT (PASS — FDA Criteria)**" if pass_flag else "❌ **CHƯA ĐẠT (FAIL — Vượt ngưỡng 10%/15%)**"
+            if not int_stage.get("complete", True):
+                status_badge = "Chưa đủ dữ liệu"
             metrics_line = []
             if isinstance(m_cmax, (int, float)):
                 metrics_line.append(f"Mean $\\%PE_{{Cmax}} = {m_cmax:.2f}\\%$")
@@ -1477,8 +1487,7 @@ def _render_tab5_help(is_fullscreen: bool = False) -> None:
             st.markdown("- **Thẩm định Nội (*Internal Predictability*):** ⏳ Chưa chạy thẩm định nội.")
 
         if isinstance(ext_stage, dict) and ext_stage:
-            ext_pass = ext_stage.get("overall_pass")
-            ext_txt = "✅ ĐẠT ($\\le 10\\%$)" if ext_pass is True else ("⚠️ CHƯA KẾT LUẬN / KHÔNG ĐẠT ($> 10\\%$)" if ext_pass is False else "Đã nạp dữ liệu thẩm định ngoại")
+            ext_txt = ext_stage.get("conclusion_vi", "Chưa đánh giá")
             st.markdown(f"- **Thẩm định Ngoại (*External Predictability*):** {ext_txt}")
         else:
             st.caption("- **Thẩm định Ngoại (*External Predictability*):** Chưa chạy (Bắt buộc nếu thuốc NTI, thẩm định nội không đạt hoặc chỉ xây dựng IVIVC từ 2 công thức).")
@@ -1616,7 +1625,7 @@ def _render_tab6_help(is_fullscreen: bool = False) -> None:
   - Chọn công thức tham chiếu đối chiếu lâm sàng và nhấn `⚡ Chạy Tích chập Dự đoán` để tạo đường cong nồng độ máu $C_{pred}(t)$ cùng các thông số $C_{max}, T_{max}, AUC$.
 - **Bước 2 — Cấu hình Mô phỏng Trạng thái Cân bằng Đa liều (Mục 6.2 - Superposition):**
   - Thiết lập chế độ liều:
-    - Khoảng cách liều $\tau$ (h) (ví dụ $\tau = 12\text{ h}$ hoặc $24\text{ h}$) và Tổng số liều mô phỏng $N_{doses}$ ($5 - 10$ liều để đạt trạng thái cân bằng).
+    - Khoảng cách liều $\tau$ (h) (ví dụ $\tau = 12\text{ h}$ hoặc $24\text{ h}$) và Tổng số liều mô phỏng $N_{doses}$ (kiểm tra hội tụ AUC và nồng độ cuối khoảng trong kết quả).
     - Liều nạp ban đầu $D_{load}$ (mg) và Liều duy trì định kỳ $D_{maint}$ (mg).
   - Nhập ngưỡng cửa sổ trị liệu: Nồng độ tối thiểu có hiệu quả $MEC$ và nồng độ tối thiểu gây độc $MTC$.
 - **Bước 3 — Đánh giá Dao động Nồng độ Đa liều:**
