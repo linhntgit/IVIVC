@@ -15,6 +15,13 @@ from core.consistency import calculation
 
 from components.persistent_data_editor import render_persistent_editor
 from components.plot_utils import style_plotly_figure
+from components.tab2_help_content import (
+    render_tab2_contextual_quick_bar,
+    render_tab2_deconv_contextual_popover,
+    render_tab2_input_contextual_popover,
+    render_tab2_nca_contextual_popover,
+    render_tab2_whitebox_contextual_guide,
+)
 from components.table_glossary import get_column_config, render_table_glossary_popover
 from core.deconvolution import run_all_deconvolutions_for_formulation
 from core.metrics import compute_nca_parameters
@@ -160,6 +167,7 @@ def render_tab2() -> None:
         f"$k_{{12}} = {pk_iv['k12']:.4f}\\text{{ h}}^{{-1}}$, $k_{{21}} = {pk_iv['k21']:.4f}\\text{{ h}}^{{-1}}$, "
         f"$AUC_{{0-\\infty,IV}} = {pk_iv['AUC_0_inf']:.2f}\\text{{ mg}}\\cdot\\text{{h/L}}$."
     )
+    render_tab2_contextual_quick_bar()
 
     with st.expander("⚙️ Quản lý Danh sách Công thức Thuốc (Thêm / Xóa Công thức)", expanded=False):
         m_col1, m_col2, m_col3 = st.columns([1.4, 1.4, 1.0], vertical_alignment="bottom")
@@ -208,16 +216,17 @@ def render_tab2() -> None:
 
     with in_col:
         st.markdown(r"#### 📋 Bảng dữ liệu $C_{\mathrm{plasma}}(t)$ theo từng Công thức")
+        render_tab2_input_contextual_popover()
         form_tabs = st.tabs(form_names)
         for idx, f_name in enumerate(form_names):
             with form_tabs[idx]:
                 d_val = st.number_input(
-                    f"Liều uống D_oral (mg) - {f_name}:",
+                    rf"Liều uống $D_{{\text{{oral}}}}$ (mg) - {f_name}:",
                     min_value=0.1,
                     value=float(st.session_state["oral_doses_dict"].get(f_name, 100.0)),
                     step=10.0,
                     key=f"ui_tab2_dose_{f_name}",
-                    help=f"Liều dùng đường uống D_oral của [{f_name}] (mg). Dùng để tính sinh khả dụng tuyệt đối F và chuẩn hóa % lượng thuốc hấp thu in vivo.",
+                    help=rf"Liều dùng đường uống $D_{{\text{{oral}}}}$ của [{f_name}] (mg). Dùng để tính sinh khả dụng tuyệt đối $F$ và chuẩn hóa % lượng thuốc hấp thu *in vivo*.",
                 )
                 st.session_state["oral_doses_dict"][f_name] = float(d_val)
 
@@ -293,8 +302,8 @@ def render_tab2() -> None:
             fig_oral.update_yaxes(type="log", row=1, col=2)
             fig_oral.update_xaxes(title_text="Thời gian (h)", row=1, col=1)
             fig_oral.update_xaxes(title_text="Thời gian (h)", row=1, col=2)
-            fig_oral.update_yaxes(title_text="C_plasma (mg/L)", row=1, col=1)
-            fig_oral.update_yaxes(title_text="log10 C_plasma (mg/L)", row=1, col=2)
+            fig_oral.update_yaxes(title_text="C<sub>plasma</sub> (mg/L)", row=1, col=1)
+            fig_oral.update_yaxes(title_text="log<sub>10</sub> C<sub>plasma</sub> (mg/L)", row=1, col=2)
             style_plotly_figure(fig_oral, height=400, legend_y=-0.22, bottom_margin=72)
             st.plotly_chart(fig_oral, width="stretch")
 
@@ -312,7 +321,7 @@ def render_tab2() -> None:
 
     # --- PHẦN 2.1: PHÂN TÍCH KHÔNG NGĂN (NCA) & MÔ HÌNH HÓA NGĂN ĐƯỜNG UỐNG ---
     nca_summary_df = nca_stage["summary_df"]
-    nca_hdr1, nca_hdr2 = st.columns([0.72, 0.28], vertical_alignment="bottom")
+    nca_hdr1, nca_hdr2, nca_hdr3 = st.columns([0.56, 0.24, 0.20], vertical_alignment="bottom")
     with nca_hdr1:
         st.markdown("### 📊 Phần 2.1: Phân tích Dược động học Không ngăn (NCA) & Mô hình Ngăn Đường uống")
     with nca_hdr2:
@@ -322,6 +331,8 @@ def render_tab2() -> None:
             button_label="ℹ️ Chú thích tiêu đề cột & thuật ngữ",
             key="pop_tab2_nca",
         )
+    with nca_hdr3:
+        render_tab2_nca_contextual_popover()
 
     st.dataframe(
         nca_summary_df.style.format(
@@ -345,16 +356,16 @@ def render_tab2() -> None:
         hide_index=True,
     )
 
-    with st.expander("🧪 Khớp Mô hình Dược động học Ngăn Đường uống (1, 2, 3 ngăn Hấp thu Bậc 1 ± T_lag)", expanded=False):
+    with st.expander(r"🧪 Khớp Mô hình Dược động học Ngăn Đường uống (1, 2, 3 ngăn Hấp thu Bậc 1 $\pm\ T_{\text{lag}}$)", expanded=False):
         oc1, oc2, oc3, oc4 = st.columns([1.3, 1.1, 0.9, 1.0], vertical_alignment="bottom")
         with oc1:
             sel_form_comp = st.selectbox("Chọn công thức:", options=form_names, key="ui_tab2_comp_form", help="Chọn công thức cần khớp mô hình ngăn đường uống.")
         with oc2:
             sel_n_comp_oral = st.selectbox("Số ngăn phân bố:", options=[1, 2, 3], index=1, format_func=lambda x: f"Mô hình {x} ngăn hấp thu bậc 1", key="ui_tab2_oral_ncomp", help="Số ngăn phân bố cho mô hình đường uống (1, 2 hoặc 3 ngăn có hấp thu bậc 1).")
         with oc3:
-            use_tlag_oral = st.checkbox("Có thời gian trễ hấp thu (T_lag)", value=True, key="ui_tab2_oral_tlag", help="Thời gian trễ hấp thu T_lag (h). Khoảng thời gian từ lúc uống đến khi thuốc bắt đầu xuất hiện trong máu.")
+            use_tlag_oral = st.checkbox(r"Có thời gian trễ hấp thu ($T_{\text{lag}}$)", value=True, key="ui_tab2_oral_tlag", help=r"Thời gian trễ hấp thu $T_{\text{lag}}$ (h). Khoảng thời gian từ lúc uống đến khi thuốc bắt đầu xuất hiện trong máu.")
         with oc4:
-            run_oral_fit = st.button("Khớp Mô hình Ngăn", key="btn_fit_oral_comp", type="secondary", width="stretch", help="Khớp mô hình ngăn đường uống để ước lượng hằng số tốc độ hấp thu ka và thời gian trễ Tlag.")
+            run_oral_fit = st.button("Khớp Mô hình Ngăn", key="btn_fit_oral_comp", type="secondary", width="stretch", help=r"Khớp mô hình ngăn đường uống để ước lượng hằng số tốc độ hấp thu $k_a$ và thời gian trễ $T_{\text{lag}}$.")
 
         df_target = st.session_state["df_oral_dict"].get(sel_form_comp)
         if df_target is None or len(df_target.dropna()) < 4:
@@ -374,10 +385,10 @@ def render_tab2() -> None:
             if o_fit:
                 og = o_fit["gof"]
                 m1, m2, m3, m4, m5 = st.columns(5)
-                m1.metric("Hằng số hấp thu k_a", f"{o_fit['ka']:.4f} h⁻¹")
-                m2.metric("Thời gian trễ hấp thu T_lag", f"{o_fit['Tlag']:.3f} h")
-                m3.metric("Hệ số xác định R²", f"{og['R2']:.4f}")
-                m4.metric("R² hiệu chỉnh", f"{og['R2_adj']:.4f}")
+                m1.metric("Hằng số hấp thu $k_a$", f"{o_fit['ka']:.4f} h⁻¹")
+                m2.metric(r"Thời gian trễ hấp thu $T_{\text{lag}}$", f"{o_fit['Tlag']:.3f} h")
+                m3.metric("Hệ số xác định $R^2$", f"{og['R2']:.4f}")
+                m4.metric(r"$R^2$ hiệu chỉnh", f"{og['R2_adj']:.4f}")
                 m5.metric("Tiêu chuẩn AIC", f"{og['AIC']:.2f}")
 
                 fig_ofit = go.Figure()
@@ -391,7 +402,11 @@ def render_tab2() -> None:
     st.divider()
 
     # --- PHẦN 2.2: GIẢI CHẬP (DECONVOLUTION) XÁC ĐỊNH ĐỘNG HỌC HẤP THU IN VIVO ---
-    st.markdown("### 🔄 Phần 2.2: Giải chập (Deconvolution) Xác định Động học Hấp thu In Vivo")
+    d_hdr1, d_hdr2 = st.columns([0.65, 0.35], vertical_alignment="bottom")
+    with d_hdr1:
+        st.markdown("### 🔄 Phần 2.2: Giải chập (Deconvolution) Xác định Động học Hấp thu In Vivo")
+    with d_hdr2:
+        render_tab2_deconv_contextual_popover()
     st.caption(
         "So sánh đồng thời 4 phương pháp: **Wagner-Nelson** (1 ngăn), **Wagner-Nelson hiệu chỉnh** (Modified W-N), "
         "**Loo-Riegelman** (2 ngăn - công thức hình thang chính xác Proost 1985), "
@@ -407,20 +422,20 @@ def render_tab2() -> None:
             options=DECONV_METHODS,
             index=dm_idx,
             key="ui_tab2_deconv_method",
-            help="Phương pháp giải chập chính thức để suy ra phân số hấp thu in vivo %F_abs(t) truyền sang xây dựng IVIVC ở Phân hệ 4: Loo-Riegelman (2 ngăn), Volterra-Tikhonov (giải chập số học), Wagner-Nelson (1 ngăn), hoặc Wagner-Nelson hiệu chỉnh (Modified W-N).",
+            help=r"Phương pháp giải chập chính thức để suy ra phân số hấp thu *in vivo* $\%F_{\text{abs}}(t)$ truyền sang xây dựng IVIVC ở Phân hệ 4: Loo-Riegelman (2 ngăn), Volterra-Tikhonov (giải chập số học), Wagner-Nelson (1 ngăn), hoặc Wagner-Nelson hiệu chỉnh (Modified W-N).",
         )
         st.session_state["selected_deconv_method"] = sel_dm
         st.session_state["ivivc_deconv_source"] = sel_dm
 
     with dc2:
         tik_val = st.slider(
-            "Hệ số làm mượt Tikhonov (λ - Giải chập số học):",
+            r"Hệ số làm mượt Tikhonov ($\lambda$ - Giải chập số học):",
             min_value=0.0,
             max_value=0.20,
             value=float(st.session_state.get("deconv_tikhonov_lambda", 0.02)),
             step=0.01,
             key="ui_tab2_tikhonov",
-            help="Hệ số làm mượt Tikhonov λ cho giải chập số học Volterra. Giúp triệt tiêu dao động giả tạo và chống tốc độ hấp thu âm do nhiễu số học.",
+            help=r"Hệ số làm mượt Tikhonov $\lambda$ cho giải chập số học Volterra. Giúp triệt tiêu dao động giả tạo và chống tốc độ hấp thu âm do nhiễu số học.",
         )
         if abs(tik_val - float(st.session_state.get("deconv_tikhonov_lambda", 0.02))) > 1e-6:
             st.session_state["deconv_tikhonov_lambda"] = float(tik_val)
@@ -454,7 +469,7 @@ def render_tab2() -> None:
                 index=sel_mode_idx,
                 format_func=lambda k: mode_opts[k],
                 key="ui_mod_wn_mode",
-                help="Chọn cơ chế hiệu chỉnh cho Wagner-Nelson: Ổn định bình nguyên F.A.T. (chống drift và khử ngoại suy đuôi), 2 ngăn vi mô (bổ sung Xp không cần IV), hoặc Thải trừ bão hòa Michaelis-Menten.",
+                help=r"Chọn cơ chế hiệu chỉnh cho Wagner-Nelson: Ổn định bình nguyên F.A.T. (chống drift và khử ngoại suy đuôi), 2 ngăn vi mô (bổ sung $X_p$ không cần IV), hoặc Thải trừ bão hòa Michaelis-Menten.",
             )
             if sel_mode != cur_mode:
                 st.session_state["mod_wn_mode"] = sel_mode
@@ -465,12 +480,12 @@ def render_tab2() -> None:
             if sel_mode == "michaelis_menten":
                 cur_vmax = float(st.session_state.get("mod_wn_vmax", 15.0))
                 val_vmax = st.number_input(
-                    "Tốc độ tối đa V_max (mg/h):",
+                    r"Tốc độ tối đa $V_{\max}$ (mg/h):",
                     min_value=0.1,
                     value=cur_vmax,
                     step=1.0,
                     key="ui_mod_wn_vmax",
-                    help="Tốc độ thải trừ tối đa của enzym/chuyển hóa V_max (mg/h).",
+                    help=r"Tốc độ thải trừ tối đa của enzym/chuyển hóa $V_{\max}$ (mg/h).",
                 )
                 if abs(val_vmax - cur_vmax) > 1e-4:
                     st.session_state["mod_wn_vmax"] = float(val_vmax)
@@ -483,12 +498,12 @@ def render_tab2() -> None:
             if sel_mode == "michaelis_menten":
                 cur_km = float(st.session_state.get("mod_wn_km", 2.0))
                 val_km = st.number_input(
-                    "Hằng số Michaelis K_m (mg/L):",
+                    "Hằng số Michaelis $K_m$ (mg/L):",
                     min_value=0.01,
                     value=cur_km,
                     step=0.1,
                     key="ui_mod_wn_km",
-                    help="Nồng độ tại đó tốc độ thải trừ đạt 1/2 V_max (mg/L).",
+                    help=r"Nồng độ tại đó tốc độ thải trừ đạt $1/2\,V_{\max}$ (mg/L).",
                 )
                 if abs(val_km - cur_km) > 1e-4:
                     st.session_state["mod_wn_km"] = float(val_km)
@@ -497,15 +512,15 @@ def render_tab2() -> None:
             elif sel_mode == "plateau_fat":
                 st.caption("🛡️ **Bộ lọc F.A.T.:** Tự động xác định thời điểm kết thúc hấp thu trong ống tiêu hóa và khóa bình nguyên tiệm cận 100%, khử hoàn toàn sai số ngoại suy đuôi.")
             elif sel_mode == "two_compartment_feathering":
-                st.caption("📐 **Bổ sung Mô sâu Xp:** Khôi phục lượng thuốc phân bố sang mô ngoại vi, loại bỏ hiện tượng đánh giá thấp hấp thu giai đoạn đầu.")
+                st.caption("📐 **Bổ sung Mô sâu $X_p$:** Khôi phục lượng thuốc phân bố sang mô ngoại vi, loại bỏ hiện tượng đánh giá thấp hấp thu giai đoạn đầu.")
 
     fig_dec_all = make_subplots(
         rows=1,
         cols=3,
         subplot_titles=(
             "1. %F(t) theo Liều (Tiệm cận F×100%)",
-            "2. %F_abs(t) Chuẩn hóa (Tiệm cận 100%)",
-            "3. Tốc độ Hấp thu R_in(t) [mg/h]",
+            "2. %F<sub>abs</sub>(t) Chuẩn hóa (Tiệm cận 100%)",
+            "3. Tốc độ Hấp thu R<sub>in</sub>(t) [mg/h]",
         ),
         horizontal_spacing=0.09,
     )
@@ -548,8 +563,8 @@ def render_tab2() -> None:
     fig_dec_all.update_xaxes(title_text="Thời gian (h)", row=1, col=2)
     fig_dec_all.update_xaxes(title_text="Thời gian (h)", row=1, col=3)
     fig_dec_all.update_yaxes(title_text="%F(t) (% Liều uống)", row=1, col=1)
-    fig_dec_all.update_yaxes(title_text="%F_abs(t) (%)", row=1, col=2)
-    fig_dec_all.update_yaxes(title_text="R_in(t) (mg/h)", row=1, col=3)
+    fig_dec_all.update_yaxes(title_text="%F<sub>abs</sub>(t) (%)", row=1, col=2)
+    fig_dec_all.update_yaxes(title_text="R<sub>in</sub>(t) (mg/h)", row=1, col=3)
     style_plotly_figure(fig_dec_all, height=390, legend_y=-0.22, bottom_margin=72)
     st.plotly_chart(fig_dec_all, width="stretch")
 
@@ -558,8 +573,8 @@ def render_tab2() -> None:
             rows=1,
             cols=2,
             subplot_titles=(
-                f"So sánh %F_abs(t) ({compare_form})",
-                f"So sánh Tốc độ Hấp thu R_in(t) ({compare_form})",
+                f"So sánh %F<sub>abs</sub>(t) ({compare_form})",
+                f"So sánh Tốc độ Hấp thu R<sub>in</sub>(t) ({compare_form})",
             ),
             horizontal_spacing=0.12,
         )
@@ -604,12 +619,13 @@ def render_tab2() -> None:
             )
         fig_cmp.update_xaxes(title_text="Thời gian (h)", row=1, col=1)
         fig_cmp.update_xaxes(title_text="Thời gian (h)", row=1, col=2)
-        fig_cmp.update_yaxes(title_text="%F_abs(t) (%)", row=1, col=1)
-        fig_cmp.update_yaxes(title_text="R_in(t) (mg/h)", row=1, col=2)
+        fig_cmp.update_yaxes(title_text="%F<sub>abs</sub>(t) (%)", row=1, col=1)
+        fig_cmp.update_yaxes(title_text="R<sub>in</sub>(t) (mg/h)", row=1, col=2)
         style_plotly_figure(fig_cmp, height=360, legend_y=-0.22, bottom_margin=72)
         st.plotly_chart(fig_cmp, width="stretch")
 
     with st.expander("🔍 Xem chi tiết các bước tính trung gian (Hộp trắng Toán học - Đối chiếu tính tay)"):
+        render_tab2_whitebox_contextual_guide()
         wb_col1, wb_col2 = st.columns(2)
         with wb_col1:
             wb_form = st.selectbox("Chọn công thức cần xem bảng trung gian:", options=active_deconv_forms, key="ui_tab2_wb_form", help="Chọn công thức để soi bảng tính chi tiết từng bước.")
@@ -623,6 +639,7 @@ def render_tab2() -> None:
                     "Bảng Giải chập Số học Volterra (C_tái tạo, R_in bậc thang, ΔA)",
                     "Bảng Diện tích Hình thang NCA (ΔAUC, ΔAUMC từng phân đoạn)",
                 ],
+                format_func=lambda s: s.replace("k10", "k₁₀").replace("R_in", "Rᵢₙ"),
                 key="ui_tab2_wb_type",
                 help="Chọn bảng thuật toán giải chập hoặc bảng tích phân hình thang NCA cần tra cứu đối chiếu.",
             )

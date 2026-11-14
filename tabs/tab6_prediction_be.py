@@ -11,9 +11,17 @@ from plotly.subplots import make_subplots
 import streamlit as st
 from core.consistency import calculation
 
+from components.math_display import format_help_markdown
 from components.persistent_data_editor import render_persistent_editor
 from components.plot_utils import style_plotly_figure
 from components.table_glossary import get_column_config, render_table_glossary_popover
+from components.tab6_help_content import (
+    render_tab6_contextual_quick_bar,
+    render_tab6_sub1_popover,
+    render_tab6_sub2_popover,
+    render_tab6_sub3_popover,
+    render_tab6_whitebox_guide,
+)
 from core.convolution import (
     predict_plasma_from_dissolution,
     simulate_multiple_dose_superposition,
@@ -127,22 +135,22 @@ def _compute_tab6_single_dose() -> None:
     pk_summary_df = pd.DataFrame(
         [
             {
-                "Thông số Dược động học Dự đoán": "Nồng độ đỉnh dự đoán Cmax (mg/L)",
+                "Thông số Dược động học Dự đoán": "Nồng độ đỉnh dự đoán Cₘₐₓ (mg/L)",
                 "Công thức Mới (Dự đoán)": round(pred_test["Cmax_pred"], 4),
                 f"Công thức Cơ sở ({ref_name})": round(pred_ref["Cmax_pred"], 4),
             },
             {
-                "Thông số Dược động học Dự đoán": "Thời gian đạt đỉnh Tmax (h)",
+                "Thông số Dược động học Dự đoán": "Thời gian đạt đỉnh Tₘₐₓ (h)",
                 "Công thức Mới (Dự đoán)": round(pred_test["Tmax_pred"], 2),
                 f"Công thức Cơ sở ({ref_name})": round(pred_ref["Tmax_pred"], 2),
             },
             {
-                "Thông số Dược động học Dự đoán": "Diện tích dưới đường cong AUC_0-t (mg·h/L)",
+                "Thông số Dược động học Dự đoán": "Diện tích dưới đường cong AUC₀₋ₜ (mg·h/L)",
                 "Công thức Mới (Dự đoán)": round(pred_test["AUC_0_t_pred"], 3),
                 f"Công thức Cơ sở ({ref_name})": round(pred_ref["AUC_0_t_pred"], 3),
             },
             {
-                "Thông số Dược động học Dự đoán": "Diện tích dưới đường cong ngoại suy AUC_0-∞ (mg·h/L)",
+                "Thông số Dược động học Dự đoán": "Diện tích dưới đường cong ngoại suy AUC₀₋∞ (mg·h/L)",
                 "Công thức Mới (Dự đoán)": round(pred_test["AUC_0_inf_pred"], 3),
                 f"Công thức Cơ sở ({ref_name})": round(pred_ref["AUC_0_inf_pred"], 3),
             },
@@ -250,10 +258,11 @@ def render_tab6() -> None:
         st.warning("⚠️ Cần hoàn tất khớp và khóa mô hình hòa tan ở Phân hệ 3 trước khi thực hiện dự đoán ở Phân hệ 6.")
         return
     st.caption(
-        "Ứng dụng mô hình IVIVC Level A đã thiết lập để dự đoán đường cong nồng độ huyết tương $C_{plasma}(t)$ đơn liều từ hồ sơ hòa tan *in vitro*, "
+        r"Ứng dụng mô hình IVIVC Level A đã thiết lập để dự đoán đường cong nồng độ huyết tương $C_{\text{plasma}}(t)$ đơn liều từ hồ sơ hòa tan *in vitro*, "
         "mô phỏng chế độ đa liều theo Nguyên lý Chồng chất và đánh giá giới hạn tiêu chuẩn kiểm nghiệm hòa tan. "
         "*(Lưu ý: Toàn bộ quy trình Thử nghiệm Tương đương Sinh học Ảo — Virtual Bioequivalence [VBE] được thực hiện chuyên biệt tại **Phân hệ 7**).* "
     )
+    render_tab6_contextual_quick_bar()
 
     sub1, sub2, sub3 = st.tabs(
         [
@@ -267,7 +276,11 @@ def render_tab6() -> None:
 
     # --- CHỨC NĂNG 6.1: DỰ ĐOÁN NỒNG ĐỘ HUYẾT TƯƠNG ĐƠN LIỀU ---
     with sub1:
-        st.markdown(r"#### 🧪 Chức năng 6.1: Dự đoán Đường cong $C_{\mathrm{plasma}}(t)$ Đơn liều từ Hồ sơ Hòa tan In Vitro")
+        c_h61, c_p61 = st.columns([4.0, 1.4])
+        with c_h61:
+            st.markdown(r"#### 🧪 Chức năng 6.1: Dự đoán Đường cong $C_{\mathrm{plasma}}(t)$ Đơn liều từ Hồ sơ Hòa tan In Vitro")
+        with c_p61:
+            render_tab6_sub1_popover()
         ctl1, ctl2, ctl3 = st.columns([1.4, 1.1, 0.9], vertical_alignment="bottom")
         with ctl1:
             cur_mode = st.session_state.get("tab6_input_mode", INPUT_MODES_TAB6[0])
@@ -276,6 +289,7 @@ def render_tab6() -> None:
                 "Phương thức nhập đường hòa tan của Công thức Mới:",
                 options=INPUT_MODES_TAB6,
                 index=mode_idx,
+                format_func=format_help_markdown,
                 key="ui_tab6_input_mode",
                 help="Chọn phương thức cung cấp hồ sơ hòa tan: dùng bảng số liệu thực nghiệm (từng cặp thời gian - %) hoặc dùng phương trình Weibull với các thanh trượt trực quan.",
             )
@@ -311,42 +325,42 @@ def render_tab6() -> None:
         with in_left:
             if sel_mode == INPUT_MODES_TAB6[1]:
                 st.markdown("**🎛️ Thanh trượt Tham số Hòa tan Weibull (Cập nhật Tức thời):**")
-                st.latex(r"F_{diss}(t) = F_{max}\left[1 - \exp\left(-\frac{(t - T_{lag})^\beta}{\alpha}\right)\right]")
+                st.latex(r"F_{\text{diss}}(t) = F_{\max}\left[1 - \exp\left(-\frac{(t - T_{\text{lag}})^\beta}{\alpha}\right)\right]")
                 w_a = st.slider(
-                    "Hệ số tỷ lệ thời gian α (α càng lớn giải phóng càng chậm):",
+                    r"Hệ số tỷ lệ thời gian $\alpha$ ($\alpha$ càng lớn giải phóng càng chậm):",
                     min_value=1.5,
                     max_value=25.0,
                     value=float(st.session_state.get("tab6_weibull_alpha", 8.1)),
                     step=0.2,
                     key="ui_tab6_w_alpha",
-                    help="Tham số tỷ lệ thời gian alpha (h^beta). Giá trị alpha càng lớn biểu thị tốc độ hòa tan và phóng thích thuốc càng chậm.",
+                    help=r"Tham số tỷ lệ thời gian $\alpha$ ($\text{h}^\beta$). Giá trị $\alpha$ càng lớn biểu thị tốc độ hòa tan và phóng thích thuốc càng chậm.",
                 )
                 w_b = st.slider(
-                    "Hệ số hình dạng β (Shape parameter):",
+                    r"Hệ số hình dạng $\beta$ (Shape parameter):",
                     min_value=0.5,
                     max_value=2.5,
                     value=float(st.session_state.get("tab6_weibull_beta", 1.19)),
                     step=0.02,
                     key="ui_tab6_w_beta",
-                    help="Tham số hình dạng beta. beta = 1: hàm mũ bậc 1; beta < 1: dạng parabol dốc ban đầu; beta > 1: đường cong chữ S (sigmoidal).",
+                    help=r"Tham số hình dạng $\beta$. $\beta = 1$: hàm mũ bậc 1; $\beta < 1$: dạng parabol dốc ban đầu; $\beta > 1$: đường cong chữ S (sigmoidal).",
                 )
                 w_fmax = st.slider(
-                    "Độ hòa tan cực đại F_max (%):",
+                    r"Độ hòa tan cực đại $F_{\max}$ (%):",
                     min_value=60.0,
                     max_value=100.0,
                     value=float(st.session_state.get("tab6_weibull_fmax", 99.0)),
                     step=0.5,
                     key="ui_tab6_w_fmax",
-                    help="Độ hòa tan cực đại F_max (%). Mức phần trăm dược chất giải phóng tối đa đạt được khi thời gian tiến đến vô cùng.",
+                    help=r"Độ hòa tan cực đại $F_{\max}$ (%). Mức phần trăm dược chất giải phóng tối đa đạt được khi thời gian tiến đến vô cùng.",
                 )
                 w_tlag = st.slider(
-                    "Thời gian trễ hòa tan T_lag (h):",
+                    r"Thời gian trễ hòa tan $T_{\text{lag}}$ (h):",
                     min_value=0.0,
                     max_value=2.0,
                     value=float(st.session_state.get("tab6_weibull_tlag", 0.0)),
                     step=0.05,
                     key="ui_tab6_w_tlag",
-                    help="Thời gian trễ T_lag (h) trước khi viên thuốc bắt đầu giải phóng dược chất vào môi trường hòa tan.",
+                    help=r"Thời gian trễ $T_{\text{lag}}$ (h) trước khi viên thuốc bắt đầu giải phóng dược chất vào môi trường hòa tan.",
                 )
                 st.session_state["tab6_weibull_alpha"] = float(w_a)
                 st.session_state["tab6_weibull_beta"] = float(w_b)
@@ -377,7 +391,7 @@ def render_tab6() -> None:
                         bump_editor_version("editor_tab6_pred_diss")
                         st.rerun()
                 with b2:
-                    st.button("🚀 Chạy Tích chập Dự đoán", key="btn_run_tab6_pred", type="primary", width="stretch", help="Thực hiện tích chập số học dự đoán đường cong nồng độ huyết tương C_plasma(t) từ dữ liệu hòa tan đã nhập.")
+                    st.button("🚀 Chạy Tích chập Dự đoán", key="btn_run_tab6_pred", type="primary", width="stretch", help=r"Thực hiện tích chập số học dự đoán đường cong nồng độ huyết tương $C_{\text{plasma}}(t)$ từ dữ liệu hòa tan đã nhập.")
 
                 def _on_pred_diss_commit():
                     st.session_state["tab6_single_dose_stage"] = None
@@ -420,7 +434,7 @@ def render_tab6() -> None:
                     cols=2,
                     subplot_titles=(
                         "1. Hòa tan In Vitro (%)",
-                        "2. C_plasma Dự đoán qua Tích chập (mg/L)",
+                        "2. C<sub>plasma</sub> Dự đoán qua Tích chập (mg/L)",
                     ),
                     horizontal_spacing=0.18,
                 )
@@ -453,7 +467,7 @@ def render_tab6() -> None:
                         x=pred_r["t_grid"],
                         y=pred_r["c_pred_grid"],
                         mode="lines",
-                        name=f"Cơ sở: C_pred ({sd['ref_name']})",
+                        name=f"Cơ sở: C<sub>pred</sub> ({sd['ref_name']})",
                         line=dict(color="#2563eb", width=2.5, dash="dash"),
                     ),
                     row=1,
@@ -464,17 +478,17 @@ def render_tab6() -> None:
                         x=pred_t["t_grid"],
                         y=pred_t["c_pred_grid"],
                         mode="lines",
-                        name="Công thức Mới: C_pred(t)",
+                        name="Công thức Mới: C<sub>pred</sub>(t)",
                         line=dict(color="#059669", width=2.6),
                     ),
                     row=1,
                     col=2,
                 )
 
-                fig_sd.update_xaxes(title_text="Thời gian t_vitro (h)", row=1, col=1)
+                fig_sd.update_xaxes(title_text="Thời gian t<sub>vitro</sub> (h)", row=1, col=1)
                 fig_sd.update_yaxes(title_text="% Hòa tan (%)", range=[0, 105], row=1, col=1)
-                fig_sd.update_xaxes(title_text="Thời gian t_vivo (h)", row=1, col=2)
-                fig_sd.update_yaxes(title_text="C_plasma dự đoán (mg/L)", row=1, col=2)
+                fig_sd.update_xaxes(title_text="Thời gian t<sub>vivo</sub> (h)", row=1, col=2)
+                fig_sd.update_yaxes(title_text="C<sub>plasma</sub> dự đoán (mg/L)", row=1, col=2)
                 style_plotly_figure(fig_sd, height=400, legend_y=-0.22, bottom_margin=78)
                 st.plotly_chart(fig_sd, width="stretch")
 
@@ -489,6 +503,7 @@ def render_tab6() -> None:
 
             with st.expander("🔍 Xem Bảng Chi tiết Từng Thời điểm Tích chập Dự đoán (White-Box Convolution Table)", expanded=False):
                 render_table_glossary_popover(pred_t["step_df"].columns, key_prefix="tab6_sd_step")
+                render_tab6_whitebox_guide()
                 st.dataframe(
                     pred_t["step_df"],
                     column_config=get_column_config(pred_t["step_df"].columns),
@@ -498,42 +513,46 @@ def render_tab6() -> None:
 
     # --- CHỨC NĂNG 6.2: MÔ PHỎNG ĐA LIỀU (SUPERPOSITION) ---
     with sub2:
-        st.markdown("#### 🔁 Chức năng 6.2: Mô phỏng Chế độ Đa liều theo Nguyên lý Chồng chất (Principle of Superposition)")
+        c_h62, c_p62 = st.columns([4.0, 1.5])
+        with c_h62:
+            st.markdown("#### 🔁 Chức năng 6.2: Mô phỏng Chế độ Đa liều theo Nguyên lý Chồng chất (Principle of Superposition)")
+        with c_p62:
+            render_tab6_sub2_popover()
         m_c1, m_c2, m_c3, m_c4, m_c5, m_c6 = st.columns(6)
         with m_c1:
             dm_val = st.number_input(
-                "Liều duy trì D_m (mg):",
+                "Liều duy trì $D_m$ (mg):",
                 min_value=1.0,
                 value=float(st.session_state.get("tab6_md_maint_dose", 100.0)),
                 step=10.0,
                 key="ui_tab6_dm",
-                help="Liều duy trì (Maintenance Dose - D_m, mg) dùng định kỳ sau mỗi khoảng thời gian tau.",
+                help=r"Liều duy trì (Maintenance Dose - $D_m$, mg) dùng định kỳ sau mỗi khoảng thời gian $\tau$.",
             )
             st.session_state["tab6_md_maint_dose"] = float(dm_val)
         with m_c2:
             dl_val = st.number_input(
-                "Liều nạp D_load (mg):",
+                r"Liều nạp $D_{\text{load}}$ (mg):",
                 min_value=1.0,
                 value=float(st.session_state.get("tab6_md_load_dose", 100.0)),
                 step=10.0,
                 key="ui_tab6_dl",
-                help="Liều nạp ban đầu (Loading Dose - D_load, mg) nhằm nhanh chóng đưa nồng độ máu vào cửa sổ điều trị.",
+                help=r"Liều nạp ban đầu (Loading Dose - $D_{\text{load}}$, mg) nhằm nhanh chóng đưa nồng độ máu vào cửa sổ điều trị.",
             )
             st.session_state["tab6_md_load_dose"] = float(dl_val)
         with m_c3:
             tau_val = st.number_input(
-                "Khoảng cách liều τ (h):",
+                r"Khoảng cách liều $\tau$ (h):",
                 min_value=2.0,
                 max_value=48.0,
                 value=float(st.session_state.get("tab6_md_tau", 12.0)),
                 step=2.0,
                 key="ui_tab6_tau",
-                help="Khoảng cách giữa 2 lần đưa thuốc liên tiếp (tau, h). Ví dụ: 12h (ngày 2 lần), 24h (ngày 1 lần).",
+                help=r"Khoảng cách giữa 2 lần đưa thuốc liên tiếp ($\tau$, h). Ví dụ: 12h (ngày 2 lần), 24h (ngày 1 lần).",
             )
             st.session_state["tab6_md_tau"] = float(tau_val)
         with m_c4:
             nd_val = st.number_input(
-                "Số liều dùng N_doses:",
+                r"Số liều dùng $N_{\text{doses}}$:",
                 min_value=2,
                 max_value=20,
                 value=int(st.session_state.get("tab6_md_n_doses", 8)),
@@ -549,7 +568,7 @@ def render_tab6() -> None:
                 value=float(st.session_state.get("tab6_mec", 1.5)),
                 step=0.2,
                 key="ui_tab6_mec",
-                help="Nồng độ hiệu quả tối thiểu (Minimum Effective Concentration - MEC, mg/L). Cần duy trì C_min > MEC.",
+                help=r"Nồng độ hiệu quả tối thiểu (Minimum Effective Concentration - MEC, mg/L). Cần duy trì $C_{\min} > \text{MEC}$.",
             )
             st.session_state["tab6_mec"] = float(mec_val)
         with m_c6:
@@ -559,7 +578,7 @@ def render_tab6() -> None:
                 value=float(st.session_state.get("tab6_mtc", 6.5)),
                 step=0.5,
                 key="ui_tab6_mtc",
-                help="Nồng độ gây độc tối thiểu (Minimum Toxic Concentration - MTC, mg/L). Cần đảm bảo C_max < MTC.",
+                help=r"Nồng độ gây độc tối thiểu (Minimum Toxic Concentration - MTC, mg/L). Cần đảm bảo $C_{\max} < \text{MTC}$.",
             )
             st.session_state["tab6_mtc"] = float(mtc_val)
 
@@ -580,8 +599,8 @@ def render_tab6() -> None:
                     width="stretch",
                     hide_index=True,
                 )
-                st.latex(rf"C_{{avg,N}} = \frac{{AUC_{{0-\tau,N}}}}{{\tau}} = {md['Cavg_last']:.3f}\text{{ mg/L}}")
-                st.latex(rf"\%\text{{Fluctuation}} = \frac{{C_{{max,N}} - C_{{min,N}}}}{{C_{{avg,N}}}} \times 100\% = {md['Fluctuation_pct']:.1f}\%")
+                st.latex(rf"C_{{\text{{avg}},N}} = \frac{{AUC_{{0-\tau,N}}}}{{\tau}} = {md['Cavg_last']:.3f}\text{{ mg/L}}")
+                st.latex(rf"\%\text{{Fluctuation}} = \frac{{C_{{\max,N}} - C_{{\min,N}}}}{{C_{{\text{{avg}},N}}}} \times 100\% = {md['Fluctuation_pct']:.1f}\%")
 
             with md_right:
                 fig_md = go.Figure()
@@ -615,16 +634,20 @@ def render_tab6() -> None:
                     )
                 )
                 fig_md.update_xaxes(title_text="Thời gian điều trị đa liều (h)")
-                fig_md.update_yaxes(title_text="Nồng độ huyết tương C_multi(t) (mg/L)")
+                fig_md.update_yaxes(title_text="Nồng độ huyết tương C<sub>multi</sub>(t) (mg/L)")
                 style_plotly_figure(fig_md, height=390, legend_y=-0.22, bottom_margin=72)
                 st.plotly_chart(fig_md, width="stretch")
 
     # --- CHỨC NĂNG 6.3: THIẾT LẬP BIÊN TIÊU CHUẨN HÒA TAN ---
     with sub3:
-        st.markdown("#### 🛡️ Chức năng 6.3: Thiết lập Biên Tiêu chuẩn Kiểm nghiệm Hòa tan (Dissolution Specification Limits)")
+        c_h63, c_p63 = st.columns([4.0, 1.5])
+        with c_h63:
+            st.markdown("#### 🛡️ Chức năng 6.3: Thiết lập Biên Tiêu chuẩn Kiểm nghiệm Hòa tan (Dissolution Specification Limits)")
+        with c_p63:
+            render_tab6_sub3_popover()
         st.caption(
             "Quy định của FDA (1997) về thiết lập tiêu chuẩn kiểm nghiệm hòa tan từ mô hình IVIVC Level A: "
-            "**Chênh lệch $C_{max}$ và $AUC$ dự đoán giữa Biên trên (Upper Limit) và Biên dưới (Lower Limit) không vượt quá $20\\%$** so với công thức đích."
+            r"**Chênh lệch $C_{\max}$ và $AUC$ dự đoán giữa Biên trên (Upper Limit) và Biên dưới (Lower Limit) không vượt quá $20\%$** so với công thức đích."
         )
 
         st.markdown(
@@ -743,7 +766,7 @@ def render_tab6() -> None:
                     cols=2,
                     subplot_titles=(
                         "1. Dải Tiêu chuẩn Hòa tan (%)",
-                        "2. Dải C_plasma Dự đoán (mg/L)",
+                        "2. Dải C<sub>plasma</sub> Dự đoán (mg/L)",
                     ),
                     horizontal_spacing=0.18,
                 )
@@ -780,19 +803,19 @@ def render_tab6() -> None:
                         fill="toself",
                         fillcolor="rgba(16, 185, 129, 0.20)",
                         line=dict(color="rgba(255,255,255,0)"),
-                        name="Dải C_plasma Dự đoán",
+                        name="Dải C<sub>plasma</sub> Dự đoán",
                     ),
                     row=1,
                     col=2,
                 )
-                fig_ss.add_trace(go.Scatter(x=tg, y=cu, mode="lines", name="C_pred Biên Trên", line=dict(color="#dc2626", dash="dash"), showlegend=False), row=1, col=2)
-                fig_ss.add_trace(go.Scatter(x=tg, y=ct, mode="lines", name="C_pred Đích", line=dict(color="#1d4ed8", width=2.5), showlegend=False), row=1, col=2)
-                fig_ss.add_trace(go.Scatter(x=tg, y=cl, mode="lines", name="C_pred Biên Dưới", line=dict(color="#059669", dash="dash"), showlegend=False), row=1, col=2)
+                fig_ss.add_trace(go.Scatter(x=tg, y=cu, mode="lines", name="C<sub>pred</sub> Biên Trên", line=dict(color="#dc2626", dash="dash"), showlegend=False), row=1, col=2)
+                fig_ss.add_trace(go.Scatter(x=tg, y=ct, mode="lines", name="C<sub>pred</sub> Đích", line=dict(color="#1d4ed8", width=2.5), showlegend=False), row=1, col=2)
+                fig_ss.add_trace(go.Scatter(x=tg, y=cl, mode="lines", name="C<sub>pred</sub> Biên Dưới", line=dict(color="#059669", dash="dash"), showlegend=False), row=1, col=2)
 
-                fig_ss.update_xaxes(title_text="Thời gian t_vitro (h)", row=1, col=1)
+                fig_ss.update_xaxes(title_text="Thời gian t<sub>vitro</sub> (h)", row=1, col=1)
                 fig_ss.update_yaxes(title_text="% Hòa tan (%)", range=[0, 105], row=1, col=1)
-                fig_ss.update_xaxes(title_text="Thời gian t_vivo (h)", row=1, col=2)
-                fig_ss.update_yaxes(title_text="C_plasma dự đoán (mg/L)", row=1, col=2)
+                fig_ss.update_xaxes(title_text="Thời gian t<sub>vivo</sub> (h)", row=1, col=2)
+                fig_ss.update_yaxes(title_text="C<sub>plasma</sub> dự đoán (mg/L)", row=1, col=2)
                 style_plotly_figure(fig_ss, height=390, legend_y=-0.22, bottom_margin=78)
                 st.plotly_chart(fig_ss, width="stretch")
 
@@ -804,13 +827,13 @@ def render_tab6() -> None:
             elif ss_res["fda_pass"]:
                 st.success(
                     rf"✅ **ĐẠT NGƯỠNG MÔ PHỎNG SO VỚI ĐÍCH (≤ 20%):** "
-                    rf"Chênh lệch $C_{{max}}$ giữa Biên trên và Biên dưới = **{ss_res['diff_Cmax_pct']:.2f}%** ($\le 20\%$) | "
+                    rf"Chênh lệch $C_{{\max}}$ giữa Biên trên và Biên dưới = **{ss_res['diff_Cmax_pct']:.2f}%** ($\le 20\%$) | "
                     rf"Chênh lệch $AUC_{{0-t}}$ giữa Biên trên và Biên dưới = **{ss_res['diff_AUC_pct']:.2f}%** ($\le 20\%$). "
                 )
             else:
                 st.error(
                     f"❌ **VƯỢT NGƯỠNG MÔ PHỎNG 20% SO VỚI ĐÍCH:** "
-                    f"Chênh lệch $C_{{max}}$ = **{ss_res['diff_Cmax_pct']:.2f}%** | "
+                    f"Chênh lệch $C_{{\\max}}$ = **{ss_res['diff_Cmax_pct']:.2f}%** | "
                     f"Chênh lệch $AUC_{{0-t}}$ = **{ss_res['diff_AUC_pct']:.2f}%** (> 20%). Cần thu hẹp biên độ tiêu chuẩn hòa tan!"
                 )
 

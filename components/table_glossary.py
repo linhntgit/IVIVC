@@ -10,8 +10,15 @@ Cung cấp:
 from typing import Dict, Any, List, Optional, Union
 import html
 import re
+import unicodedata
 import pandas as pd
 import streamlit as st
+
+from components.math_display import (
+    format_canvas_column_label,
+    format_html_math_symbols,
+    format_katex_math_symbols,
+)
 
 
 # ==============================================================================
@@ -40,121 +47,281 @@ GLOSSARY_REGISTRY: Dict[str, Dict[str, str]] = {
         "label": "Số ngăn",
         "name_en": "Number of Compartments",
         "unit": "ngăn (1, 2, 3)",
-        "meaning": "Số lượng ngăn sinh lý giả định trong mô hình dược động học hệ thống (1 ngăn: cơ thể đồng nhất; 2 ngăn: trung tâm + ngoại vi; 3 ngăn: trung tâm + ngoại vi nhanh + sâu).",
-        "guidance": "FDA khuyến nghị lựa chọn mô hình dựa trên nguyên lý tiết kiệm tham số (AIC/BIC nhỏ nhất).",
+        "meaning": "Số lượng ngăn động học giả định trong mô hình dược động học hệ thống (1 ngăn: cơ thể đồng nhất; 2 ngăn: trung tâm + ngoại vi nông; 3 ngăn: trung tâm + ngoại vi nông + ngoại vi sâu).",
+        "guidance": "FDA khuyến nghị lựa chọn mô hình dựa trên nguyên lý tiết kiệm tham số (AIC/BIC nhỏ nhất) kết hợp kiểm tra đồ thị phần dư WRES.",
         "short_help": "Số ngăn của mô hình PK tham chiếu (1, 2 hoặc 3 ngăn).",
+    },
+    "mo_hinh_ngan": {
+        "label": "Mô hình",
+        "name_en": "Compartmental PK Model",
+        "unit": "tên mô hình",
+        "meaning": "Tên cấu trúc mô hình dược động học ngăn tuyến tính đang được khớp đồng thời (Mô hình 1 ngăn, Mô hình 2 ngăn, Mô hình 3 ngăn).",
+        "guidance": "So sánh đồng thời cả 3 mô hình trên cùng tập dữ liệu và cùng trọng số WLS để chọn cấu trúc mô tả đúng bản chất phân bố/thải trừ.",
+        "short_help": "Tên mô hình dược động học ngăn (1 ngăn, 2 ngăn, 3 ngăn).",
+    },
+    "so_tham_so_p": {
+        "label": "Số tham số (p)",
+        "name_en": "Number of Estimated Parameters (p)",
+        "unit": "tham số",
+        "meaning": "Tổng số tham số tự do được ước lượng trong mô hình hồi quy phi tuyến: p = 2·n_comp đối với IV Bolus / IV Infusion (gồm các cặp A_i, λ_i), hoặc p = 2·n_comp + 1 đối với Dung dịch uống (thêm hằng số hấp thu k_a).",
+        "guidance": "Số tham số p càng lớn thì bậc tự do df = N - p càng giảm và hình phạt trong chỉ số AIC (+2p), BIC (+p·ln N) càng nặng nhằm chống quá khớp (overfitting).",
+        "short_help": "Số lượng tham số tự do p của mô hình (IV: p = 2, 4, 6; Oral Solution: p = 3, 5, 7).",
     },
     "wss": {
         "label": "WSS",
-        "name_en": "Weighted Sum of Squares (SSR)",
-        "unit": "không thứ nguyên",
+        "name_en": "Weighted Sum of Squares (WSS)",
+        "unit": "tùy trọng số w_i",
         "meaning": "Tổng bình phương phần dư có trọng số giữa nồng độ thực nghiệm và nồng độ dự đoán: WSS = ∑ w_i·(C_obs,i - C_pred,i)².",
-        "guidance": "Giá trị càng nhỏ biểu thị mô hình khớp càng sát dữ liệu thực nghiệm.",
+        "guidance": "Là hàm mục tiêu tối thiểu hóa của thuật toán Trust-Region Reflective. Giá trị càng nhỏ chứng tỏ đường cong khớp càng sát dữ liệu (chỉ so sánh WSS giữa các mô hình có cùng trọng số w_i).",
         "short_help": "Tổng bình phương sai số có trọng số: WSS = ∑ w_i·(C_obs - C_pred)². Càng nhỏ càng khớp tốt.",
     },
     "r2": {
         "label": "R²",
         "name_en": "Coefficient of Determination",
         "unit": "không thứ nguyên (0 đến 1)",
-        "meaning": "Hệ số xác định, đo lường tỷ lệ biến thiên của nồng độ thực nghiệm được giải thích bởi mô hình toán học.",
-        "guidance": "Giá trị R² > 0.98 thường được coi là khớp rất tốt trong nghiên cứu PK.",
+        "meaning": "Hệ số xác định không trọng số: R² = 1 - (SSR / SST), đo lường tỷ lệ phương sai của nồng độ thực nghiệm được giải thích bởi mô hình toán học.",
+        "guidance": "R² luôn tăng khi thêm tham số; do đó không dùng riêng R² để chọn số ngăn mà phải kết hợp R² hiệu chỉnh, AIC, BIC và đồ thị WRES.",
         "short_help": "Hệ số xác định (0 - 1). Đo lường tỷ lệ biến thiên được mô hình giải thích. Càng gần 1 càng tốt.",
     },
     "r2_adj": {
         "label": "R² hiệu chỉnh",
         "name_en": "Adjusted R-squared (R²_adj)",
-        "unit": "không thứ nguyên (0 đến 1)",
-        "meaning": "Hệ số xác định đã hiệu chỉnh phạt theo số tham số (p) và bậc tự do: R²_adj = 1 - [(1-R²)·(N-1)/(N-p)].",
-        "guidance": "Giúp so sánh công bằng giữa mô hình 1 ngăn (p=2), 2 ngăn (p=4) và 3 ngăn (p=6) mà không bị thiên lệch bởi việc tăng tham số.",
-        "short_help": "R² đã phạt theo số tham số mô hình. Dùng để so sánh công bằng giữa mô hình 1, 2 và 3 ngăn.",
+        "unit": "không thứ nguyên (≤ 1)",
+        "meaning": "Hệ số xác định đã hiệu chỉnh phạt theo số tham số (p) và cỡ mẫu (N): công thức triển khai trong ứng dụng là R²_adj = 1 - [(1-R²)·(N-1)/(N-p-1)] (khi N > p + 1).",
+        "guidance": "Giúp so sánh công bằng giữa mô hình 1 ngăn, 2 ngăn và 3 ngăn: nếu thêm ngăn mới không làm giảm đáng kể sai số, R²_adj sẽ giảm xuống.",
+        "short_help": "R² đã phạt theo số tham số p. Dùng để so sánh công bằng giữa mô hình 1, 2 và 3 ngăn.",
     },
     "aic": {
         "label": "AIC",
         "name_en": "Akaike Information Criterion",
         "unit": "không thứ nguyên",
-        "meaning": "Tiêu chuẩn thông tin Akaike: AIC = N·ln(WSS/N) + 2p. Cân bằng giữa độ chính xác khớp và số lượng tham số.",
-        "guidance": "Mô hình có AIC nhỏ nhất (hoặc chênh lệch ΔAIC ≥ 2) được ưu tiên lựa chọn theo tiêu chuẩn quốc tế.",
-        "short_help": "Tiêu chuẩn thông tin Akaike: AIC = N·ln(WSS/N) + 2p. Càng nhỏ càng tối ưu.",
+        "meaning": "Tiêu chuẩn thông tin Akaike đánh giá sự cân bằng giữa độ khớp và độ phức tạp của mô hình. Công thức triển khai theo quy ước Yamaoka (1978) trong ứng dụng: AIC = N·ln(WSS) + 2p (sai khác hằng số N·ln(N) so với dạng N·ln(WSS/N) + 2p).",
+        "guidance": "Khi so sánh các mô hình trên cùng tập dữ liệu N và cùng trọng số w_i, mô hình có AIC nhỏ nhất (hoặc âm nhất) là mô hình tối ưu theo nguyên lý tiết kiệm tham số (Parsimony).",
+        "short_help": "Tiêu chuẩn thông tin Akaike: AIC = N·ln(WSS) + 2p. Giá trị càng nhỏ (càng âm) càng tối ưu.",
     },
     "bic": {
         "label": "BIC",
         "name_en": "Bayesian Information Criterion (Schwarz)",
         "unit": "không thứ nguyên",
-        "meaning": "Tiêu chuẩn thông tin Bayes: BIC = N·ln(WSS/N) + p·ln(N). Phạt tham số nặng hơn AIC khi cỡ mẫu N lớn.",
-        "guidance": "Mô hình tối ưu khi cả AIC và BIC đồng thời nhỏ nhất.",
-        "short_help": "Tiêu chuẩn thông tin Bayes: BIC = N·ln(WSS/N) + p·ln(N). Càng nhỏ càng tối ưu.",
+        "meaning": "Tiêu chuẩn thông tin Bayes (Schwarz): BIC = N·ln(WSS) + p·ln(N). Tương tự AIC nhưng hệ số phạt theo ln(N) đối với mỗi tham số tăng thêm.",
+        "guidance": "Khi N > 8 (ln(N) > 2), BIC phạt mô hình nhiều tham số (như 3 ngăn) nghiêm khắc hơn AIC. Mô hình đáng tin cậy nhất khi đồng thời đạt AIC và BIC nhỏ nhất.",
+        "short_help": "Tiêu chuẩn thông tin Bayes: BIC = N·ln(WSS) + p·ln(N). Giá trị càng nhỏ càng tối ưu.",
     },
     "vc": {
         "label": "Vc (L)",
         "name_en": "Central Volume of Distribution",
-        "unit": "L (hoặc L/kg)",
-        "meaning": "Thể tích phân bố của ngăn trung tâm (bao gồm thể tích huyết tương và các cơ quan được tưới máu cao).",
-        "guidance": "Vc = Liều / C(0). Xác định nồng độ tức thời ngay sau khi tiêm tĩnh mạch.",
-        "short_help": "Thể tích phân bố ngăn trung tâm (L). Phản ánh thể tích máu và mô tưới máu nhanh.",
+        "unit": "L",
+        "meaning": "Thể tích phân bố biểu kiến của ngăn trung tâm (huyết tương và các cơ quan tưới máu dồi dào đạt cân bằng tức thời): Vc = D_ref / C(0) = D_ref / ∑ A_i.",
+        "guidance": "Quyết định nồng độ đỉnh tức thời ngay sau khi tiêm Bolus (C0 = D_ref / Vc). Với người trưởng thành 70 kg, Vc tối thiểu không nhỏ hơn thể tích huyết tương (~3 L).",
+        "short_help": "Thể tích phân bố ngăn trung tâm (L): Vc = D_ref / ∑ A_i. Phản ánh máu và mô tưới máu nhanh.",
     },
     "vdss": {
         "label": "Vdss (L)",
         "name_en": "Steady-State Volume of Distribution",
-        "unit": "L (hoặc L/kg)",
-        "meaning": "Thể tích phân bố ở trạng thái cân bằng động giữa máu và mô: Vdss = CL·MRT_IV = Vc + Vp1 + Vp2.",
-        "guidance": "Phản ánh mức độ gắn kết của thuốc vào các mô ngoại vi khi nồng độ ở trạng thái ổn định.",
-        "short_help": "Thể tích phân bố ở trạng thái cân bằng (L): Vdss = CL·MRT_IV. Đo lường phân bố toàn thân.",
+        "unit": "L",
+        "meaning": "Thể tích phân bố ở trạng thái cân bằng động khi tốc độ trao đổi thuốc giữa ngăn trung tâm và các ngăn ngoại vi bằng nhau: Vdss = CL · MRT_IV = Vc + Vp1 + Vp2.",
+        "guidance": "Thông số thể tích phản ánh thuần túy mức độ phân bố vào mô mà không bị phụ thuộc vào hằng số thải trừ k10 (khác với Vd,β = CL/λz). Luôn có Vdss ≥ Vc.",
+        "short_help": "Thể tích phân bố ở trạng thái cân bằng (L): Vdss = CL·MRT_IV = Vc + ∑Vp.",
     },
     "cl": {
         "label": "CL (L/h)",
         "name_en": "Systemic Total Clearance",
-        "unit": "L/h (hoặc mL/min)",
-        "meaning": "Độ thanh thải toàn thân: thể tích huyết tương được cơ thể (gan, thận...) lọc sạch hoàn toàn thuốc trong một đơn vị thời gian: CL = Liều / AUC_0-∞.",
-        "guidance": "Thông số quyết định tốc độ đào thải thuốc và liều duy trì ở trạng thái ổn định.",
-        "short_help": "Độ thanh thải toàn thân (L/h): CL = Liều / AUC_0-∞. Thể tích huyết tương được lọc sạch thuốc mỗi giờ.",
+        "unit": "L/h",
+        "meaning": "Độ thanh thải toàn thân: thể tích huyết tương được cơ thể đào thải sạch thuốc hoàn toàn trong một đơn vị thời gian: CL = D_ref / AUC_0-∞ = k10 · Vc.",
+        "guidance": "Thông số dược động học hệ thống quan trọng nhất quyết định phơi nhiễm toàn phần (AUC_0-∞) và nồng độ trung bình ở trạng thái ổn định khi dùng đa liều.",
+        "short_help": "Độ thanh thải toàn thân (L/h): CL = D_ref / AUC_0-∞ = k10·Vc.",
     },
     "k10": {
         "label": "k10 (h⁻¹)",
-        "name_en": "Elimination Rate Constant from Central",
+        "name_en": "Central Elimination Micro-constant",
         "unit": "h⁻¹",
-        "meaning": "Hằng số tốc độ đào thải thuốc trực tiếp từ ngăn trung tâm ra khỏi cơ thể: k10 = CL / Vc.",
-        "guidance": "Tham số cốt lõi trong hệ phương trình vi phân mô hình ngăn và phương pháp Loo-Riegelman.",
+        "meaning": "Hằng số tốc độ thải trừ bậc 1 trực tiếp từ ngăn trung tâm ra khỏi cơ thể: k10 = CL / Vc (trong mô hình 2 ngăn: k10 = α·β / k21; 3 ngăn: k10 = α·β·γ / (k21·k31)).",
+        "guidance": "Là tham số bắt buộc truyền sang phương pháp giải chập Loo-Riegelman (Proost 1985) ở Phân hệ 2. Lưu ý: Trong mô hình đa ngăn, k10 luôn lớn hơn hằng số pha cuối λz (β hoặc γ).",
         "short_help": "Hằng số tốc độ đào thải từ ngăn trung tâm (h⁻¹): k10 = CL / Vc.",
     },
     "k12": {
         "label": "k12 (h⁻¹)",
-        "name_en": "Transfer Rate Constant (Central -> Peripheral 1)",
+        "name_en": "Distribution Rate Constant (Central -> Peripheral 1)",
         "unit": "h⁻¹",
-        "meaning": "Hằng số tốc độ vận chuyển thuốc từ ngăn trung tâm sang ngăn ngoại vi 1.",
-        "guidance": "Phản ánh tốc độ phân bố thuốc vào mô nông.",
+        "meaning": "Hằng số tốc độ vi mô vận chuyển thuốc bậc 1 từ ngăn trung tâm (Ngăn 1) sang ngăn ngoại vi nông (Ngăn 2).",
+        "guidance": "Trong mô hình 1 ngăn, k12 = 0. Trong mô hình 2 ngăn, cặp (k12, k21) quyết định lượng thuốc phân bố vào mô X_p(t)/Vc trong công thức giải chập Loo-Riegelman.",
         "short_help": "Hằng số tốc độ chuyển từ ngăn trung tâm sang ngăn ngoại vi 1 (h⁻¹).",
     },
     "k21": {
         "label": "k21 (h⁻¹)",
-        "name_en": "Transfer Rate Constant (Peripheral 1 -> Central)",
+        "name_en": "Redistribution Rate Constant (Peripheral 1 -> Central)",
         "unit": "h⁻¹",
-        "meaning": "Hằng số tốc độ vận chuyển thuốc từ ngăn ngoại vi 1 quay trở lại ngăn trung tâm.",
-        "guidance": "Phản ánh tốc độ tái phân bố thuốc từ mô trở lại tuần hoàn.",
+        "meaning": "Hằng số tốc độ vi mô vận chuyển thuốc từ ngăn ngoại vi nông (Ngăn 2) quay trở lại ngăn trung tâm (Ngăn 1).",
+        "guidance": "Tỷ số k12 / k21 quyết định thể tích ngăn ngoại vi: Vp1 = Vc · (k12 / k21). Trong mô hình 1 ngăn, k21 = 0.",
         "short_help": "Hằng số tốc độ chuyển từ ngăn ngoại vi 1 về ngăn trung tâm (h⁻¹).",
     },
     "t1_2": {
         "label": "t1/2,λz (h)",
         "name_en": "Terminal Elimination Half-life",
         "unit": "h",
-        "meaning": "Thời gian bán thải ở pha đào thải cuối cùng: t1/2 = ln(2) / λz ≈ 0.693 / λz.",
-        "guidance": "Quyết định thời gian cần thiết để thuốc thải trừ hoàn toàn (thường cần 4 - 5 lần t1/2).",
-        "short_help": "Thời gian bán thải pha cuối (h): t1/2 = ln(2)/λz. Thời gian để nồng độ giảm một nửa.",
+        "meaning": "Thời gian bán thải ở pha cuối cùng (pha chậm nhất λz, tương ứng với k10 ở 1 ngăn, β ở 2 ngăn, hoặc γ ở 3 ngăn): t1/2,λz = ln(2) / λz ≈ 0.69315 / λz.",
+        "guidance": "Quyết định thời gian cần thiết để đạt trạng thái ổn định khi dùng đa liều (3.3 - 5 lần t1/2) và thời gian rửa giải (washout period ≥ 5 lần t1/2) trong thiết kế BE.",
+        "short_help": "Thời gian bán thải pha cuối (h): t1/2,λz = ln(2)/λz. Thời gian để nồng độ pha cuối giảm một nửa.",
     },
     "auc_0_inf": {
         "label": "AUC_0-∞ (mg·h/L)",
-        "name_en": "Total Area Under the Curve",
-        "unit": "mg·h/L (hoặc µg·h/mL)",
-        "meaning": "Tổng diện tích dưới đường cong nồng độ - thời gian từ t=0 ngoại suy đến vô cùng.",
-        "guidance": "Đo lường mức độ tiếp xúc toàn thân (systemic exposure) toàn phần của cơ thể với thuốc.",
-        "short_help": "Tổng diện tích dưới đường cong từ 0 đến vô cùng (mg·h/L). Đo lường tổng phơi nhiễm thuốc.",
+        "name_en": "Total Area Under the Curve (0 to Infinity)",
+        "unit": "mg·h/L",
+        "meaning": "Tổng diện tích dưới đường cong nồng độ - thời gian từ t=0 đến vô cùng. Trong mô hình đa mũ tham chiếu: AUC_0-∞ = ∫₀^∞ C(t)dt = ∑ (A_i / λ_i).",
+        "guidance": "Đo lường tổng mức độ phơi nhiễm hệ thống (total systemic exposure) và dùng làm chuẩn mẫu số để tính Sinh khả dụng tuyệt đối F ở Phân hệ 2.",
+        "short_help": "Tổng diện tích dưới đường cong từ 0 đến vô cùng (mg·h/L): AUC_0-∞ = ∑(A_i/λ_i).",
     },
     "mrt_iv": {
         "label": "MRT_IV (h)",
-        "name_en": "Mean Residence Time (IV)",
+        "name_en": "Mean Residence Time (IV / Reference)",
         "unit": "h",
-        "meaning": "Thời gian lưu trung bình của phân tử thuốc trong cơ thể sau khi tiêm tĩnh mạch: MRT_IV = AUMC / AUC.",
-        "guidance": "Dùng làm mốc tham chiếu hệ thống để tính thời gian hấp thu trung bình MAT in vivo ở Phân hệ 2 và Phân hệ 4.",
-        "short_help": "Thời gian lưu trung bình khi tiêm tĩnh mạch (h): MRT_IV = AUMC / AUC.",
+        "meaning": "Thời gian lưu trung bình của một phân tử thuốc trong cơ thể sau khi đưa vào tuần hoàn: MRT_IV = AUMC_0-∞ / AUC_0-∞ = [∑(A_i / λ_i²)] / [∑(A_i / λ_i)].",
+        "guidance": "Dùng để tính Vdss = CL · MRT_IV ở Phân hệ 1 và tính Thời gian hấp thu trung bình MAT = MRT_oral - MRT_IV cho Tương quan IVIVC Mức B ở Phân hệ 4.",
+        "short_help": "Thời gian lưu trung bình tham chiếu (h): MRT_IV = AUMC_0-∞ / AUC_0-∞.",
+    },
+    "ln_c_obs": {
+        "label": "ln(C_obs)",
+        "name_en": "Natural Logarithm of Observed Concentration",
+        "unit": "ln(mg/L)",
+        "meaning": "Lôgarit tự nhiên (cơ số e) của nồng độ thực nghiệm C_obs(t). Dùng để tuyến tính hóa pha thải trừ cuối theo phương trình ln C_cuối(t) = ln(A_z) - λ_z·t.",
+        "guidance": "Nếu dữ liệu tuân theo mô hình 1 ngăn, toàn bộ cột ln(C_obs) sẽ nằm trên một đường thẳng duy nhất theo thời gian t.",
+        "short_help": "Lôgarit tự nhiên của nồng độ thực nghiệm ln(C_obs), dùng để hồi quy tuyến tính pha cuối.",
+    },
+    "c_ngoai_suy_pha_cuoi": {
+        "label": "C_ngoại suy pha cuối",
+        "name_en": "Back-Extrapolated Terminal Concentration",
+        "unit": "mg/L",
+        "meaning": "Nồng độ của riêng pha thải trừ cuối cùng được phóng chiếu ngược (back-extrapolated) về các thời điểm đầu kỳ: C_cuối(t) = A_z · exp(-λ_z · t).",
+        "guidance": "Ở các điểm cuối (pha thải trừ thuần túy), C_ngoại suy pha cuối xấp xỉ bằng C_obs. Ở các điểm đầu kỳ (pha phân bố), C_obs > C_ngoại suy pha cuối đối với mô hình 2-3 ngăn.",
+        "short_help": "Nồng độ pha cuối ngoại suy ngược về đầu kỳ: C_cuối(t) = A_z·exp(-λ_z·t) (mg/L).",
+    },
+    "phan_du_r1": {
+        "label": "Phần dư bậc 1 (R1 = C_obs - C_cuối)",
+        "name_en": "First-Order Feathering Residual (R1)",
+        "unit": "mg/L",
+        "meaning": "Phần nồng độ chênh lệch sau khi đã trừ đi đóng góp của pha thải trừ cuối: R1(t) = C_obs(t) - A_z·exp(-λ_z·t).",
+        "guidance": "Trong mô hình 2 ngăn IV Bolus, các giá trị R1(t) > 0 ở giai đoạn sớm đại diện cho pha phân bố nhanh (α-phase). Lưu ý: Với Truyền tĩnh mạch hoặc Dung dịch uống, R1 tại các thời điểm đầu khi đang truyền/hấp thu có thể âm và được thuật toán lọc bỏ khi lấy ln(R1).",
+        "short_help": "Phần dư bậc 1: R1(t) = C_obs(t) - C_cuối(t) (mg/L), dùng để bóc tách pha phân bố α.",
+    },
+    "r1_ngoai_suy": {
+        "label": "R1_ngoại suy pha phân bố",
+        "name_en": "Extrapolated Distribution Phase Residual",
+        "unit": "mg/L",
+        "meaning": "Giá trị phần dư pha phân bố tính từ hàm mũ khớp trên các điểm R1 dương đầu kỳ: R1_extrap(t) = A_1 · exp(-λ_1 · t).",
+        "guidance": "Cung cấp cặp tham số khởi tạo (A_1, λ_1) cho pha phân bố của mô hình 2 ngăn trước khi chạy tối ưu hóa phi tuyến toàn cục.",
+        "short_help": "Phần dư pha phân bố ngoại suy: R1_extrap(t) = A_1·exp(-λ_1·t) (mg/L).",
+    },
+    "phan_du_r2": {
+        "label": "Phần dư bậc 2 (R2)",
+        "name_en": "Second-Order Feathering Residual (R2)",
+        "unit": "mg/L",
+        "meaning": "Phần dư bậc 2 thu được khi bóc tách tiếp pha phân bố khỏi phần dư bậc 1 trong mô hình 3 ngăn: R2(t) = R1(t) - R1_extrap(t).",
+        "guidance": "Phản ánh thành phần phân bố cực nhanh (α-phase) trong mô hình 3 ngăn trước khi đưa vào thuật toán tối ưu hóa phi tuyến Trust-Region Reflective.",
+        "short_help": "Phần dư bậc 2 cho mô hình 3 ngăn: R2(t) = R1(t) - R1_extrap(t) (mg/L).",
+    },
+    "uir_c_delta": {
+        "label": "Hàm đáp ứng xung đơn vị UIR c_δ(t)",
+        "name_en": "Unit Impulse Response Function (UIR)",
+        "unit": "L⁻¹ (tức là (mg/L)/mg)",
+        "meaning": "Đáp ứng nồng độ thuốc trong huyết tương theo thời gian khi đưa tức thời 1 đơn vị liều (1 mg) vào tuần hoàn hệ thống: c_δ(t) = ∑ (A_i / D_ref)·exp(-λ_i·t).",
+        "guidance": "Là hàm truyền đạt đặc trưng nội tại của hệ thống dược động học tuyến tính bất biến theo thời gian (LTI), đóng vai trò nhân toán học cho cả Giải chập (Phân hệ 2) và Tích chập (Phân hệ 5, 6, 7).",
+        "short_help": "Hàm đáp ứng xung đơn vị c_δ(t) = C_bolus(t)/D_ref [đơn vị: L⁻¹].",
+    },
+    "wres": {
+        "label": "Phần dư có trọng số (WRES)",
+        "name_en": "Weighted Residual (WRES)",
+        "unit": "tùy trọng số w_i",
+        "meaning": "Sai số giữa nồng độ thực nghiệm và nồng độ dự đoán đã chuẩn hóa theo căn bậc hai của trọng số: WRES_i = √w_i · (C_obs,i - C_pred,i).",
+        "guidance": "Đồ thị WRES theo thời gian phải phân bố ngẫu nhiên quanh đường 0. Nếu WRES có hình chữ U/vòm là dấu hiệu thiếu ngăn; nếu loe hình phễu là dấu hiệu chọn sai trọng số w_i.",
+        "short_help": "Phần dư có trọng số: WRES = √w_i · (C_obs - C_pred). Dùng để chẩn đoán sai lệch mô hình.",
+    },
+    "max_cv_tham_so": {
+        "label": "Max %CV tham số",
+        "name_en": "Maximum Parameter Relative Standard Error (Max %CV / %RSE)",
+        "unit": "%",
+        "meaning": "Hệ số biến thiên tiệm cận lớn nhất (%CV = 100 · SE / |θ̂|) trong số các tham số cấu trúc của mô hình ngăn, trích xuất từ ma trận hiệp phương sai pcov và phương pháp Delta đa biến.",
+        "guidance": "Nếu Max %CV ≤ 25%: thông số ước lượng có độ chụm cao. Nếu 25% < Max %CV ≤ 50%: chấp nhận được. Nếu Max %CV > 50% (hoặc chạm 999.9%): mô hình bị quá khớp (over-parameterized) và suy biến đa cộng tuyến (thường gặp khi ép khớp 3 ngăn trên dữ liệu chỉ có 2 ngăn).",
+        "short_help": "Sai số chuẩn tương đối lớn nhất (%CV = 100·SE/|θ̂|) của các tham số mô hình. ≤ 25%: Tốt; > 50%: Quá khớp/Suy biến.",
+    },
+    "chan_doan_kha_dinh_danh": {
+        "label": "Chẩn đoán Khả định danh",
+        "name_en": "Structural & Practical Identifiability Status",
+        "unit": "phân loại",
+        "meaning": "Kết luận tự động về tính khả định danh thực nghiệm (Practical Identifiability) của mô hình dựa trên Max %CV tham số và hệ số tương quan chéo cực đại max |r_ij| từ ma trận hiệp phương sai pcov.",
+        "guidance": "Tuyệt đối tránh khóa mô hình có trạng thái 'Suy biến / Quá khớp (CV > 50%)' dù R² cao, vì các hằng số tốc độ vi mô (k12, k21, k13, k31) lúc này không có ý nghĩa sinh lý.",
+        "short_help": "Đánh giá tính khả định danh thực nghiệm dựa trên %CV tiệm cận và đa cộng tuyến giữa các tham số.",
+    },
+    "tham_so_pk": {
+        "label": "Tham số",
+        "name_en": "Model Parameter Symbol",
+        "unit": "ký hiệu",
+        "meaning": "Ký hiệu toán học của tham số vĩ mô (A_i, λ_i, k_a, T_lag) hoặc tham số dược động học vi mô / sơ cấp (Vc, Vdss, CL, k10, k12, k21, k13, k31, t1/2,λz, AUC_0-∞, MRT_IV).",
+        "guidance": "Mỗi tham số phản ánh một quá trình phân bố, thải trừ hoặc phơi nhiễm cụ thể trong hệ thống dược động học tuyến tính.",
+        "short_help": "Ký hiệu tham số dược động học của mô hình.",
+    },
+    "y_nghia_tham_so": {
+        "label": "Ý nghĩa",
+        "name_en": "Physiological & Mathematical Meaning",
+        "unit": "mô tả",
+        "meaning": "Diễn giải ý nghĩa sinh lý học và vai trò toán học của từng tham số trong mô hình ngăn.",
+        "guidance": "Giúp đối chiếu nhanh giữa ký hiệu toán học và bản chất dược động học.",
+        "short_help": "Ý nghĩa khoa học và sinh lý của tham số.",
+    },
+    "don_vi_tham_so": {
+        "label": "Đơn vị",
+        "name_en": "Measurement Unit",
+        "unit": "hệ chuẩn",
+        "meaning": "Đơn vị đo chuẩn nội bộ của tham số sau khi đã đồng nhất thứ nguyên (L, L/h, h⁻¹, mg/L, mg·h/L, h).",
+        "guidance": "Luôn kiểm tra đơn vị trước khi trích xuất thông số sang báo cáo hoặc phần mềm khác.",
+        "short_help": "Đơn vị chuẩn của tham số dược động học.",
+    },
+    "uoc_luong_theta": {
+        "label": "Ước lượng (θ̂)",
+        "name_en": "Point Estimate (θ̂)",
+        "unit": "theo cột Đơn vị",
+        "meaning": "Giá trị ước lượng điểm tối ưu của tham số thu được từ thuật toán bình phương tối thiểu phi tuyến có trọng số (WNLS) hoặc quy đổi qua định lý Viète.",
+        "guidance": "Cần đọc giá trị ước lượng điểm kèm theo Sai số chuẩn (SE) và Khoảng tin cậy 95%.",
+        "short_help": "Giá trị ước lượng điểm tối ưu của tham số.",
+    },
+    "sai_so_chuan_se": {
+        "label": "Sai số chuẩn (SE)",
+        "name_en": "Asymptotic Standard Error (SE)",
+        "unit": "theo cột Đơn vị",
+        "meaning": "Độ lệch chuẩn tiệm cận của ước lượng tham số: SE(θ̂_j) = √(pcov_jj) đối với tham số vĩ mô, hoặc tính qua Phương pháp Delta Đa biến SE(g_k) = √((J_g · pcov · J_g^T)_kk) đối với tham số vi mô.",
+        "guidance": "SE càng nhỏ chứng tỏ mặt hàm mục tiêu WSS có độ cong lớn quanh điểm cực tiểu và thông số được định danh sắc nét từ dữ liệu.",
+        "short_help": "Sai số chuẩn tiệm cận SE(θ̂) trích xuất từ ma trận hiệp phương sai pcov và phương pháp Delta.",
+    },
+    "cv_rse_pct": {
+        "label": "%CV (RSE %)",
+        "name_en": "Relative Standard Error (%RSE / %CV)",
+        "unit": "%",
+        "meaning": "Sai số chuẩn tương đối (hay hệ số biến thiên của ước lượng tham số): %CV = %RSE = 100 × SE(θ̂) / |θ̂|.",
+        "guidance": "Tiêu chuẩn thực hành dược động học: %CV ≤ 25% là độ chụm Tốt; 25%–50% là Chấp nhận được; > 50% là Kém (dấu hiệu đa cộng tuyến hoặc thiếu điểm lấy mẫu ở pha tương ứng).",
+        "short_help": "Sai số chuẩn tương đối: %CV = 100 × SE / |θ̂|. Chuẩn tốt khi ≤ 25%.",
+    },
+    "ci_95_duoi": {
+        "label": "95% CI Cận dưới",
+        "name_en": "95% Confidence Interval Lower Bound",
+        "unit": "theo cột Đơn vị",
+        "meaning": "Giới hạn dưới của khoảng tin cậy 95% tiệm cận theo phân phối Student-t với bậc tự do df = N - p: max(θ̂ - t_{0.975, df} · SE, 0).",
+        "guidance": "Nếu cận dưới chạm 0.0000 (hoặc khoảng tin cậy quá rộng), tham số đó không khác 0 có ý nghĩa thống kê — mô hình đang dư thừa tham số.",
+        "short_help": "Cận dưới khoảng tin cậy 95% tiệm cận: max(θ̂ - t_{0.975, df}·SE, 0).",
+    },
+    "ci_95_tren": {
+        "label": "95% CI Cận trên",
+        "name_en": "95% Confidence Interval Upper Bound",
+        "unit": "theo cột Đơn vị",
+        "meaning": "Giới hạn trên của khoảng tin cậy 95% tiệm cận theo phân phối Student-t với bậc tự do df = N - p: θ̂ + t_{0.975, df} · SE.",
+        "guidance": "Khoảng [Cận dưới, Cận trên] càng hẹp thì độ tin cậy của thông số dược động học càng cao.",
+        "short_help": "Cận trên khoảng tin cậy 95% tiệm cận: θ̂ + t_{0.975, df}·SE.",
+    },
+    "danh_gia_do_chum": {
+        "label": "Đánh giá độ chụm",
+        "name_en": "Parameter Precision Classification",
+        "unit": "phân loại",
+        "meaning": "Phân loại mức độ chính xác của ước lượng tham số dựa trên %CV (%RSE): 'Tốt (CV ≤ 25%)', 'Chấp nhận được (25–50%)', hoặc 'Kém / Quá khớp (CV > 50%)'.",
+        "guidance": "Giúp nhận diện tức thì tham số nào trong mô hình đang bị bất định cao.",
+        "short_help": "Phân loại độ chụm của tham số dựa trên ngưỡng %CV (≤ 25%, 25–50%, > 50%).",
     },
 
     # --- PHÂN HỆ 2: PK ĐƯỜNG UỐNG & GIẢI CHẬP ---
@@ -278,6 +445,158 @@ GLOSSARY_REGISTRY: Dict[str, Dict[str, str]] = {
         "guidance": "Thay thế cho tốc độ đào thải bậc 1 tuyến tính k10·Vc·C đối với các thuốc có chuyển hóa bão hòa.",
         "short_help": "Tốc độ thải trừ phi tuyến Michaelis-Menten: (Vmax·C)/(Km+C) (mg/h).",
     },
+    "delta_auc_seg": {
+        "label": "ΔAUC (mg·h/L)",
+        "name_en": "Incremental Trapezoidal AUC Segment",
+        "unit": "mg·h/L",
+        "meaning": "Diện tích hình thang tuyến tính trên đoạn thời gian [t_{i-1}, t_i]: ΔAUC_i = 0.5·(C_{i-1} + C_i)·(t_i - t_{i-1}).",
+        "guidance": "Là đơn vị tích phân cơ bản trong compute_nca_parameters() và các thuật toán giải chập Wagner-Nelson / Loo-Riegelman.",
+        "short_help": "Diện tích hình thang từng đoạn thời gian ΔAUC_i (mg·h/L).",
+    },
+    "k10_auc": {
+        "label": "k10 · AUC_0-t (mg/L)",
+        "name_en": "Cumulative Eliminated Concentration Equivalent",
+        "unit": "mg/L",
+        "meaning": "Lượng thuốc đã thải trừ khỏi cơ thể tính đến thời điểm t, quy đổi theo thể tích ngăn trung tâm Vc: k10 · AUC_{0-t} = CL·AUC_{0-t}/Vc.",
+        "guidance": "Đại diện cho thành phần thuốc đã thải trừ tích lũy trong phương trình cân bằng khối lượng Wagner-Nelson và Loo-Riegelman.",
+        "short_help": "Lượng thuốc thải trừ tích lũy quy đổi về nồng độ Vc: k10·AUC_0-t (mg/L).",
+    },
+    "c_plus_k10_auc": {
+        "label": "C(t) + k10·AUC_0-t",
+        "name_en": "Wagner-Nelson Normalized Absorbed Term",
+        "unit": "mg/L",
+        "meaning": "Tổng nồng độ hiện diện trong ngăn trung tâm C(t) cộng lượng đã thải trừ k10·AUC_{0-t}, bằng A_abs(t)/Vc trong mô hình 1 ngăn.",
+        "guidance": "Nhân đại lượng này với Vc cho ra lượng thuốc đã hấp thu A_abs(t) [mg] theo Wagner-Nelson (1963).",
+        "short_help": "Biểu thức vế phải Wagner-Nelson: C(t) + k10·AUC_0-t = A_abs(t)/Vc (mg/L).",
+    },
+    "xp_over_vc": {
+        "label": "Xp(t) / Vc (mg/L)",
+        "name_en": "Peripheral Compartment Amount Normalized by Vc",
+        "unit": "mg/L",
+        "meaning": "Lượng thuốc đang phân bố trong ngăn ngoại vi X_p(t) chia cho thể tích ngăn trung tâm V_c, tính theo công thức tích phân chính xác Proost (1985).",
+        "guidance": "Là thành phần hiệu chỉnh đặc trưng của Loo-Riegelman (1968) và Modified W-N 2 ngăn giúp loại bỏ sai số ước lượng vọt đầu kỳ.",
+        "short_help": "Lượng thuốc tại ngăn ngoại vi chuẩn hóa theo Vc: X_p(t)/Vc (mg/L) theo Proost (1985).",
+    },
+    "c_plus_xp_plus_k10_auc": {
+        "label": "C + Xp/Vc + k10·AUC",
+        "name_en": "Loo-Riegelman Total Normalized Absorbed Term",
+        "unit": "mg/L",
+        "meaning": "Tổng ba thành phần cân bằng khối lượng 2 ngăn: thuốc ở ngăn trung tâm C(t), ở ngăn ngoại vi X_p(t)/Vc và thuốc đã thải trừ k10·AUC_{0-t}.",
+        "guidance": "Nhân với Vc thu được lượng thuốc hấp thu tích lũy A_abs(t) chính xác cho thuốc có động học phân bố 2 ngăn.",
+        "short_help": "Biểu thức Loo-Riegelman: C(t) + Xp(t)/Vc + k10·AUC_0-t = A_abs(t)/Vc (mg/L).",
+    },
+    "a_abs_raw": {
+        "label": "A_abs ban đầu (mg)",
+        "name_en": "Unconstrained Cumulative Amount Absorbed",
+        "unit": "mg",
+        "meaning": "Lượng thuốc hấp thu tích lũy thô trước khi áp dụng bộ lọc đơn điệu không giảm (maximum accumulate) hoặc khóa bình nguyên F.A.T.",
+        "guidance": "Do nhiễu định lượng máu ở pha cuối, A_abs thô có thể sụt giảm nhẹ giữa 2 mốc liên tiếp.",
+        "short_help": "Lượng hấp thu tích lũy thô trước khi chuẩn hóa đơn điệu không giảm (mg).",
+    },
+    "mono_adj": {
+        "label": "Điều chỉnh đơn điệu (mg)",
+        "name_en": "Monotonicity Enforcement Adjustment",
+        "unit": "mg",
+        "meaning": "Chênh lệch giữa A_abs(t) đã khóa đơn điệu không giảm (np.maximum.accumulate) và A_abs ban đầu do nhiễu sinh học/định lượng.",
+        "guidance": "Nếu cột này lớn bất thường ở nhiều thời điểm liên tiếp, cần kiểm tra lại k10 hoặc xem xét dùng Modified W-N (F.A.T.) / Volterra-Tikhonov.",
+        "short_help": "Phần bù giữ cho A_abs(t) đơn điệu không giảm về mặt vật lý (mg).",
+    },
+    "a_abs_cum": {
+        "label": "A_abs(t) (mg)",
+        "name_en": "Cumulative Amount Absorbed (A_abs)",
+        "unit": "mg",
+        "meaning": "Tổng lượng hoạt chất tích lũy (mg) đã vượt qua niêm mạc tiêu hóa đi vào tuần hoàn chung tính từ t = 0 đến t.",
+        "guidance": "Là cơ sở để tính %F(t) = 100·A_abs(t)/D_oral và %F_abs(t) = 100·A_abs(t)/A_abs,∞.",
+        "short_help": "Lượng thuốc tích lũy đã hấp thu vào tuần hoàn chung tính đến thời điểm t (mg).",
+    },
+    "pct_f_dose": {
+        "label": "%F(t) (% Liều)",
+        "name_en": "Percent of Oral Dose Absorbed (%F)",
+        "unit": "% liều uống",
+        "meaning": "Phần trăm liều uống D_oral đã vào được tuần hoàn chung tại thời điểm t: %F(t) = [A_abs(t) / D_oral] × 100%.",
+        "guidance": "Khi t → ∞, %F(t) tiệm cận về Sinh khả dụng tuyệt đối F% (ví dụ 85% nếu F = 0.85). Không nhầm với %F_abs(t) tiệm cận 100%.",
+        "short_help": "Phần trăm liều uống vào tuần hoàn chung: [A_abs(t)/D_oral]×100% (tiệm cận F%).",
+    },
+    "xp_adj_mg": {
+        "label": "Hiệu chỉnh phân bố Xp (mg)",
+        "name_en": "Peripheral Distribution Mass Correction (Vc · Xp/Vc)",
+        "unit": "mg",
+        "meaning": "Khối lượng thuốc đang lưu giữ tại ngăn ngoại vi tại thời điểm t: X_p(t) = Vc · [X_p(t)/Vc] trong Modified W-N 2 ngăn (Wagner 1974).",
+        "guidance": "Phản ánh phần thuốc tạm thời rời máu vào mô mà phương pháp Wagner-Nelson 1 ngăn cổ điển bỏ sót.",
+        "short_help": "Lượng thuốc đang phân bố ở ngăn ngoại vi: Xp(t) = Vc·(Xp/Vc) (mg).",
+    },
+    "cum_elim_mm": {
+        "label": "Lượng thải trừ tích lũy (mg)",
+        "name_en": "Cumulative Nonlinear Amount Eliminated",
+        "unit": "mg",
+        "meaning": "Tích phân hình thang tốc độ thải trừ bão hòa Michaelis-Menten theo thời gian: ∫₀^t [Vmax·C(τ)/(Km + C(τ))] dτ.",
+        "guidance": "Dùng trong chế độ Modified Wagner-Nelson (Hayashi 2001) cho thuốc có chuyển hóa bão hòa.",
+        "short_help": "Tổng lượng thuốc đã thải trừ tích lũy theo động học Michaelis-Menten (mg).",
+    },
+    "delta_t_step": {
+        "label": "Khoảng Δt (h)",
+        "name_en": "Sampling Time Interval (Δt)",
+        "unit": "h",
+        "meaning": "Độ rộng bước thời gian giữa hai mốc lấy mẫu liên tiếp: Δt_j = t_j - t_{j-1}.",
+        "guidance": "Nhân với tốc độ bậc thang R_in,j để thu được lượng hấp thu ΔA_j trong khoảng thời gian tương ứng.",
+        "short_help": "Khoảng thời gian giữa hai lần lấy mẫu liên tiếp Δt = t_j - t_{j-1} (h).",
+    },
+    "c_recon_volterra": {
+        "label": "C_tái tạo(t) (mg/L)",
+        "name_en": "Reconstructed Plasma Concentration (K · r)",
+        "unit": "mg/L",
+        "meaning": "Nồng độ huyết tương tái tạo ngược từ nghiệm tốc độ hấp thu R_in(t) qua phép tích chập với hạt nhân UIR: C_recon = K · r_stair.",
+        "guidance": "So sánh C_tái tạo(t) với C_obs(t): nếu hai cột lệch nhau nhiều khi tăng λ nghĩa là λ đang quá lớn (over-smoothing).",
+        "short_help": "Nồng độ tái tạo từ tích chập ngược K·r trong giải chập Volterra-Tikhonov (mg/L).",
+    },
+    "r_in_stair": {
+        "label": "Tốc độ bậc thang R_in (mg/h)",
+        "name_en": "Piecewise-Constant Staircase Input Rate",
+        "unit": "mg/h",
+        "meaning": "Tốc độ hấp thu không đổi trên từng phân đoạn [t_{j-1}, t_j] thu được từ thuật toán bình phương tối thiểu không âm (NNLS) có điều chuẩn Tikhonov.",
+        "guidance": "Đảm bảo R_in ≥ 0 tại mọi khoảng thời gian để có ý nghĩa sinh lý.",
+        "short_help": "Tốc độ hấp thu bậc thang không âm R_in trên từng đoạn Δt (mg/h).",
+    },
+    "delta_a_step": {
+        "label": "Lượng hấp thu ΔA (mg)",
+        "name_en": "Interval Amount Absorbed (R_in · Δt)",
+        "unit": "mg",
+        "meaning": "Lượng dược chất hấp thu vào tuần hoàn trong khoảng thời gian Δt_j: ΔA_j = R_in,j · Δt_j.",
+        "guidance": "Tổng cộng dồn các ΔA_j từ 0 đến t chính là A_abs(t).",
+        "short_help": "Lượng thuốc hấp thu trong từng đoạn Δt: ΔA_j = R_in,j·Δt_j (mg).",
+    },
+    "step_index_i": {
+        "label": "Mốc i",
+        "name_en": "Sampling Time Index (i)",
+        "unit": "số thứ tự",
+        "meaning": "Chỉ số thứ tự của điểm thời gian lấy mẫu sau khi đã lọc LLOQ và chèn mốc t = 0 (nếu đường uống có t₀ > 0).",
+        "guidance": "Mốc i = 0 tương ứng thời điểm bắt đầu dùng thuốc t = 0.",
+        "short_help": "Số thứ tự điểm lấy mẫu trong bảng tích phân hình thang NCA.",
+    },
+    "ti_ci_prod": {
+        "label": "t_i * C_i (mg·h/L)",
+        "name_en": "First Moment Integrand (t · C)",
+        "unit": "mg·h/L",
+        "meaning": "Giá trị hàm dưới dấu tích phân mô-men bậc nhất tại thời điểm t_i, bằng tích số thời gian nhân nồng độ.",
+        "guidance": "Hình thang của cột này tạo ra từng phân đoạn ΔAUMC dùng để tính MRT_oral.",
+        "short_help": "Tích số t_i × C_i dùng để tính diện tích mô-men bậc nhất AUMC.",
+    },
+    "d_aumc_seg": {
+        "label": "ΔAUMC (t_{i-1}→t_i)",
+        "name_en": "Incremental Trapezoidal AUMC Segment",
+        "unit": "mg·h²/L",
+        "meaning": "Diện tích hình thang mô-men bậc nhất trên đoạn [t_{i-1}, t_i]: ΔAUMC_i = 0.5·(t_{i-1}C_{i-1} + t_i C_i)·Δt_i.",
+        "guidance": "Cộng dồn cho ra AUMC_{0-t}, kết hợp ngoại suy đuôi cho AUMC_{0-∞} và MRT_oral.",
+        "short_help": "Phân đoạn diện tích mô-men bậc nhất ΔAUMC_i (mg·h²/L).",
+    },
+    "cum_aumc_seg": {
+        "label": "AUMC tích lũy (0→t_i)",
+        "name_en": "Cumulative AUMC (0 to t_i)",
+        "unit": "mg·h²/L",
+        "meaning": "Tổng diện tích dưới đường cong mô-men bậc nhất tích lũy từ t = 0 đến t_i.",
+        "guidance": "Tại mốc cuối t_last, giá trị này chính là AUMC_{0-t}.",
+        "short_help": "Tổng tích lũy AUMC từ 0 đến mốc thời gian t_i (mg·h²/L).",
+    },
 
     # --- PHÂN HỆ 3: HÒA TAN IN VITRO ---
     "pct_diss": {
@@ -335,6 +654,102 @@ GLOSSARY_REGISTRY: Dict[str, Dict[str, str]] = {
         "meaning": "Hệ số tương đồng hòa tan theo chuẩn US FDA & EMA: f2 = 50·log10{[1 + (1/n)∑(R_t - T_t)²]^(-0.5) × 100}.",
         "guidance": "Tiêu chuẩn FDA/EMA: f2 ≥ 50 (khoảng 50 - 100) kết luận hai cấu hình hòa tan tương đương/tương đồng.",
         "short_help": "Hệ số tương đồng hòa tan FDA/EMA. Chuẩn đạt tương đồng: f2 từ 50 đến 100.",
+    },
+    "mo_hinh_hoa_tan": {
+        "label": "Mô hình Hòa tan",
+        "name_en": "Dissolution Kinetic Model",
+        "unit": "tên mô hình",
+        "meaning": "Tên phương trình động học giải phóng dược chất in vitro được khớp trên dữ liệu thực nghiệm (Weibull, Hill, Wagner, Korsmeyer-Peppas, Higuchi, Makoid-Banakar).",
+        "guidance": "Ưu tiên chọn mô hình có chỉ số AIC nhỏ nhất và khớp tốt trên toàn miền thời gian để truyền sang Phân hệ 4.",
+        "short_help": "Tên phương trình động học hòa tan in vitro đang đánh giá.",
+    },
+    "phuong_trinh_khop_diss": {
+        "label": "Phương trình khớp",
+        "name_en": "Fitted Dissolution Equation",
+        "unit": "biểu thức toán học",
+        "meaning": "Biểu thức hàm số F_diss(t) cụ thể với các hệ số tối ưu đã ước lượng bằng thuật toán bình phương tối thiểu phi tuyến (curve_fit).",
+        "guidance": "Dùng để tái tạo đường cong hòa tan mượt và giải ngược tìm t_vitro(p%) phục vụ Đồ thị Levy ở Phân hệ 4.",
+        "short_help": "Phương trình động học F_diss(t) kèm tham số số học đã khớp.",
+    },
+    "tham_so_uoc_luong_diss": {
+        "label": "Tham số ước lượng",
+        "name_en": "Estimated Dissolution Parameters",
+        "unit": "tùy mô hình",
+        "meaning": "Giá trị số học của các tham số động học đặc trưng (như α, β, Tlag của Weibull; t50, γ của Hill; kd của Wagner; k_KP, n của Korsmeyer-Peppas).",
+        "guidance": "Các tham số như β (Weibull) hoặc n (Korsmeyer-Peppas) giúp nhận diện cơ chế giải phóng vật lý khỏi dạng bào chế.",
+        "short_help": "Bộ giá trị tham số động học ước lượng được của mô hình hòa tan.",
+    },
+    "khoang_thoi_gian_mdt": {
+        "label": "Khoảng thời gian (h)",
+        "name_en": "Dissolution Sampling Interval",
+        "unit": "h",
+        "meaning": "Đoạn thời gian liên tiếp [t_i → t_{i+1}] dùng để tính tích phân hình thang diện tích phần bù ΔABC và mô-men ΔMDT.",
+        "guidance": "Tự động chèn mốc t = 0 nếu thời điểm đo đầu tiên > 0 để bảo đảm đủ diện tích đoạn đầu.",
+        "short_help": "Khoảng thời gian giữa hai lần lấy mẫu hòa tan liên tiếp (h).",
+    },
+    "t_tb_mdt": {
+        "label": "t_tb (h)",
+        "name_en": "Midpoint Sampling Time (t_mid)",
+        "unit": "h",
+        "meaning": "Trung điểm của khoảng lấy mẫu hòa tan: t_tb,i = 0.5 · (t_i + t_{i+1}).",
+        "guidance": "Dùng để nhân với lượng giải phóng tăng thêm ΔF_diss trong phân đoạn nhằm tính mô-men bậc nhất t_tb · ΔF_diss.",
+        "short_help": "Thời điểm trung bình của phân đoạn lấy mẫu: t_tb = 0.5·(t_i + t_{i+1}) (h).",
+    },
+    "delta_f_diss_mdt": {
+        "label": "ΔF_diss (%)",
+        "name_en": "Incremental Percentage Dissolved (ΔF_diss)",
+        "unit": "%",
+        "meaning": "Lượng hoạt chất giải phóng thêm trong khoảng thời gian [t_i → t_{i+1}]: ΔF_diss,i = F_diss(t_{i+1}) − F_diss(t_i).",
+        "guidance": "Phải không âm (ΔF_diss ≥ 0) để MDT_vitro xác định về mặt vật lý; nếu đường cong sụt giảm, hệ thống sẽ báo NaN.",
+        "short_help": "Phần trăm hoạt chất giải phóng tăng thêm trong đoạn thời gian (t_i → t_{i+1}).",
+    },
+    "moment_seg_mdt": {
+        "label": "t_tb · ΔF_diss",
+        "name_en": "Incremental Dissolution First Moment",
+        "unit": "%·h",
+        "meaning": "Đóng góp mô-men thời gian bậc nhất của phân đoạn [t_i → t_{i+1}] vào tử số công thức MDT: t_tb · ΔF_diss.",
+        "guidance": "Về mặt toán học, tổng ∑(t_tb · ΔF_diss) trùng khớp với tổng diện tích phần bù ∑ΔABC = ABC.",
+        "short_help": "Tích số trung điểm thời gian nhân lượng hòa tan tăng thêm (%·h).",
+    },
+    "delta_abc_mdt": {
+        "label": "ΔABC (%·h)",
+        "name_en": "Incremental Area Between Curves (ΔABC)",
+        "unit": "%·h",
+        "meaning": "Diện tích hình thang phần bù nằm phía trên đường hòa tan tới đường tiệm cận cuối F_last trên đoạn Δt: [F_last − 0.5·(F_i + F_{i+1})] · Δt_i.",
+        "guidance": "Tổng ∑ΔABC chính là tổng diện tích phần bù ABC dùng để chia cho F_last ra MDT_vitro.",
+        "short_help": "Diện tích phần bù hình thang trên đoạn [t_i, t_{i+1}] (%·h).",
+    },
+    "cap_cong_thuc_f1f2": {
+        "label": "Cặp công thức so sánh",
+        "name_en": "Compared Formulation Pair",
+        "unit": "tên cặp R vs. T",
+        "meaning": "Tên hai công thức hòa tan được ghép cặp để đánh giá mức độ tương đồng hoặc khác biệt bằng hệ số f1 và f2.",
+        "guidance": "Với bộ công thức xây dựng IVIVC (A, B, C), cần đánh giá đủ cả 3 cặp (A-B, A-C, B-C).",
+        "short_help": "Cặp hai hồ sơ hòa tan đang so sánh chỉ số f1 và f2.",
+    },
+    "so_moc_thoi_gian_f1f2": {
+        "label": "Số mốc thời gian (n)",
+        "name_en": "Number of Comparison Timepoints (n)",
+        "unit": "điểm",
+        "meaning": "Số mốc thời gian có t > 0 được đưa vào công thức f1/f2 sau khi áp dụng quy tắc cắt 85% của FDA/EMA (chỉ lấy tối đa 1 mốc vượt 85%).",
+        "guidance": "Hướng dẫn FDA (1997) & EMA (2010) yêu cầu tối thiểu n ≥ 3 mốc thời gian (không tính t = 0) để f2 có giá trị pháp quy.",
+        "short_help": "Số mốc thời gian dương (sau cắt 85%) tham gia tính f1 và f2.",
+    },
+    "chenh_lech_tb_f1f2": {
+        "label": "Chênh lệch TB (%)",
+        "name_en": "Mean Absolute Dissolution Difference",
+        "unit": "%",
+        "meaning": "Trung bình cộng độ lệch tuyệt đối |R_t − T_t| trên n mốc thời gian được chọn tính f1/f2.",
+        "guidance": "Ngưỡng quy chiếu IVIVC: Chênh lệch TB ≥ 10% (hoặc f2 < 50) chứng tỏ hai công thức có tốc độ giải phóng phân tách đủ rõ rệt.",
+        "short_help": "Chênh lệch phần trăm hòa tan trung bình giữa hai công thức trên n mốc (%).",
+    },
+    "danh_gia_khac_biet_ivivc": {
+        "label": "Đánh giá khác biệt cho IVIVC (FDA)",
+        "name_en": "IVIVC Formulation Discrimination Check (FDA)",
+        "unit": "ĐẠT / CẢNH BÁO",
+        "meaning": "Đánh giá xem hai công thức có tốc độ giải phóng đủ khác biệt để xây dựng mô hình IVIVC Mức A hay không (ngược chiều với bài toán tương đồng lô).",
+        "guidance": "Trong Phân hệ 3, mục tiêu là phân biệt rõ các công thức Chậm/TB/Nhanh nên ĐẠT khi f2 < 50 hoặc Chênh lệch TB ≥ 10%.",
+        "short_help": "Kiểm tra phân tách tốc độ cho IVIVC: ĐẠT khi f2 < 50 (khác biệt rõ rệt).",
     },
 
     # --- PHÂN HỆ 4: IVIVC MỨC A, B, C, D ---
@@ -901,6 +1316,72 @@ EXACT_COLUMN_ALIASES: Dict[str, str] = {
     "90% CI Dưới (%)": "ci_90_lower",
     "90% CI Trên (%)": "ci_90_upper",
     "RMSE": "rmse",
+    "Mô hình": "mo_hinh_ngan",
+    "Số tham số (p)": "so_tham_so_p",
+    "Thời gian t (h)": "thoi_gian",
+    "C_obs (mg/L)": "nong_do",
+    "ln(C_obs)": "ln_c_obs",
+    "C_ngoại suy pha cuối": "c_ngoai_suy_pha_cuoi",
+    "Phần dư bậc 1 (R1 = C_obs - C_cuối)": "phan_du_r1",
+    "R1_ngoại suy pha phân bố": "r1_ngoai_suy",
+    "Phần dư bậc 2 (R2)": "phan_du_r2",
+    "WRES": "wres",
+    "UIR": "uir_c_delta",
+    "Max %CV tham số": "max_cv_tham_so",
+    "Chẩn đoán Khả định danh": "chan_doan_kha_dinh_danh",
+    "Tham số": "tham_so_pk",
+    "Ý nghĩa": "y_nghia_tham_so",
+    "Đơn vị": "don_vi_tham_so",
+    "Ước lượng (θ̂)": "uoc_luong_theta",
+    "Sai số chuẩn (SE)": "sai_so_chuan_se",
+    "%CV (RSE %)": "cv_rse_pct",
+    "95% CI Cận dưới": "ci_95_duoi",
+    "95% CI Cận trên": "ci_95_tren",
+    "Đánh giá độ chụm": "danh_gia_do_chum",
+    "ΔAUC (mg·h/L)": "delta_auc_seg",
+    "k10 · AUC_0-t (mg/L)": "k10_auc",
+    "C(t) + k10·AUC_0-t": "c_plus_k10_auc",
+    "Xp(t) / Vc (mg/L)": "xp_over_vc",
+    "C + Xp/Vc + k10·AUC": "c_plus_xp_plus_k10_auc",
+    "A_abs ban đầu (mg)": "a_abs_raw",
+    "Điều chỉnh đơn điệu (mg)": "mono_adj",
+    "A_abs(t) (mg)": "a_abs_cum",
+    "A_abs(t) tích lũy (mg)": "a_abs_cum",
+    "%F(t) (% Liều)": "pct_f_dose",
+    "Hiệu chỉnh phân bố Xp (mg)": "xp_adj_mg",
+    "Lượng thải trừ tích lũy (mg)": "cum_elim_mm",
+    "Khoảng Δt (h)": "delta_t_step",
+    "C_tái tạo(t) (mg/L)": "c_recon_volterra",
+    "Tốc độ bậc thang R_in (mg/h)": "r_in_stair",
+    "Lượng hấp thu ΔA (mg)": "delta_a_step",
+    "Mốc i": "step_index_i",
+    "Thời gian t_i (h)": "thoi_gian",
+    "Nồng độ C_i (mg/L)": "nong_do",
+    "t_i * C_i (mg·h/L)": "ti_ci_prod",
+    "ΔAUC (t_{i-1}→t_i)": "delta_auc_seg",
+    "AUC tích lũy (0→t_i)": "auc_0_t",
+    "ΔAUMC (t_{i-1}→t_i)": "d_aumc_seg",
+    "AUMC tích lũy (0→t_i)": "cum_aumc_seg",
+    "Độ hòa tan tại mẫu cuối (%)": "f_inf",
+    "Diện tích phần bù ABC (%·h)": "abc_area",
+    "Thời gian hòa tan trung bình MDT_vitro (h)": "mdt_vitro",
+    "Mô hình tối ưu (AIC nhỏ nhất)": "mo_hinh_toi_uu",
+    "Mô hình Hòa tan": "mo_hinh_hoa_tan",
+    "Phương trình khớp": "phuong_trinh_khop_diss",
+    "Tham số ước lượng": "tham_so_uoc_luong_diss",
+    "R² hiệu chỉnh": "r2_adj",
+    "Khoảng thời gian (h)": "khoang_thoi_gian_mdt",
+    "t_tb (h)": "t_tb_mdt",
+    "Δt (h)": "delta_t_step",
+    "ΔF_diss (%)": "delta_f_diss_mdt",
+    "t_tb · ΔF_diss": "moment_seg_mdt",
+    "ΔABC (%·h)": "delta_abc_mdt",
+    "Cặp công thức so sánh": "cap_cong_thuc_f1f2",
+    "Số mốc thời gian (n)": "so_moc_thoi_gian_f1f2",
+    "Chênh lệch TB (%)": "chenh_lech_tb_f1f2",
+    "Hệ số khác biệt f1": "f1_score",
+    "Hệ số tương đồng f2": "f2_score",
+    "Đánh giá khác biệt cho IVIVC (FDA)": "danh_gia_khac_biet_ivivc",
 }
 for col_alias, target_key in EXACT_COLUMN_ALIASES.items():
     if target_key in GLOSSARY_REGISTRY and col_alias not in GLOSSARY_REGISTRY:
@@ -913,9 +1394,11 @@ for col_alias, target_key in EXACT_COLUMN_ALIASES.items():
 
 def _normalize_str(s: str) -> str:
     """Chuẩn hóa chuỗi để so khớp không phân biệt hoa thường và dấu tiếng Việt."""
-    s = s.lower().strip()
+    s = s.lower().strip().replace("đ", "d")
+    s = unicodedata.normalize("NFD", s)
+    s = "".join(ch for ch in s if not unicodedata.combining(ch))
     s = s.replace("²", " 2 ").replace("³", " 3 ")
-    s = re.sub(r"[⁻¹₀-₉_()\[\]/\-·\\%|]", " ", s)
+    s = re.sub(r"[⁻¹₀-₉_()\[\]/\-·\\%|=]", " ", s)
     s = re.sub(r"\s+", " ", s).strip()
     return s
 
@@ -938,6 +1421,14 @@ def find_glossary_entry(column_or_term: str) -> Optional[Dict[str, str]]:
 
     # 3. So khớp theo từ khóa đặc trưng (Patterns)
     patterns = [
+        (r"so tham so|number of.*param", "so_tham_so_p"),
+        (r"phan du bac 2|second order.*residual|\br2\b.*phan du", "phan_du_r2"),
+        (r"phan du bac 1|first order.*residual|\br1\b.*c obs", "phan_du_r1"),
+        (r"r1.*ngoai suy|extrapolated.*distribution", "r1_ngoai_suy"),
+        (r"c.*ngoai suy.*pha cuoi|back.*extrapolated.*terminal", "c_ngoai_suy_pha_cuoi"),
+        (r"ln\s*c\s*obs|natural log.*conc", "ln_c_obs"),
+        (r"\bwres\b|weighted residual|phan du co trong so", "wres"),
+        (r"\buir\b|unit impulse response|dap ung xung don vi|c_delta", "uir_c_delta"),
         (r"duoc chon tinh|selected for", "selected_f1f2"),
         (r"tieu chi phap quy|tieu chi.*fda", "tieu_chi_phap_quy"),
         (r"gia tri thuc te|observed value", "gia_tri_thuc_te"),
@@ -981,9 +1472,11 @@ def find_glossary_entry(column_or_term: str) -> Optional[Dict[str, str]]:
         (r"\bk10\b", "k10"),
         (r"\bk12\b", "k12"),
         (r"\bk21\b", "k21"),
-        (r"t1/2|ban thai|half life", "t1_2"),
-        (r"auc_0_inf|auc 0 inf|auc toan phan", "auc_0_inf"),
+        (r"t1/2|t1 2|ban thai|half life", "t1_2"),
+        (r"auc_0_inf|auc 0 inf|auc 0|auc toan phan", "auc_0_inf"),
         (r"mrt_iv|mrt iv", "mrt_iv"),
+        (r"mo hinh toi uu|best model", "mo_hinh_toi_uu"),
+        (r"^mo hinh$|compartmental pk model", "mo_hinh_ngan"),
         (r"cong thuc|formulation", "cong_thuc"),
         (r"lieu|dose", "lieu_oral"),
         (r"pe cmax|sai so cmax", "pe_cmax"),
@@ -1077,31 +1570,33 @@ def get_column_config(
             continue
 
         c_str = str(c)
+        display_label = format_canvas_column_label(c_str)
         entry = find_glossary_entry(c_str)
-        help_text = entry["short_help"] if entry else f"Thông số: {c_str}"
+        raw_help = entry["short_help"] if entry else f"Thông số: {c_str}"
+        help_text = format_katex_math_symbols(raw_help)
 
         # Xác định kiểu cột số hay text
         c_lower = c_str.lower()
-        if any(k in c_lower for k in ("tên", "công thức", "mô hình", "kết luận", "đánh giá", "authority", "design")):
+        if any(k in c_lower for k in ("tên", "công thức", "mô hình", "kết luận", "đánh giá", "chẩn đoán", "tham số", "ý nghĩa", "đơn vị", "authority", "design")) and "số tham số" not in c_lower and "%cv" not in c_lower:
             config[c] = st.column_config.TextColumn(
-                c_str,
+                display_label,
                 help=help_text,
             )
         elif any(k in c_lower for k in ("k10", "k12", "k21", "k13", "k31", "λz", "r²", "wss", "f_abs", "r_in", "p-value")):
             config[c] = st.column_config.NumberColumn(
-                c_str,
+                display_label,
                 help=help_text,
                 format="%.4f",
             )
         elif any(k in c_lower for k in ("cmax", "cl", "auc", "aumc")):
             config[c] = st.column_config.NumberColumn(
-                c_str,
+                display_label,
                 help=help_text,
                 format="%.3f",
             )
         else:
             config[c] = st.column_config.NumberColumn(
-                c_str,
+                display_label,
                 help=help_text,
                 format="%.2f",
             )
@@ -1214,8 +1709,8 @@ def render_table_glossary_popover(
             table_html_rows = []
             for idx, (col_name, item) in enumerate(matched_entries):
                 bg_color = "rgba(248, 250, 252, 0.6)" if idx % 2 == 1 else "transparent"
-                col_display = f'<strong style="color: inherit; font-size: 0.88rem; font-weight: 600;">{html.escape(str(col_name))}</strong>'
-                name_en_display = f'<span style="color: rgba(100, 116, 139, 0.95); font-style: italic; font-size: 0.85rem;">{html.escape(str(item.get("name_en", "")))}</span>'
+                col_display = f'<strong style="color: inherit; font-size: 0.88rem; font-weight: 600;">{format_html_math_symbols(html.escape(str(col_name)))}</strong>'
+                name_en_display = f'<span style="color: rgba(100, 116, 139, 0.95); font-style: italic; font-size: 0.85rem;">{format_html_math_symbols(html.escape(str(item.get("name_en", ""))))}</span>'
 
                 unit_val = str(item.get("unit", "—")).strip()
                 if unit_val in ("-", "—", ""):
@@ -1227,13 +1722,13 @@ def render_table_glossary_popover(
                         f'<code style="background-color: rgba(37, 99, 235, 0.09); color: #2563eb; '
                         f'padding: 2px 6px; border-radius: 4px; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; '
                         f'font-size: 0.82rem; font-weight: 600; white-space: nowrap; display: inline-block;">'
-                        f'{html.escape(unit_val)}</code>'
+                        f'{format_html_math_symbols(html.escape(unit_val))}</code>'
                     )
 
-                meaning_html = _format_markdown_inline(item.get("meaning", ""))
+                meaning_html = format_html_math_symbols(_format_markdown_inline(item.get("meaning", "")))
                 guidance_text = item.get("guidance", "").strip()
                 if guidance_text and guidance_text not in ("-", "—", "Tham khảo tài liệu hướng dẫn tương ứng."):
-                    guidance_html = _format_markdown_inline(guidance_text)
+                    guidance_html = format_html_math_symbols(_format_markdown_inline(guidance_text))
                     guidance_box = (
                         f'<div style="margin-top: 6px; padding: 5px 9px; background-color: rgba(37, 99, 235, 0.08); '
                         f'border-left: 3px solid #2563eb; border-radius: 4px; font-size: 0.81rem; line-height: 1.45; color: #1e3a8a;">'
@@ -1285,5 +1780,7 @@ def get_widget_help(term_key: str, default_help: str = "") -> str:
     """Hàm tiện ích lấy tooltip ngắn gọn cho ô nhập liệu (st.number_input, st.selectbox...)."""
     entry = find_glossary_entry(term_key)
     if entry:
-        return f"{entry['meaning']} (Đơn vị: {entry['unit']}). {entry['guidance']}"
-    return default_help
+        return format_katex_math_symbols(
+            f"{entry['meaning']} (Đơn vị: {entry['unit']}). {entry['guidance']}"
+        )
+    return format_katex_math_symbols(default_help) if default_help else default_help

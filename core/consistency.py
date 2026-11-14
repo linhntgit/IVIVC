@@ -6,7 +6,7 @@ from functools import wraps
 import streamlit as st
 
 GROUPS = {
-    'iv': ('Phân hệ 1', ['df_iv', 'iv_route', 'iv_dose', 'iv_t_inf', 'iv_weighting', 'dose_unit', 'conc_unit', 'time_unit'], [], ['iv_fit_stage', 'locked_uir_model']),
+    'iv': ('Phân hệ 1', ['df_iv', 'iv_route', 'iv_dose', 'iv_t_inf', 'iv_use_tlag', 'iv_weighting', 'dose_unit', 'conc_unit', 'time_unit'], [], ['iv_fit_stage', 'locked_uir_model']),
     'oral': ('Phân hệ 2', ['df_oral_dict', 'oral_doses_dict', 'oral_lloq', 'deconv_tikhonov_lambda', 'locked_uir_model'], ['iv'], ['oral_nca_stage', 'deconv_stage', 'oral_comp_fit_stage']),
     'diss': ('Phân hệ 3', ['df_diss_dict'], [], ['calibration_dissolution_stage', 'locked_diss_models']),
     'ivivc': ('Phân hệ 4', ['ivivc_selected_formulations', 'ivivc_deconv_source', 'ivivc_use_levy_scaling', 'levy_scaling_model', 'level_a_corr_model', 'level_b_corr_model', 'level_c_corr_model', 'level_c_single_time', 'level_c_single_pk', 'level_c_multi_times', 'locked_diss_models', 'locked_uir_model'], ['oral', 'diss'], ['ivivc_stage', 'locked_ivivc_model']),

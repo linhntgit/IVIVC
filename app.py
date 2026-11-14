@@ -176,6 +176,15 @@ st.markdown(
           padding: 4px 2px !important;
           margin: 0.35rem 0 !important;
       }
+      /* Định dạng chỉ số dưới/trên HTML trong thẻ bảng và chú thích */
+      sub, sup {
+          font-size: 0.75em;
+          line-height: 0;
+          position: relative;
+          vertical-align: baseline;
+      }
+      sup { top: -0.45em; }
+      sub { bottom: -0.22em; }
 
       /* Sửa triệt để lỗi st.metric chữ quá to và bị cắt dấu '...' trên mọi thẻ con (label, div, p) */
       [data-testid="stMetric"] {
@@ -185,7 +194,7 @@ st.markdown(
           border-radius: 8px;
       }
       [data-testid="stMetricLabel"],
-      [data-testid="stMetricLabel"] * {
+      [data-testid="stMetricLabel"] *:not(.katex):not(.katex *) {
           font-size: 0.78rem !important;
           font-weight: 600 !important;
           color: #475569 !important;
@@ -196,7 +205,7 @@ st.markdown(
           line-height: 1.25 !important;
       }
       [data-testid="stMetricValue"],
-      [data-testid="stMetricValue"] * {
+      [data-testid="stMetricValue"] *:not(.katex):not(.katex *) {
           font-size: 0.96rem !important;
           font-weight: 700 !important;
           color: #0f172a !important;
@@ -207,13 +216,21 @@ st.markdown(
           line-height: 1.3 !important;
       }
       [data-testid="stMetricDelta"],
-      [data-testid="stMetricDelta"] * {
+      [data-testid="stMetricDelta"] *:not(.katex):not(.katex *) {
           font-size: 0.75rem !important;
           white-space: normal !important;
           overflow: visible !important;
           text-overflow: unset !important;
           overflow-wrap: anywhere !important;
           line-height: 1.25 !important;
+      }
+      [data-testid="stMetric"] .katex {
+          white-space: nowrap !important;
+          font-size: 0.95em !important;
+      }
+      [data-testid="stMetric"] .katex * {
+          overflow: visible !important;
+          overflow-wrap: normal !important;
       }
       span[data-baseweb="tag"] {
           max-width: 100% !important;
@@ -320,7 +337,10 @@ with st.sidebar:
         st.session_state["time_unit"] = sel_tu
 
         u_info = get_unit_conversion_info(sel_du, sel_cu, sel_tu)
-        st.caption(u_info["explanation_vi"])
+        expl_vi = u_info["explanation_vi"].replace(
+            "Vd (Dose/C)", r"$V_d$ ($\text{Dose}/C$)"
+        )
+        st.caption(expl_vi)
         st.caption("Các lựa chọn này áp dụng cho số liệu nhập ở Phân hệ 1. Các bảng ở Phân hệ 2–7 dùng đơn vị ghi trên từng cột: mg, mg/L và h; VBE có lựa chọn thời gian riêng.")
 
     st.divider()
@@ -348,7 +368,7 @@ with st.sidebar:
     report_export_slot = st.container()
 
     st.divider()
-    if st.button("🗑️ Xóa rỗng tất cả dữ liệu (Clear all data)", key="btn_clear_all_data", width="stretch", help="Xóa rỗng toàn bộ dữ liệu bảng và kết quả tính toán để bắt đầu nhập liệu dự án mới"):
+    if st.button("🗑️ Xoá tất cả dữ liệu", key="btn_clear_all_data", width="stretch", help="Xóa rỗng toàn bộ dữ liệu bảng và kết quả tính toán để bắt đầu nhập liệu dự án mới"):
         clear_all_data()
         st.rerun()
 
@@ -378,7 +398,7 @@ with st.sidebar:
 # --- THANH TIÊU ĐỀ TRÊN CÙNG & NÚT GẠT TRỢ GIÚP ---
 top_c1, top_c2 = st.columns([0.82, 0.18], vertical_alignment="center")
 with top_c1:
-    st.markdown("# 🎓 Phần mềm mô phỏng & thực hành Dược động học (PK) – Tương quan in vitro - in vivo (IVIVC) – Tương đương sinh học ảo (VBE)")
+    st.markdown("# 🎓 Hệ thống mô phỏng & thực hành Dược động học (PK) – Tương quan in vitro - in vivo (IVIVC) – Tương đương sinh học ảo (VBE)")
 with top_c2:
     help_on = bool(st.session_state.get("show_help_pane", True))
     st.toggle(

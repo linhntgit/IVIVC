@@ -189,7 +189,7 @@ def generate_html_report() -> str:
         tmax_info = be_res.get("trial1_tmax_nonpar", {})
         tmax_html = ""
         if tmax_info.get("is_valid", False) and not tmax_info.get("summary_df", pd.DataFrame()).empty:
-            tmax_html = "<h4>7.4.2. Phân tích Thống kê Phi tham số cho Tmax (EMA Section 4.1.8 & US FDA):</h4>" + tmax_info["summary_df"].to_html(index=False, classes="report-table")
+            tmax_html = "<h4>7.4.2. [KẾT QUẢ CỦA TRIAL 1] Phân tích Thống kê Phi tham số cho Tmax (EMA Section 4.1.8 & US FDA):</h4>" + tmax_info["summary_df"].to_html(index=False, classes="report-table")
         var_info = sim_res.get("variance_segregation_info", {})
         sections_html.append(
             f"""
@@ -221,12 +221,12 @@ def generate_html_report() -> str:
                 {des_res.get('power_plan', {}).get('recommended_recruits') or 'Chưa xác định'}.
                 {escape(str(des_res.get('power_plan', {}).get('reason', '')))}
                 Power thiết kế theo endpoint và P(BE) đồng thời từ mô phỏng được đánh giá riêng.</p>
-                <p><strong>Xác suất Thành công Đa thử nghiệm P(BE):</strong> {be_res.get('P_BE_pct', 0.0):.1f}%
+                <p><strong>[KẾT QUẢ CHẠY NHIỀU TRIAL] Xác suất Thành công Đa thử nghiệm P(BE):</strong> {be_res.get('P_BE_pct', 0.0):.1f}%
                 (Đạt {be_res.get('n_passing', 0)}/{be_res.get('n_evaluable', 0)} thử nghiệm; 95% CI: {be_res.get('P_BE_ci95_low', 0.0):.1f}% – {be_res.get('P_BE_ci95_high', 0.0):.1f}%)</p>
-                <h4>7.4.1. Kết quả Hai Kiểm định Một Phía (TOST 90% CI) Thử nghiệm #1:</h4>
+                <h4>7.4.1. [KẾT QUẢ CỦA TRIAL 1] Kết quả Hai Kiểm định Một Phía (TOST 90% CI) — Thử nghiệm #1:</h4>
                 {be_table_html}
                 {tmax_html}
-                <h4>7.4.3. Tóm tắt Phân bố GMR &amp; Tỷ lệ Đạt BE qua M Thử nghiệm:</h4>
+                <h4>7.4.3. [KẾT QUẢ CHẠY NHIỀU TRIAL] Tóm tắt Phân bố GMR &amp; Tỷ lệ Đạt BE qua M Thử nghiệm:</h4>
                 {mt_summary_html}
             </div>
             """

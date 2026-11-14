@@ -97,6 +97,7 @@ def init_session_state() -> None:
         "iv_route": "Tiêm tĩnh mạch nhanh (IV Bolus)",
         "iv_dose": 100.0,
         "iv_t_inf": 1.0,
+        "iv_use_tlag": False,
         "iv_weighting": "Đồng nhất (w = 1)",
         "df_iv": get_demo_iv_dataframe("IV Bolus"),
         "iv_fit_stage": None,          # Lưu kết quả khớp đồng thời 1, 2, 3 ngăn
@@ -256,6 +257,7 @@ def reset_all_to_demo() -> None:
     st.session_state["iv_route"] = "Tiêm tĩnh mạch nhanh (IV Bolus)"
     st.session_state["iv_dose"] = 100.0
     st.session_state["iv_t_inf"] = 1.0
+    st.session_state["iv_use_tlag"] = False
     st.session_state["oral_lloq"] = 0.0
     st.session_state["df_iv"] = get_demo_iv_dataframe("IV Bolus")
     st.session_state["df_oral_dict"] = get_demo_oral_dict()
@@ -443,6 +445,7 @@ EXPORTABLE_KEYS = [
     "iv_route",
     "iv_dose",
     "iv_t_inf",
+    "iv_use_tlag",
     "iv_weighting",
     "df_iv",
     "selected_uir_comp",

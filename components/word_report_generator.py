@@ -1126,22 +1126,22 @@ def generate_word_report_bytes() -> bytes:
         be_t1 = be_res.get("trial1_endpoint_df", pd.DataFrame())
         if not be_t1.empty:
             col_w71 = [0.42, 0.65, 0.75, 0.65, 0.65, 0.65, 0.72, 0.72, 0.65, 0.55, 0.65, 0.95, 1.50, 0.85]
-            _add_df_table(doc, be_t1, caption="Bảng 7.1: Kết quả Phân tích Thống kê Tương đương Sinh học (TOST 90% CI & ANOVA) — Thử nghiệm #1", col_widths=col_w71)
+            _add_df_table(doc, be_t1, caption="Bảng 7.1: [KẾT QUẢ CỦA TRIAL 1] Kết quả Phân tích Thống kê Tương đương Sinh học (TOST 90% CI & ANOVA) — Thử nghiệm #1", col_widths=col_w71)
 
         # Bảng Tmax phi tham số
         tmax_info = be_res.get("trial1_tmax_nonpar", {})
         if tmax_info.get("is_valid", False) and not tmax_info.get("summary_df", pd.DataFrame()).empty:
-            _add_df_table(doc, tmax_info["summary_df"], caption="Bảng 7.2: Phân tích Thống kê Phi tham số cho Tmax (Wilcoxon & Hodges-Lehmann — EMA Section 4.1.8)")
+            _add_df_table(doc, tmax_info["summary_df"], caption="Bảng 7.2: [KẾT QUẢ CỦA TRIAL 1] Phân tích Thống kê Phi tham số cho Tmax (Wilcoxon & Hodges-Lehmann — EMA Section 4.1.8)")
 
         # Bảng tổng kết M thử nghiệm
         mt_df = be_res.get("trial_summary_df", pd.DataFrame())
         if not mt_df.empty:
             col_w73 = [0.45, 0.95, 1.15, 0.85, 0.95, 1.15, 0.85, 0.85, 1.80]
-            _add_df_table(doc, mt_df, caption="Bảng 7.3: Tóm tắt Phân bố GMR, 90% CI và Tỷ lệ Đạt BE qua Chuỗi M Thử nghiệm Lâm sàng Ảo", col_widths=col_w73)
+            _add_df_table(doc, mt_df, caption="Bảng 7.3: [KẾT QUẢ CHẠY NHIỀU TRIAL] Tóm tắt Phân bố GMR, 90% CI và Tỷ lệ Đạt BE qua Chuỗi M Thử nghiệm Lâm sàng Ảo", col_widths=col_w73)
 
         fig7 = _build_tab7_figure()
         if fig7 is not None:
-            _add_figure_image(doc, fig7, "Hình 7: Hồ sơ Nồng độ Mô phỏng R & T và Đồ thị Forest Plot 90% CI qua các Thử nghiệm")
+            _add_figure_image(doc, fig7, "Hình 7: Hồ sơ Nồng độ Mô phỏng R & T (Trial 1) và Đồ thị Forest Plot 90% CI qua các Thử nghiệm (Chạy nhiều Trial)")
 
     # --------------------------------------------------------------------------
     # MỤC 8: KẾT LUẬN & KHUYẾN NGHỊ BÀO CHẾ (CONCLUSIONS & RECOMMENDATIONS)

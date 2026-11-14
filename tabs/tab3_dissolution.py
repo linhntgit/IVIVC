@@ -14,6 +14,14 @@ from core.consistency import calculation
 
 from components.persistent_data_editor import render_persistent_editor
 from components.plot_utils import style_plotly_figure
+from components.tab3_help_content import (
+    render_tab3_contextual_quick_bar,
+    render_tab3_f1f2_contextual_popover,
+    render_tab3_input_contextual_popover,
+    render_tab3_mdt_contextual_popover,
+    render_tab3_models_contextual_popover,
+    render_tab3_whitebox_mdt_guide,
+)
 from components.table_glossary import get_column_config, render_table_glossary_popover
 from core.dissolution import compute_f1_f2_matrix, fit_all_dissolution_models
 from core.state_manager import bump_editor_version
@@ -79,14 +87,16 @@ def render_tab3() -> None:
     st.markdown("## 🧪 Phân hệ 3: Mô hình hóa Động học Hòa tan In Vitro")
     st.caption(
         "Phân tích dữ liệu hòa tan *in vitro* của các công thức thuốc, "
-        "tính thời gian hòa tan trung bình $MDT_{vitro}$, khớp và lựa chọn mô hình động học hòa tan cho IVIVC."
+        r"tính thời gian hòa tan trung bình $MDT_{\text{vitro}}$, khớp và lựa chọn mô hình động học hòa tan cho IVIVC."
     )
+    render_tab3_contextual_quick_bar()
 
     form_names = list(st.session_state["df_diss_dict"].keys())
     left_col, right_col = st.columns([0.42, 0.58], gap="medium")
 
     with left_col:
         st.markdown("#### 📋 Bảng dữ liệu Hòa tan In Vitro (% Hòa tan)")
+        render_tab3_input_contextual_popover()
         btn_c1, btn_c2 = st.columns(2)
         with btn_c1:
             if st.button("🔄 Nạp dữ liệu mẫu hòa tan", key="btn_demo_tab3", width="stretch", help="Nạp dữ liệu thử nghiệm độ hòa tan in vitro mẫu chuẩn cho các công thức."):
@@ -98,7 +108,7 @@ def render_tab3() -> None:
                 ensure_tab3_fitted()
                 st.rerun()
         with btn_c2:
-            if st.button("🚀 Tính MDT & Khớp Mô hình", key="btn_fit_tab3", type="primary", width="stretch", help="Tính toán thời gian hòa tan trung bình MDT_vitro theo diện tích phần bù ABC và khớp đồng thời 6 phương trình động học hòa tan."):
+            if st.button("🚀 Tính MDT & Khớp Mô hình", key="btn_fit_tab3", type="primary", width="stretch", help=r"Tính toán thời gian hòa tan trung bình $MDT_{\text{vitro}}$ theo diện tích phần bù ABC và khớp đồng thời 6 phương trình động học hòa tan."):
                 st.session_state["calibration_dissolution_stage"] = None
                 ensure_tab3_fitted()
                 st.toast("Đã tính thời gian hòa tan trung bình (MDT) và khớp các mô hình hòa tan!", icon="✅")
@@ -163,14 +173,14 @@ def render_tab3() -> None:
                 )
             )
 
-        fig_diss.update_xaxes(title_text="Thời gian t_vitro (h)")
-        fig_diss.update_yaxes(title_text="Phần trăm hòa tan %F_diss (%)", range=[0, 105])
+        fig_diss.update_xaxes(title_text="Thời gian t<sub>vitro</sub> (h)")
+        fig_diss.update_yaxes(title_text="Phần trăm hòa tan %F<sub>diss</sub> (%)", range=[0, 105])
         style_plotly_figure(fig_diss, height=400, legend_y=-0.22, bottom_margin=75)
         st.plotly_chart(fig_diss, width="stretch")
 
     st.divider()
 
-    t3_hdr1, t3_hdr2 = st.columns([0.72, 0.28], vertical_alignment="bottom")
+    t3_hdr1, t3_hdr2, t3_hdr3 = st.columns([0.54, 0.24, 0.22], vertical_alignment="bottom")
     with t3_hdr1:
         st.markdown(r"#### ⏱️ 1. Thời gian Hòa tan Trung bình ($MDT_{\mathrm{vitro}}$ – Phương pháp Diện tích ABC)")
     with t3_hdr2:
@@ -180,7 +190,9 @@ def render_tab3() -> None:
             button_label="ℹ️ Chú thích tiêu đề cột & thuật ngữ",
             key="pop_tab3_mdt",
         )
-    st.caption("Giá trị $MDT_{vitro}$ được tự động truyền sang **Phân hệ 4 (Mức B — Level B Correlation)**.")
+    with t3_hdr3:
+        render_tab3_mdt_contextual_popover()
+    st.caption(r"Giá trị $MDT_{\text{vitro}}$ được tự động truyền sang **Phân hệ 4 (Mức B — Level B Correlation)**.")
     st.dataframe(
         diss_stage["mdt_summary_df"],
         column_config=get_column_config(diss_stage["mdt_summary_df"].columns),
@@ -190,7 +202,11 @@ def render_tab3() -> None:
 
     st.divider()
 
-    st.markdown("#### 🏆 2. Bảng Xếp hạng Mô hình Động học Hòa tan & Chọn Hàm Đại diện cho Phân hệ 4")
+    m_hdr1, m_hdr2 = st.columns([0.65, 0.35], vertical_alignment="bottom")
+    with m_hdr1:
+        st.markdown("#### 🏆 2. Bảng Xếp hạng Mô hình Động học Hòa tan & Chọn Hàm Đại diện cho Phân hệ 4")
+    with m_hdr2:
+        render_tab3_models_contextual_popover()
     sel_col1, sel_col2 = st.columns([0.36, 0.64], gap="medium")
 
     with sel_col1:
@@ -249,8 +265,8 @@ def render_tab3() -> None:
             hide_index=True,
         )
         st.warning(
-            "⚠️ **Cảnh báo lý thuyết cho mô hình Korsmeyer-Peppas ($F_{diss} = k_{KP} \\cdot t^n$):** "
-            "Giả thiết khuếch tán một chiều từ viên nén chỉ nghiệm đúng về mặt cơ chế trong giai đoạn đầu khi **$F_{diss}(t) \\le 60\\%$**."
+            r"⚠️ **Cảnh báo lý thuyết cho mô hình Korsmeyer-Peppas ($F_{\text{diss}} = k_{\text{KP}} \cdot t^n$):** "
+            r"Giả thiết khuếch tán một chiều từ viên nén chỉ nghiệm đúng về mặt cơ chế trong giai đoạn đầu khi **$F_{\text{diss}}(t) \le 60\%$**."
         )
 
         fig_6m = go.Figure()
@@ -279,13 +295,14 @@ def render_tab3() -> None:
         style_plotly_figure(fig_6m, height=340, legend_y=-0.24, bottom_margin=78)
         st.plotly_chart(fig_6m, width="stretch")
 
-    with st.expander(f"🔍 Xem bảng tính chi tiết từng bước: Thời gian Hòa tan Trung bình MDT in vitro ({inspect_form} - Hộp trắng Toán học)"):
+    with st.expander(rf"🔍 Xem bảng tính chi tiết từng bước: Thời gian Hòa tan Trung bình $MDT_{{\text{{vitro}}}}$ ({inspect_form} - Hộp trắng Toán học)"):
+        render_tab3_whitebox_mdt_guide()
         mdt_info = form_res["mdt_info"]
         st.caption("MDT trong thời gian quan sát. MDT không xác định khi chưa hòa tan hoặc đường tích lũy giảm.")
         if np.isfinite(mdt_info["MDT_vitro"]):
             st.markdown(
-                f"ABC = {mdt_info['ABC']:.3f} %·h, F cuối = {mdt_info['F_inf']:.2f}%. "
-                f"MDT = ABC / F cuối = {mdt_info['MDT_vitro']:.3f} h."
+                rf"$\text{{ABC}} = {mdt_info['ABC']:.3f}\ \%\cdot\text{{h}}$, $F_{{\text{{cuối}}}} = {mdt_info['F_inf']:.2f}\%$. "
+                rf"$MDT = \text{{ABC}} / F_{{\text{{cuối}}}} = {mdt_info['MDT_vitro']:.3f}\text{{ h}}$."
             )
         else:
             st.warning("Loại khỏi hồi quy Level B do MDT không xác định.")
@@ -296,19 +313,21 @@ def render_tab3() -> None:
             hide_index=True,
         )
 
-    with st.expander("📊 3. Ma trận Tương đồng Hòa tan f1 / f2 (So sánh từng cặp công thức theo US FDA & EMA)", expanded=False):
+    with st.expander(r"📊 3. Ma trận Tương đồng Hòa tan $f_1 / f_2$ (So sánh từng cặp công thức theo US FDA & EMA)", expanded=False):
         pair_df = diss_stage.get("pair_df")
         if pair_df is not None and not pair_df.empty:
-            f_hdr1, f_hdr2 = st.columns([0.72, 0.28], vertical_alignment="center")
+            f_hdr1, f_hdr2, f_hdr3 = st.columns([0.52, 0.24, 0.24], vertical_alignment="center")
             with f_hdr1:
-                st.caption("Tiêu chuẩn tương đồng FDA/EMA: f2 ≥ 50 (50 - 100) VÀ f1 ≤ 15% (0 - 15%).")
+                st.caption(r"Tiêu chuẩn tương đồng FDA/EMA: $f_2 \ge 50$ ($50 - 100$) VÀ $f_1 \le 15\%$ ($0 - 15\%$).")
             with f_hdr2:
                 render_table_glossary_popover(
                     pair_df.columns,
-                    title="ℹ️ Chú thích Tiêu chí Đánh giá Tương đồng f1 / f2",
-                    button_label="ℹ️ Chú thích tiêu chí f1/f2",
+                    title=r"ℹ️ Chú thích Tiêu chí Đánh giá Tương đồng $f_1 / f_2$",
+                    button_label=r"ℹ️ Chú thích tiêu chí $f_1/f_2$",
                     key="pop_tab3_f1f2",
                 )
+            with f_hdr3:
+                render_tab3_f1f2_contextual_popover()
             st.dataframe(
                 pair_df,
                 column_config=get_column_config(pair_df.columns),
@@ -316,4 +335,4 @@ def render_tab3() -> None:
                 hide_index=True,
             )
         else:
-            st.info("Cần tối thiểu 2 công thức hòa tan để tính ma trận f1/f2.")
+            st.info(r"Cần tối thiểu 2 công thức hòa tan để tính ma trận $f_1/f_2$.")

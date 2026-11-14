@@ -17,7 +17,14 @@ from plotly.subplots import make_subplots
 import streamlit as st
 from core.consistency import calculation
 
+from components.math_display import format_canvas_column_label, format_html_math_symbols
 from components.plot_utils import style_plotly_figure
+from components.tab4_help_content import (
+    render_tab4_config_contextual_popover,
+    render_tab4_contextual_quick_bar,
+    render_tab4_level_a_contextual_popover,
+    render_tab4_level_bcd_contextual_popover,
+)
 from components.table_glossary import get_column_config, render_table_glossary_popover
 from core.ivivc import (
     LEVEL_A_MODEL_NAMES,
@@ -151,9 +158,15 @@ def render_tab4() -> None:
         "(**Polli et al. 1996, Dunne et al. 1997**), hỗ trợ cả **Hồi quy Tuyến tính (Linear)** và các **Phương trình Tương quan Phi tuyến (Nonlinear IVIVC)**: "
         "Đa thức Bậc 2/3, Lũy thừa (Power), Lôgarit, Hàm Mũ, Bão hòa Michaelis-Menten và Sigmoid / Hill."
     )
+    render_tab4_contextual_quick_bar()
 
     # Thanh cấu hình chung cho Tab 4
     with st.container():
+        cfg_hdr1, cfg_hdr2 = st.columns([0.75, 0.25], vertical_alignment="center")
+        with cfg_hdr1:
+            st.markdown("**⚙️ Cấu hình Thiết lập IVIVC Đầu vào**")
+        with cfg_hdr2:
+            render_tab4_config_contextual_popover()
         cfg1, cfg2, cfg3, cfg4 = st.columns([1.5, 1.35, 1.05, 0.9], vertical_alignment="bottom")
         all_forms = list(st.session_state["df_oral_dict"].keys())
         with cfg1:
@@ -173,11 +186,11 @@ def render_tab4() -> None:
             cur_src = st.session_state.get("ivivc_deconv_source", deconv_opts[0])
             src_idx = deconv_opts.index(cur_src) if cur_src in deconv_opts else 0
             sel_src = st.selectbox(
-                "Nguồn dữ liệu % Hấp thu In Vivo (%F_abs từ Phân hệ 2):",
+                r"Nguồn dữ liệu % Hấp thu In Vivo ($\%F_{\text{abs}}$ từ Phân hệ 2):",
                 options=deconv_opts,
                 index=src_idx,
                 key="ui_tab4_deconv_src",
-                help="Nguồn dữ liệu hấp thu in vivo %F_abs(t) tính từ phương pháp giải chập nào ở Phân hệ 2 (Loo-Riegelman, Volterra-Tikhonov, Wagner-Nelson cổ điển hoặc Wagner-Nelson hiệu chỉnh).",
+                help=r"Nguồn dữ liệu hấp thu *in vivo* $\%F_{\text{abs}}(t)$ tính từ phương pháp giải chập nào ở Phân hệ 2 (Loo-Riegelman, Volterra-Tikhonov, Wagner-Nelson cổ điển hoặc Wagner-Nelson hiệu chỉnh).",
             )
             st.session_state["ivivc_deconv_source"] = sel_src
 
@@ -186,7 +199,7 @@ def render_tab4() -> None:
                 "Đồng bộ thang thời gian qua Đồ thị Levy",
                 value=bool(st.session_state.get("ivivc_use_levy_scaling", True)),
                 key="ui_tab4_use_levy",
-                help="Bật/tắt hàm co giãn thời gian Levy (t_vivo vs t_vitro). Đồng bộ độ trễ sinh lý giữa ống tiêu hóa in vivo và cốc thử hòa tan in vitro.",
+                help=r"Bật/tắt hàm co giãn thời gian Levy ($t_{\text{vivo}}$ vs $t_{\text{vitro}}$). Đồng bộ độ trễ sinh lý giữa ống tiêu hóa *in vivo* và cốc thử hòa tan *in vitro*.",
             )
             st.session_state["ivivc_use_levy_scaling"] = use_levy
 
@@ -214,10 +227,14 @@ def render_tab4() -> None:
 
     # --- SUB-TAB 1: LEVEL A & LEVY PLOT ---
     with sub_a:
-        st.markdown("#### 🎯 Tương quan Điểm - Điểm Mức A (Point-to-Point Level A) & Đồ thị Levy (Levy Plot)")
+        la_top1, la_top2 = st.columns([0.74, 0.26], vertical_alignment="center")
+        with la_top1:
+            st.markdown("#### 🎯 Tương quan Điểm - Điểm Mức A (Point-to-Point Level A) & Đồ thị Levy (Levy Plot)")
+        with la_top2:
+            render_tab4_level_a_contextual_popover()
         st.info(
             "💡 **Mở rộng Phương trình Tương quan Level A (FDA 1997 & Polli et al. 1996):** "
-            "Mặc dù **Hồi quy Tuyến tính** ($\\%F_{abs} = \\beta_0 + \\beta_1 \\cdot \\%F_{diss}$) được FDA ưu tiên nhất, "
+            r"Mặc dù **Hồi quy Tuyến tính** ($\%F_{\text{abs}} = \beta_0 + \beta_1 \cdot \%F_{\text{diss}}$) được FDA ưu tiên nhất, "
             "trong thực tế sinh dược học (khi thuốc có cửa sổ hấp thu hẹp, bão hòa chất vận chuyển chủ động hoặc giảm thấm ở đại tràng), "
             "mối tương quan điểm - điểm có thể tuân theo các **phương trình phi tuyến** như **Đa thức Bậc 2/3, Hàm Lũy thừa (Power), "
             "Bão hòa Michaelis-Menten, Tiệm cận Mũ hoặc Hàm Sigmoid / Hill**. Bạn có thể chọn bất kỳ phương trình nào dưới đây để khóa và dự đoán nồng độ máu ở Phân hệ 5 & Phân hệ 6."
@@ -228,7 +245,7 @@ def render_tab4() -> None:
             cur_la_m = st.session_state.get("level_a_corr_model", LEVEL_A_MODEL_NAMES[0])
             la_m_idx = LEVEL_A_MODEL_NAMES.index(cur_la_m) if cur_la_m in LEVEL_A_MODEL_NAMES else 0
             sel_la_model = st.selectbox(
-                "Chọn dạng Phương trình Tương quan Level A (%F_abs theo %F_diss):",
+                r"Chọn dạng Phương trình Tương quan Level A ($\%F_{\text{abs}}$ theo $\%F_{\text{diss}}$):",
                 options=LEVEL_A_MODEL_NAMES,
                 index=la_m_idx,
                 key="ui_tab4_la_corr_model",
@@ -238,11 +255,11 @@ def render_tab4() -> None:
             cur_levy_m = st.session_state.get("levy_scaling_model", LEVY_MODEL_NAMES[0])
             levy_m_idx = LEVY_MODEL_NAMES.index(cur_levy_m) if cur_levy_m in LEVY_MODEL_NAMES else 0
             sel_levy_model = st.selectbox(
-                "Chọn dạng Hàm Co giãn Thời gian Levy Plot (t_vivo theo t_vitro):",
+                r"Chọn dạng Hàm Co giãn Thời gian Levy Plot ($t_{\text{vivo}}$ theo $t_{\text{vitro}}$):",
                 options=LEVY_MODEL_NAMES,
                 index=levy_m_idx,
                 key="ui_tab4_levy_model",
-                help="Dạng hàm co giãn thời gian Levy: Tuyến tính (t_vivo = a + b·t_vitro), Lũy thừa, Lôgarit hoặc Đa thức bậc 2.",
+                help=r"Dạng hàm co giãn thời gian Levy: Tuyến tính ($t_{\text{vivo}} = a + b \cdot t_{\text{vitro}}$), Lũy thừa, Lôgarit hoặc Đa thức bậc 2.",
             )
         with eq_col3:
             show_all_la_curves = st.checkbox(
@@ -288,7 +305,7 @@ def render_tab4() -> None:
             f"Số tham số p = {reg_a['n_params']}",
         )
         m3.metric(
-            "Độ phù hợp Level A (R² và R² hiệu chỉnh)",
+            r"Độ phù hợp Level A ($R^2$ và $R^2$ hiệu chỉnh)",
             f"R² = {reg_a['R2']:.4f}",
             f"R² hiệu chỉnh = {reg_a['R2_adj']:.4f} | AIC = {reg_a['AIC']:.1f}",
         )
@@ -312,7 +329,7 @@ def render_tab4() -> None:
             rows=1,
             cols=3,
             subplot_titles=(
-                "1. Đồ thị Levy (t_vivo vs t_vitro)",
+                "1. Đồ thị Levy (t<sub>vivo</sub> vs t<sub>vitro</sub>)",
                 "2. Tương quan Điểm - Điểm Level A",
                 "3. Đồ thị Phần dư (Residuals)",
             ),
@@ -331,7 +348,7 @@ def render_tab4() -> None:
                         name=f"Levy - {form_name}",
                         marker=dict(size=8, color=palette[i % len(palette)]),
                         text=sub_l["Mức phần trăm (%)"],
-                        hovertemplate="Công thức: %{fullData.name}<br>Mức: %{text}<br>t_vitro: %{x:.2f} h<br>t_vivo: %{y:.2f} h<extra></extra>",
+                        hovertemplate="Công thức: %{fullData.name}<br>Mức: %{text}<br>t<sub>vitro</sub>: %{x:.2f} h<br>t<sub>vivo</sub>: %{y:.2f} h<extra></extra>",
                     ),
                     row=1,
                     col=1,
@@ -389,7 +406,7 @@ def render_tab4() -> None:
                             x=m_obj["x_grid"],
                             y=m_obj["y_grid"],
                             mode="lines",
-                            name=f"{short_lbl} (R²={m_obj['R2']:.4f})",
+                            name=f"{short_lbl} (R<sup>2</sup>={m_obj['R2']:.4f})",
                             line=dict(color=palette[(m_idx + 2) % len(palette)], width=1.6, dash=dash_styles[m_idx % len(dash_styles)]),
                             opacity=0.75,
                         ),
@@ -402,7 +419,7 @@ def render_tab4() -> None:
                     x=reg_a["x_grid"],
                     y=reg_a["y_grid"],
                     mode="lines",
-                    name=f"Đang chọn: {la['selected_level_a_model'].split('(')[0].strip()} (R²={reg_a['R2']:.4f})",
+                    name=f"Đang chọn: {la['selected_level_a_model'].split('(')[0].strip()} (R<sup>2</sup>={reg_a['R2']:.4f})",
                     line=dict(color="#1d4ed8", width=3.0),
                 ),
                 row=1,
@@ -426,7 +443,7 @@ def render_tab4() -> None:
                     x=level_a_df["% Hòa tan In Vitro (%F_diss)"],
                     y=level_a_df["Phần dư (Residual %)"],
                     mode="markers",
-                    name="Phần dư (%F_abs,obs - %F_abs,fit)",
+                    name="Phần dư (%F<sub>abs,obs</sub> - %F<sub>abs,fit</sub>)",
                     marker=dict(size=8, color="#dc2626"),
                 ),
                 row=1,
@@ -434,11 +451,11 @@ def render_tab4() -> None:
             )
             fig_a.add_hline(y=0.0, line_dash="dash", line_color="#475569", row=1, col=3)
 
-        fig_a.update_xaxes(title_text="t_vitro (h)", row=1, col=1)
-        fig_a.update_yaxes(title_text="t_vivo (h)", row=1, col=1)
-        fig_a.update_xaxes(title_text="% Hòa tan (%F_diss)", row=1, col=2)
-        fig_a.update_yaxes(title_text="% Hấp thu (%F_abs)", row=1, col=2)
-        fig_a.update_xaxes(title_text="% Hòa tan (%F_diss)", row=1, col=3)
+        fig_a.update_xaxes(title_text="t<sub>vitro</sub> (h)", row=1, col=1)
+        fig_a.update_yaxes(title_text="t<sub>vivo</sub> (h)", row=1, col=1)
+        fig_a.update_xaxes(title_text="% Hòa tan (%F<sub>diss</sub>)", row=1, col=2)
+        fig_a.update_yaxes(title_text="% Hấp thu (%F<sub>abs</sub>)", row=1, col=2)
+        fig_a.update_xaxes(title_text="% Hòa tan (%F<sub>diss</sub>)", row=1, col=3)
         fig_a.update_yaxes(title_text="Phần dư (%)", row=1, col=3)
         fig_h = 500 if show_all_la_curves else 430
         fig_bm = 125 if show_all_la_curves else 85
@@ -466,7 +483,7 @@ def render_tab4() -> None:
         with tb1:
             tb1_h1, tb1_h2 = st.columns([0.65, 0.35], vertical_alignment="center")
             with tb1_h1:
-                st.markdown("**Bảng 1: Dữ liệu Đồ thị Levy ($t_{vivo}$ vs $t_{vitro}$ tại các phân vị 10% - 90%)**")
+                st.markdown(r"**Bảng 1: Dữ liệu Đồ thị Levy ($t_{\text{vivo}}$ vs $t_{\text{vitro}}$ tại các phân vị 10% - 90%)**")
             with tb1_h2:
                 render_table_glossary_popover(
                     levy_df.columns,
@@ -484,7 +501,7 @@ def render_tab4() -> None:
         with tb2:
             tb2_h1, tb2_h2 = st.columns([0.65, 0.35], vertical_alignment="center")
             with tb2_h1:
-                st.markdown("**Bảng 2: Dữ liệu Điểm - Điểm Mức A (%F_diss quy đổi vs %F_abs thực nghiệm)**")
+                st.markdown(r"**Bảng 2: Dữ liệu Điểm - Điểm Mức A ($\%F_{\text{diss}}$ quy đổi vs $\%F_{\text{abs}}$ thực nghiệm)**")
             with tb2_h2:
                 render_table_glossary_popover(
                     level_a_df.columns,
@@ -502,11 +519,15 @@ def render_tab4() -> None:
 
     # --- SUB-TAB 2: LEVEL B ---
     with sub_b:
-        st.markdown("#### ⏱️ Tương quan Mức B (Level B Correlation - Thời gian Thống kê Trung bình)")
+        lb_top1, lb_top2 = st.columns([0.76, 0.24], vertical_alignment="center")
+        with lb_top1:
+            st.markdown("#### ⏱️ Tương quan Mức B (Level B Correlation - Thời gian Thống kê Trung bình)")
+        with lb_top2:
+            render_tab4_level_bcd_contextual_popover("B")
         st.warning(
             "⚠️ **Lưu ý Pháp quy của FDA (1997) về Mức B:** Tương quan Mức B sử dụng lý thuyết mô-men thống kê để so sánh "
-            "**Thời gian Hòa tan Trung bình ($MDT_{vitro}$)** với **Thời gian Lưu Trung bình ($MRT_{oral}$)** hoặc "
-            "**Thời gian Hấp thu Trung bình ($MAT_{vivo} = MRT_{oral} - MRT_{IV}$)**. Do nhiều đường cong nồng độ máu có hình dạng khác nhau "
+            r"**Thời gian Hòa tan Trung bình ($MDT_{\text{vitro}}$)** với **Thời gian Lưu Trung bình ($MRT_{\text{oral}}$)** hoặc "
+            r"**Thời gian Hấp thu Trung bình ($MAT_{\text{vivo}} = MRT_{\text{oral}} - MRT_{\text{IV}}$)**. Do nhiều đường cong nồng độ máu có hình dạng khác nhau "
             "vẫn có thể cho cùng một giá trị $MRT$, tương quan Mức B không xác định duy nhất dạng đường cong nồng độ *in vivo* và không được dùng để xin miễn thử tương đương sinh học (Biowaiver). "
             "Ngoài hồi quy tuyến tính, có thể đánh giá các phương trình **Lũy thừa (Power), Lôgarit, Hàm Mũ, Michaelis-Menten và Đa thức Bậc 2**."
         )
@@ -514,7 +535,7 @@ def render_tab4() -> None:
         cur_lb_m = st.session_state.get("level_b_corr_model", LEVEL_BC_MODEL_NAMES[0])
         lb_m_idx = LEVEL_BC_MODEL_NAMES.index(cur_lb_m) if cur_lb_m in LEVEL_BC_MODEL_NAMES else 0
         sel_lb_model = st.selectbox(
-            "Chọn dạng Phương trình Tương quan Mức B (MRT đường uống và MAT in vivo theo MDT in vitro):",
+            r"Chọn dạng Phương trình Tương quan Mức B ($MRT_{\text{oral}}$ và $MAT_{\text{vivo}}$ theo $MDT_{\text{vitro}}$):",
             options=LEVEL_BC_MODEL_NAMES,
             index=lb_m_idx,
             key="ui_tab4_lb_corr_model",
@@ -534,7 +555,7 @@ def render_tab4() -> None:
         with b_left:
             b_h1, b_h2 = st.columns([0.65, 0.35], vertical_alignment="center")
             with b_h1:
-                st.markdown("**1. Bảng Tổng hợp Thông số Mô-men Thống kê ($MDT_{vitro}, MRT_{oral}, MAT_{vivo}$):**")
+                st.markdown(r"**1. Bảng Tổng hợp Thông số Mô-men Thống kê ($MDT_{\text{vitro}}, MRT_{\text{oral}}, MAT_{\text{vivo}}$):**")
             with b_h2:
                 render_table_glossary_popover(
                     df_b.columns,
@@ -561,7 +582,7 @@ def render_tab4() -> None:
                     mode="markers+text",
                     text=df_b["Công thức"],
                     textposition="top center",
-                    name="MRT_oral thực nghiệm (h)",
+                    name="MRT<sub>oral</sub> thực nghiệm (h)",
                     marker=dict(size=10, color="#2563eb"),
                 )
             )
@@ -570,7 +591,7 @@ def render_tab4() -> None:
                     x=reg_mrt["x_grid"],
                     y=reg_mrt["y_grid"],
                     mode="lines",
-                    name=f"MRT_oral ({lb['selected_level_b_model'].split('(')[0].strip()}, R²={reg_mrt['R2']:.4f})",
+                    name=f"MRT<sub>oral</sub> ({lb['selected_level_b_model'].split('(')[0].strip()}, R<sup>2</sup>={reg_mrt['R2']:.4f})",
                     line=dict(color="#2563eb", width=2.5),
                 )
             )
@@ -579,7 +600,7 @@ def render_tab4() -> None:
                     x=df_b["MDT_vitro (h)"],
                     y=df_b["MAT_vivo = MRT_oral - MRT_IV (h)"],
                     mode="markers",
-                    name="MAT_vivo = MRT_oral - MRT_IV",
+                    name="MAT<sub>vivo</sub> = MRT<sub>oral</sub> - MRT<sub>IV</sub>",
                     marker=dict(size=10, color="#059669", symbol="square"),
                 )
             )
@@ -588,25 +609,29 @@ def render_tab4() -> None:
                     x=reg_mat["x_grid"],
                     y=reg_mat["y_grid"],
                     mode="lines",
-                    name=f"MAT_vivo ({lb['selected_level_b_model'].split('(')[0].strip()}, R²={reg_mat['R2']:.4f})",
+                    name=f"MAT<sub>vivo</sub> ({lb['selected_level_b_model'].split('(')[0].strip()}, R<sup>2</sup>={reg_mat['R2']:.4f})",
                     line=dict(color="#059669", width=2.5, dash="dash"),
                 )
             )
-            fig_b.update_xaxes(title_text="Thời gian Hòa tan Trung bình MDT (in vitro, h)")
+            fig_b.update_xaxes(title_text="Thời gian Hòa tan Trung bình MDT<sub>vitro</sub> (h)")
             fig_b.update_yaxes(title_text="Thời gian Lưu / Hấp thu Trung bình In Vivo (h)")
             style_plotly_figure(fig_b, height=390, legend_y=-0.22, bottom_margin=75)
             st.plotly_chart(fig_b, width="stretch")
 
-        st.markdown("##### 🏆 Bảng So sánh các Dạng Phương trình Tương quan Mức B ($MRT_{oral}$ theo $MDT_{vitro}$)")
+        st.markdown(r"##### 🏆 Bảng So sánh các Dạng Phương trình Tương quan Mức B ($MRT_{\text{oral}}$ theo $MDT_{\text{vitro}}$)")
         if not lb["models_mrt_df"].empty:
             st.dataframe(lb["models_mrt_df"], width="stretch", hide_index=True)
 
     # --- SUB-TAB 3: SINGLE & MULTIPLE LEVEL C ---
     with sub_c:
-        st.markdown("#### 📍 Tương quan Mức C Đơn điểm (Single Level C) & Đa điểm (Multiple Level C)")
+        lc_top1, lc_top2 = st.columns([0.76, 0.24], vertical_alignment="center")
+        with lc_top1:
+            st.markdown("#### 📍 Tương quan Mức C Đơn điểm (Single Level C) & Đa điểm (Multiple Level C)")
+        with lc_top2:
+            render_tab4_level_bcd_contextual_popover("C")
         st.info(
             "📌 **Tiêu chuẩn FDA (1997) & Mở rộng Phi tuyến cho Mức C:** "
-            "Nếu thiết lập được mối tương quan chặt chẽ giữa một hoặc nhiều thông số dược động học ($C_{max}, AUC$) "
+            r"Nếu thiết lập được mối tương quan chặt chẽ giữa một hoặc nhiều thông số dược động học ($C_{\max}, AUC$) "
             "với lượng thuốc hòa tan tại **ít nhất 3 thời điểm** (đại diện cho giai đoạn đầu $\\approx 25\\%$, giữa $\\approx 50\\%$ và cuối $\\ge 80\\%$), "
             "Multiple Level C có thể được chấp nhận để thiết lập tiêu chuẩn hòa tan. Bên cạnh hồi quy tuyến tính, hệ thống hỗ trợ đầy đủ "
             "các phương trình **Lũy thừa (Power), Lôgarit, Hàm Mũ, Bão hòa Michaelis-Menten và Đa thức Bậc 2**."
@@ -615,7 +640,7 @@ def render_tab4() -> None:
         c_ctl1, c_ctl2, c_ctl3, c_ctl4 = st.columns([0.9, 0.9, 1.35, 1.35], vertical_alignment="bottom")
         with c_ctl1:
             t_single = st.number_input(
-                "Mốc hòa tan đơn điểm t (h):",
+                "Mốc hòa tan đơn điểm $t$ (h):",
                 min_value=0.5,
                 max_value=24.0,
                 value=float(st.session_state.get("level_c_single_time", 4.0)),
@@ -632,8 +657,9 @@ def render_tab4() -> None:
                 "Thông số PK (Mức C Đơn điểm):",
                 options=pk_choices,
                 index=pk_idx,
+                format_func=format_canvas_column_label,
                 key="ui_tab4_lc_single_pk",
-                help="Thông số Dược động học in vivo dùng cho tương quan Mức C: Nồng độ đỉnh Cmax hoặc Diện tích dưới đường cong AUC.",
+                help=r"Thông số Dược động học *in vivo* dùng cho tương quan Mức C: Nồng độ đỉnh $C_{\max}$ hoặc Diện tích dưới đường cong $AUC$.",
             )
             st.session_state["level_c_single_pk"] = sel_pk
         with c_ctl3:
@@ -706,7 +732,7 @@ def render_tab4() -> None:
                 rows=1,
                 cols=2,
                 subplot_titles=(
-                    f"Single Level C: {sel_pk} vs %F_diss({t_single:g}h)",
+                    f"Single Level C: {format_html_math_symbols(sel_pk)} vs %F<sub>diss</sub>({t_single:g}h)",
                     f"Multiple Level C ({lc['selected_level_c_model'].split('(')[0].strip()})",
                 ),
                 horizontal_spacing=0.14,
@@ -734,7 +760,7 @@ def render_tab4() -> None:
                     x=s_reg["x_grid"],
                     y=s_reg["y_grid"],
                     mode="lines",
-                    name=f"{lc['selected_level_c_model'].split('(')[0].strip()} (R²={s_reg['R2']:.4f})",
+                    name=f"{lc['selected_level_c_model'].split('(')[0].strip()} (R<sup>2</sup>={s_reg['R2']:.4f})",
                     line=dict(color="#1d4ed8", width=2.4),
                 ),
                 row=1,
@@ -764,21 +790,21 @@ def render_tab4() -> None:
                             x=mc_reg["x_grid"],
                             y=mc_reg["y_grid"],
                             mode="lines",
-                            name=f"Khớp {t_label} (R²={mc_reg['R2']:.3f})",
+                            name=f"Khớp {t_label} (R<sup>2</sup>={mc_reg['R2']:.3f})",
                             line=dict(color=color_i, width=2.2),
                         ),
                         row=1,
                         col=2,
                     )
 
-            fig_lc.update_xaxes(title_text=cx, row=1, col=1)
-            fig_lc.update_yaxes(title_text=cy, row=1, col=1)
+            fig_lc.update_xaxes(title_text=format_html_math_symbols(cx), row=1, col=1)
+            fig_lc.update_yaxes(title_text=format_html_math_symbols(cy), row=1, col=1)
             fig_lc.update_xaxes(title_text="% Hòa tan tại từng mốc (%)", row=1, col=2)
-            fig_lc.update_yaxes(title_text="Cmax (mg/L)", row=1, col=2)
+            fig_lc.update_yaxes(title_text="C<sub>max</sub> (mg/L)", row=1, col=2)
             style_plotly_figure(fig_lc, height=390, legend_y=-0.24, bottom_margin=82)
             st.plotly_chart(fig_lc, width="stretch")
 
-        st.markdown(f"##### 🏆 Bảng So sánh các Dạng Phương trình Tương quan Mức C Đơn điểm ({sel_pk} tại t = {t_single:g} h)")
+        st.markdown(f"##### 🏆 Bảng So sánh các Dạng Phương trình Tương quan Mức C Đơn điểm ({format_canvas_column_label(sel_pk)} tại $t = {t_single:g}$ h)")
         st.dataframe(
             lc["single_models_df"],
             column_config=get_column_config(lc["single_models_df"].columns),
@@ -800,10 +826,14 @@ def render_tab4() -> None:
         df_d = ld["df_level_d"]
 
         st.markdown("#### 📊 Tương quan Mức D (Level D Correlation - Tương quan Thứ bậc / Bán định lượng)")
-        st.caption(
-            "So sánh thứ tự xếp hạng (Rank-Order) giữa tốc độ hòa tan *in vitro* và tốc độ hấp thu *in vivo*. "
-            "Lưu ý: Đây là tương quan bán định lượng hỗ trợ sàng lọc bào chế giai đoạn đầu, không dùng cho mục đích pháp quy thay thế BE."
-        )
+        ld_top1, ld_top2 = st.columns([0.76, 0.24], vertical_alignment="center")
+        with ld_top1:
+            st.caption(
+                "So sánh thứ tự xếp hạng (Rank-Order) giữa tốc độ hòa tan *in vitro* và tốc độ hấp thu *in vivo*. "
+                "Lưu ý: Đây là tương quan bán định lượng hỗ trợ sàng lọc bào chế giai đoạn đầu, không dùng cho mục đích pháp quy thay thế BE."
+            )
+        with ld_top2:
+            render_tab4_level_bcd_contextual_popover("D")
 
         d1, d2 = st.columns([0.52, 0.48], gap="medium")
         with d1:
@@ -824,11 +854,11 @@ def render_tab4() -> None:
                 hide_index=True,
             )
             m_s1, m_s2 = st.columns(2)
-            m_s1.metric("Tương quan hạng Spearman (ρ_s)", f"{ld['spearman_rho']:.4f}", f"p-value = {ld['spearman_p']:.4f}")
-            m_s2.metric("Tương quan hạng Kendall (τ_k)", f"{ld['kendall_tau']:.4f}", f"p-value = {ld['kendall_p']:.4f}")
+            m_s1.metric(r"Tương quan hạng Spearman ($\rho_s$)", f"{ld['spearman_rho']:.4f}", f"p-value = {ld['spearman_p']:.4f}")
+            m_s2.metric(r"Tương quan hạng Kendall ($\tau_k$)", f"{ld['kendall_tau']:.4f}", f"p-value = {ld['kendall_p']:.4f}")
 
         with d2:
-            fig_d = make_subplots(specs=[[{"secondary_y": True}]], subplot_titles=("So sánh Thứ bậc % Hòa tan (4h) & Cmax In Vivo",))
+            fig_d = make_subplots(specs=[[{"secondary_y": True}]], subplot_titles=("So sánh Thứ bậc % Hòa tan (4h) & C<sub>max</sub> In Vivo",))
             fig_d.add_trace(
                 go.Bar(
                     x=df_d["Công thức"],
@@ -843,7 +873,7 @@ def render_tab4() -> None:
                 go.Bar(
                     x=df_d["Công thức"],
                     y=df_d["Cmax In Vivo (mg/L)"],
-                    name="Cmax In Vivo (mg/L)",
+                    name="C<sub>max</sub> In Vivo (mg/L)",
                     marker_color="#10b981",
                     offsetgroup=2,
                 ),
@@ -851,6 +881,6 @@ def render_tab4() -> None:
             )
             fig_d.update_layout(barmode="group")
             fig_d.update_yaxes(title_text="% Hòa tan tại 4h (%)", secondary_y=False)
-            fig_d.update_yaxes(title_text="Cmax In Vivo (mg/L)", secondary_y=True)
+            fig_d.update_yaxes(title_text="C<sub>max</sub> In Vivo (mg/L)", secondary_y=True)
             style_plotly_figure(fig_d, height=360, legend_y=-0.22, bottom_margin=72)
             st.plotly_chart(fig_d, width="stretch")

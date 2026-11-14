@@ -2888,9 +2888,10 @@ def evaluate_regulatory_be_statistics(
             study_design=study_design,
         )
 
-    trial1_anova = {ep: trial1_ep_res_map[ep].get("anova", {}) for ep in primary_endpoints if ep in trial1_ep_res_map}
-    trial1_power = {ep: trial1_ep_res_map[ep].get("power_tost", {}) for ep in primary_endpoints if ep in trial1_ep_res_map}
-    trial1_outliers = {ep: trial1_ep_res_map[ep].get("outliers", {}) for ep in primary_endpoints if ep in trial1_ep_res_map}
+    all_endpoints = ["Cmax", "AUC0-t", "AUC0-inf"]
+    trial1_anova = {ep: trial1_ep_res_map[ep].get("anova", {}) for ep in all_endpoints if ep in trial1_ep_res_map}
+    trial1_power = {ep: trial1_ep_res_map[ep].get("power_tost", {}) for ep in all_endpoints if ep in trial1_ep_res_map}
+    trial1_outliers = {ep: trial1_ep_res_map[ep].get("outliers", {}) for ep in all_endpoints if ep in trial1_ep_res_map}
 
     return {
         "regulatory_mode": regulatory_mode,

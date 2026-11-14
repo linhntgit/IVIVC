@@ -12,6 +12,14 @@ from core.consistency import calculation
 
 from components.persistent_data_editor import render_persistent_editor
 from components.plot_utils import style_plotly_figure
+from components.tab1_help_content import (
+    render_tab1_charts_contextual_popover,
+    render_tab1_contextual_quick_bar,
+    render_tab1_feathering_contextual_guide,
+    render_tab1_input_contextual_popover,
+    render_tab1_results_contextual_popover,
+    render_tab1_uncertainty_contextual_guide,
+)
 from components.table_glossary import get_column_config, render_table_glossary_popover
 from core.pk_models import fit_all_reference_models
 from core.state_manager import bump_editor_version
@@ -61,6 +69,7 @@ def ensure_tab1_fitted() -> None:
             route=st.session_state.get("iv_route", ROUTE_OPTIONS[0]),
             t_inf=float(st.session_state.get("iv_t_inf", 1.0)),
             weighting=st.session_state.get("iv_weighting", WEIGHT_OPTIONS[0]),
+            use_tlag=bool(st.session_state.get("iv_use_tlag", False)),
         )
         st.session_state["iv_fit_stage"] = res
         best_c = res["best_n_comp"]
@@ -83,6 +92,8 @@ def render_tab1() -> None:
         "và khóa hàm đáp ứng xung đơn vị $c_{\\delta}(t)$ làm cơ sở cho Giải chập (Tab 2) và Tích chập (Tab 5, 6, 7)."
     )
 
+    render_tab1_contextual_quick_bar()
+
     # Hàng cấu hình đường dùng, liều và trọng số
     c1, c2, c3, c4 = st.columns([1.35, 0.9, 0.9, 1.25], vertical_alignment="bottom")
     with c1:
@@ -99,41 +110,51 @@ def render_tab1() -> None:
 
     with c2:
         dose_val = st.number_input(
-            f"Liều tham chiếu D_ref ({st.session_state.get('dose_unit', 'mg')}):",
+            rf"Liều tham chiếu $D_{{\text{{ref}}}}$ ({st.session_state.get('dose_unit', 'mg')}):",
             min_value=0.01,
             value=float(st.session_state.get("iv_dose", 100.0)),
             step=10.0,
             key="ui_tab1_dose",
-            help="Liều dùng của thuốc tham chiếu D_ref. Dùng để chuẩn hóa nồng độ về hàm đáp ứng xung đơn vị c_delta(t) = C(t)/Dose theo đơn vị liều đã chọn ở Sidebar.",
+            help=r"Liều dùng của thuốc tham chiếu $D_{\text{ref}}$. Dùng để chuẩn hóa nồng độ về hàm đáp ứng xung đơn vị $c_\delta(t) = C(t)/\text{Dose}$ theo đơn vị liều đã chọn ở Sidebar.",
         )
         st.session_state["iv_dose"] = float(dose_val)
 
     with c3:
         if "Infusion" in sel_route or "Truyền" in sel_route:
             t_inf_val = st.number_input(
-                "Thời gian truyền T_inf (h):",
+                r"Thời gian truyền $T_{\text{inf}}$ (h):",
                 min_value=0.05,
                 value=float(st.session_state.get("iv_t_inf", 1.0)),
                 step=0.25,
                 key="ui_tab1_tinf",
-                help="Thời gian truyền tĩnh mạch T_inf (h). Dùng để giải tích chập khử thời gian truyền, quy đổi về xung Dirac tức thời.",
+                help=r"Thời gian truyền tĩnh mạch $T_{\text{inf}}$ (h). Dùng để giải tích chập khử thời gian truyền, quy đổi về xung Dirac tức thời.",
             )
             st.session_state["iv_t_inf"] = float(t_inf_val)
+        elif "Oral" in sel_route or "Dung dịch" in sel_route:
+            use_tlag_val = st.toggle(
+                r"Có thời gian trễ $T_{\text{lag}}$",
+                value=bool(st.session_state.get("iv_use_tlag", False)),
+                key="ui_tab1_use_tlag",
+                help=r"Bật tùy chọn này để ước lượng thêm tham số thời gian trễ hấp thu $T_{\text{lag}}$ (h) cho Dung dịch uống / Viên giải phóng ngay (IR) tham chiếu.",
+            )
+            st.session_state["iv_use_tlag"] = bool(use_tlag_val)
         else:
-            st.metric("Thời gian truyền T_inf", "0 h (Bolus)", help="Tiêm tĩnh mạch nhanh (IV Bolus) coi như thời gian truyền bằng 0.")
+            st.metric(r"Thời gian truyền $T_{\text{inf}}$", "0 h (Bolus)", help="Tiêm tĩnh mạch nhanh (IV Bolus) coi như thời gian truyền bằng 0.")
 
     with c4:
         cur_w = st.session_state.get("iv_weighting", WEIGHT_OPTIONS[0])
         w_idx = WEIGHT_OPTIONS.index(cur_w) if cur_w in WEIGHT_OPTIONS else 0
         sel_w = st.selectbox(
-            "Trọng số hồi quy phi tuyến (w_i):",
+            r"Trọng số hồi quy phi tuyến ($w_i$):",
             options=WEIGHT_OPTIONS,
             index=w_idx,
+            format_func=lambda s: s.replace("^2", "²"),
             key="ui_tab1_weight",
-            help="Trọng số hồi quy phi tuyến: w=1 (Đồng nhất/OLS khi khoảng nồng độ hẹp), w=1/Y_obs hoặc w=1/Y_obs² (Bình phương nghịch đảo - khuyến nghị chuẩn FDA khi nồng độ trải rộng qua 2-3 bậc độ lớn để không bỏ qua pha thải trừ cuối).",
+            help=r"Trọng số hồi quy phi tuyến: $w=1$ (Đồng nhất/OLS khi khoảng nồng độ hẹp), $w=1/Y_{\text{obs}}$ hoặc $w=1/Y_{\text{obs}}^2$ (Bình phương nghịch đảo - khuyến nghị chuẩn FDA khi nồng độ trải rộng qua 2-3 bậc độ lớn để không bỏ qua pha thải trừ cuối).",
         )
         st.session_state["iv_weighting"] = sel_w
 
+    render_tab1_input_contextual_popover()
     st.divider()
 
     left_col, right_col = st.columns([0.36, 0.64], gap="medium")
@@ -204,7 +225,11 @@ def render_tab1() -> None:
     best_n_comp = iv_stage["best_n_comp"]
 
     with right_col:
-        st.markdown("#### 📈 Đồ thị So sánh Mô hình 1, 2, 3 Ngăn & Chẩn đoán Phần dư")
+        ch_hdr1, ch_hdr2 = st.columns([0.58, 0.42], vertical_alignment="bottom")
+        with ch_hdr1:
+            st.markdown("#### 📈 Đồ thị So sánh Mô hình 1, 2, 3 Ngăn & Chẩn đoán Phần dư")
+        with ch_hdr2:
+            render_tab1_charts_contextual_popover()
         chart_tab1, chart_tab2 = st.tabs(
             [
                 "📊 1. Đường cong Khớp (Thang Tuyến tính & Bán Lôgarit)",
@@ -229,7 +254,7 @@ def render_tab1() -> None:
                     x=t_obs,
                     y=c_obs,
                     mode="markers",
-                    name="Thực nghiệm (C_obs)",
+                    name="Thực nghiệm (C<sub>obs</sub>)",
                     marker=dict(size=8, color="#111827", symbol="circle"),
                 ),
                 row=1,
@@ -277,7 +302,7 @@ def render_tab1() -> None:
             fig1.update_xaxes(title_text="Thời gian (h)", row=1, col=1)
             fig1.update_xaxes(title_text="Thời gian (h)", row=1, col=2)
             fig1.update_yaxes(title_text="Nồng độ (mg/L)", row=1, col=1)
-            fig1.update_yaxes(title_text="log10 Nồng độ (mg/L)", row=1, col=2)
+            fig1.update_yaxes(title_text="log<sub>10</sub> Nồng độ (mg/L)", row=1, col=2)
             style_plotly_figure(fig1, height=400, legend_y=-0.22, bottom_margin=72)
             st.plotly_chart(fig1, width="stretch")
 
@@ -285,7 +310,7 @@ def render_tab1() -> None:
             fig2 = make_subplots(
                 rows=1,
                 cols=2,
-                subplot_titles=("Phần dư có Trọng số (WRES theo Thời gian)", "Hàm Đáp ứng Xung Đơn vị c_δ(t) [1 mg]"),
+                subplot_titles=("Phần dư có Trọng số (WRES theo Thời gian)", "Hàm Đáp ứng Xung Đơn vị c<sub>δ</sub>(t) [1 mg]"),
                 horizontal_spacing=0.14,
             )
             for n_c in (1, 2, 3):
@@ -312,7 +337,7 @@ def render_tab1() -> None:
                     x=m_sel["t_smooth"],
                     y=uir_curve,
                     mode="lines",
-                    name=f"UIR c_δ(t) ({sel_c} ngăn)",
+                    name=f"UIR c<sub>δ</sub>(t) ({sel_c} ngăn)",
                     line=dict(color="#059669", width=2.8),
                 ),
                 row=1,
@@ -321,15 +346,17 @@ def render_tab1() -> None:
             fig2.update_xaxes(title_text="Thời gian (h)", row=1, col=1)
             fig2.update_xaxes(title_text="Thời gian (h)", row=1, col=2)
             fig2.update_yaxes(title_text="Phần dư WRES", row=1, col=1)
-            fig2.update_yaxes(title_text="c_δ(t) [(mg/L)/mg]", row=1, col=2)
+            fig2.update_yaxes(title_text="c<sub>δ</sub>(t) [(mg/L)/mg]", row=1, col=2)
             style_plotly_figure(fig2, height=400, legend_y=-0.22, bottom_margin=72)
             st.plotly_chart(fig2, width="stretch")
 
     # Bảng so sánh 3 ngăn (Tô màu xanh dòng có AIC nhỏ nhất)
-    t1_hdr1, t1_hdr2 = st.columns([0.72, 0.28], vertical_alignment="bottom")
+    t1_hdr1, t1_hdr2, t1_hdr3 = st.columns([0.46, 0.30, 0.24], vertical_alignment="bottom")
     with t1_hdr1:
         st.markdown("#### 🏆 Bảng Xếp hạng & So sánh Thông số Dược động học giữa 3 Mô hình Ngăn")
     with t1_hdr2:
+        render_tab1_results_contextual_popover()
+    with t1_hdr3:
         render_table_glossary_popover(
             summary_df.columns,
             title="ℹ️ Chú thích tiêu đề cột & thuật ngữ Bảng So sánh 3 Mô hình Ngăn",
@@ -353,6 +380,7 @@ def render_tab1() -> None:
             "R² hiệu chỉnh": "{:.5f}",
             "AIC": "{:.2f}",
             "BIC": "{:.2f}",
+            "Max %CV tham số": "{:.2f}%",
             "Vc (L)": "{:.2f}",
             "Vdss (L)": "{:.2f}",
             "CL (L/h)": "{:.3f}",
@@ -378,7 +406,7 @@ def render_tab1() -> None:
         cur_sel_comp = int(st.session_state.get("selected_uir_comp", best_n_comp))
         comp_idx = comp_options.index(cur_sel_comp) if cur_sel_comp in comp_options else 1
         chosen_comp = st.radio(
-            "Chọn mô hình để xem sơ đồ & khóa hàm UIR c_δ(t) cho các bước sau:",
+            r"Chọn mô hình để xem sơ đồ & khóa hàm UIR $c_\delta(t)$ cho các bước sau:",
             options=comp_options,
             index=comp_idx,
             format_func=lambda x: f"Mô hình {x} ngăn {'(Tối ưu AIC ★)' if x == best_n_comp else ''}",
@@ -387,7 +415,7 @@ def render_tab1() -> None:
             help="Chọn mô hình ngăn tối ưu (ưu tiên mô hình có AIC nhỏ nhất) để khóa làm hàm đáp ứng xung UIR(t).",
         )
         st.session_state["selected_uir_comp"] = int(chosen_comp)
-        if st.button("🔒 Khóa Mô hình Đang chọn làm Hàm Tham chiếu UIR(t)", key="btn_lock_uir", type="primary", help="Lưu và khóa mô hình này làm hàm đáp ứng xung đơn vị c_delta(t) truyền sang Phân hệ 2, 5, 6, 7."):
+        if st.button("🔒 Khóa Mô hình Đang chọn làm Hàm Tham chiếu UIR(t)", key="btn_lock_uir", type="primary", help=r"Lưu và khóa mô hình này làm hàm đáp ứng xung đơn vị $c_\delta(t)$ truyền sang Phân hệ 2, 5, 6, 7."):
             st.session_state["locked_uir_model"] = models[int(chosen_comp)]
             st.toast(f"Đã khóa Mô hình {chosen_comp} ngăn làm hàm tham chiếu UIR(t)!", icon="🔒")
 
@@ -398,15 +426,140 @@ def render_tab1() -> None:
         terms_latex = " + ".join(
             [rf"{a_i / locked_m['dose']:.4f} e^{{-{l_i:.4f} t}}" for a_i, l_i in locked_m["macro_pairs"]]
         )
+        extra_oral_info = ""
+        if "ka_ref" in pk_l:
+            tlag_ref_val = float(pk_l.get("tlag_ref", 0.0))
+            extra_oral_info = f", $k_a = {pk_l['ka_ref']:.4f}\\text{{ h}}^{{-1}}$"
+            if tlag_ref_val > 0:
+                extra_oral_info += f", $T_{{lag}} = {tlag_ref_val:.3f}\\text{{ h}}$"
         st.success(
             f"**Mô hình UIR đang khóa:** {locked_m['model_name']} | "
             f"$V_c = {pk_l['Vc']:.2f}\\text{{ L}}$, $k_{{10}} = {pk_l['k10']:.4f}\\text{{ h}}^{{-1}}$, "
             f"$k_{{12}} = {pk_l['k12']:.4f}\\text{{ h}}^{{-1}}$, $k_{{21}} = {pk_l['k21']:.4f}\\text{{ h}}^{{-1}}$"
+            f"{extra_oral_info}"
         )
         st.latex(rf"c_{{\delta}}(t) = {terms_latex}\ \left(\text{{L}}^{{-1}}\right)")
 
+    # Khuyến nghị 2: Bảng Sai số chuẩn tiệm cận (SE, %CV, 95% CI) & Chẩn đoán Đa cộng tuyến / Khả định danh
+    sel_m = models[int(chosen_comp)]
+    id_diag = sel_m.get("identifiability_diag", {})
+    with st.expander(
+        f"📐 Xem bảng Sai số Chuẩn Tiệm cận (SE, %CV, 95% CI) & Chẩn đoán Đa cộng tuyến – Mô hình {chosen_comp} ngăn",
+        expanded=False,
+    ):
+        render_tab1_uncertainty_contextual_guide()
+        m_c1, m_c2, m_c3, m_c4 = st.columns(4)
+        max_cv_val = float(id_diag.get("max_cv_pct", 0.0))
+        max_corr_val = float(id_diag.get("max_abs_corr", 0.0))
+        cond_val = float(id_diag.get("condition_number", 1.0))
+        status_str = str(id_diag.get("status", "Tốt (CV ≤ 25%)"))
+        with m_c1:
+            st.metric(
+                "Max %CV tham số (%RSE)",
+                f"{max_cv_val:.2f}%",
+                help="Hệ số biến thiên tiệm cận lớn nhất trong các tham số cấu trúc của mô hình đang chọn (≤ 25%: Tốt; > 50%: Quá khớp/Suy biến).",
+            )
+        with m_c2:
+            st.metric(
+                r"Tương quan chéo cực đại $\max |r_{ij}|$",
+                f"{max_corr_val:.4f}",
+                help=r"Giá trị tuyệt đối lớn nhất của hệ số tương quan ngoài đường chéo giữa các tham số. Khi $|r_{ij}| > 0.98$, hai tham số bị đa cộng tuyến mạnh.",
+            )
+        with m_c3:
+            st.metric(
+                r"Số điều kiện $\kappa(R)$",
+                f"{cond_val:.2f}",
+                help=r"Căn bậc hai tỷ số trị riêng lớn nhất và nhỏ nhất của ma trận tương quan $R$. $\kappa(R) > 100$ báo hiệu ma trận gần suy biến.",
+            )
+        with m_c4:
+            st.metric(
+                "Chẩn đoán Khả định danh",
+                status_str,
+                help="Kết luận tự động về tính khả định danh thực nghiệm (Practical Identifiability) của mô hình đang chọn.",
+            )
+
+        if max_cv_val > 50.0 or max_corr_val > 0.99:
+            st.warning(
+                f"⚠️ **Cảnh báo Suy biến Đa cộng tuyến / Quá khớp (Mô hình {chosen_comp} ngăn):** "
+                f"Có tham số đạt $CV = {max_cv_val:.1f}\\% > 50\\%$ và tương quan chéo $\\max |r_{{ij}}| = {max_corr_val:.4f}$. "
+                "Điều này chứng tỏ dữ liệu thực nghiệm không đủ thông tin để định danh độc lập thêm ngăn phụ; "
+                "hãy ưu tiên chọn mô hình ít ngăn hơn có AIC nhỏ nhất và $CV \\le 25\\%$."
+            )
+        else:
+            st.success(
+                f"✅ **Độ chụm tham số đạt yêu cầu (Mô hình {chosen_comp} ngăn):** "
+                f"Tất cả các tham số cấu trúc đều có $CV \\le {max_cv_val:.2f}\\%$ và khoảng tin cậy 95% chặt chẽ."
+            )
+
+        unc_tab1, unc_tab2 = st.tabs(
+            [
+                "🎯 1. Độ chụm Thông số Vi mô & Sơ cấp (Phương pháp Delta Đa biến)",
+                r"📈 2. Độ chụm Tham số Vĩ mô ($A_i, \lambda_i$) & Ma trận Tương quan $R_{ij}$",
+            ]
+        )
+        with unc_tab1:
+            micro_df = sel_m.get("micro_uncertainty_df", pd.DataFrame())
+            if not micro_df.empty:
+                u1_col1, u1_col2 = st.columns([0.72, 0.28], vertical_alignment="center")
+                with u1_col1:
+                    st.caption(
+                        f"Khoảng tin cậy 95% tính theo phân phối Student-$t$ với bậc tự do "
+                        f"$\\text{{df}} = N - p = {id_diag.get('df_dof', 1)}$ ($t_{{0.975, \\text{{df}}}} = {id_diag.get('t_crit', 1.96):.3f}$) "
+                        "và ma trận Jacobian sai phân trung tâm $\\text{Cov}(\\mathbf{g}) = \\mathbf{J}_g \\, \\text{pcov} \\, \\mathbf{J}_g^T$:"
+                    )
+                with u1_col2:
+                    render_table_glossary_popover(
+                        micro_df.columns,
+                        title="ℹ️ Chú thích cột Bảng Sai số Chuẩn Tiệm cận & Khoảng tin cậy 95%",
+                        button_label="ℹ️ Chú thích cột",
+                        key="pop_tab1_micro_unc",
+                    )
+                styled_micro = micro_df.style.format(
+                    {
+                        "Ước lượng (θ̂)": "{:.4f}",
+                        "Sai số chuẩn (SE)": "{:.4f}",
+                        "%CV (RSE %)": "{:.2f}%",
+                        "95% CI Cận dưới": "{:.4f}",
+                        "95% CI Cận trên": "{:.4f}",
+                    }
+                )
+                st.dataframe(
+                    styled_micro,
+                    column_config=get_column_config(micro_df.columns),
+                    width="stretch",
+                    hide_index=True,
+                )
+
+        with unc_tab2:
+            macro_df = sel_m.get("macro_uncertainty_df", pd.DataFrame())
+            corr_df = sel_m.get("corr_df", pd.DataFrame())
+            if not macro_df.empty:
+                st.markdown("**Bảng Sai số Chuẩn Tiệm cận của các Tham số Vĩ mô ($A_i, \\lambda_i$) trực tiếp từ `scipy.optimize.curve_fit` (`pcov`):**")
+                styled_macro = macro_df.style.format(
+                    {
+                        "Ước lượng (θ̂)": "{:.4f}",
+                        "Sai số chuẩn (SE)": "{:.4f}",
+                        "%CV (RSE %)": "{:.2f}%",
+                        "95% CI Cận dưới": "{:.4f}",
+                        "95% CI Cận trên": "{:.4f}",
+                    }
+                )
+                st.dataframe(
+                    styled_macro,
+                    column_config=get_column_config(macro_df.columns),
+                    width="stretch",
+                    hide_index=True,
+                )
+            if not corr_df.empty:
+                st.markdown("**Ma trận Tương quan Tiệm cận giữa các Tham số ($R_{ij} = \\text{pcov}_{ij} / (\\text{SE}_i \\cdot \\text{SE}_j)$):**")
+                st.dataframe(
+                    corr_df.style.format("{:.4f}"),
+                    width="stretch",
+                )
+
     # Hộp trắng toán học: Bảng tách phần dư Feathering
     with st.expander("🔍 Xem bảng tính chi tiết từng bước: Tách phần dư (Feathering / Method of Residuals - Hộp trắng Toán học)"):
+        render_tab1_feathering_contextual_guide()
         st.markdown(
             "Bảng dưới đây trình bày các bước lấy lôgarit tự nhiên $\\ln(C_{obs})$, ngoại suy pha thải trừ cuối "
             "$C_{\\text{cuối}}(t) = A_z e^{-\\lambda_z t}$ và tính phần dư $R_1(t) = C_{obs}(t) - C_{\\text{cuối}}(t)$ "
