@@ -250,7 +250,7 @@ TAB6_SCIENTIFIC_METHODS: List[Dict[str, Any]] = [
         ),
         "equations": r"""
 - **Ánh xạ thời gian & hấp thu dự đoán:** $$t_{\mathrm{vitro}}^*(t) = \max\!\big(0,\, g_{\mathrm{Levy}}(t)\big) \quad ; \quad \%F_{\mathrm{abs,pred}}(t) = f_{\mathrm{Level\,A}}\!\left(\%F_{\mathrm{diss}}(t_{\mathrm{vitro}}^*(t))\right)$$
-- **Tốc độ nhập & Tích chập rời rạc thể tích hữu hạn:** $$R_{\mathrm{in,pred}}[k] = \frac{\mathrm{Dose}_{\mathrm{test}}}{100} \cdot \frac{\%F_{\mathrm{abs,pred}}[k] - \%F_{\mathrm{abs,pred}}[k-1]}{\Delta t} \quad ; \quad C_{\mathrm{pred}}[n] = \sum_{k=1}^{n} R_{\mathrm{in,pred}}[k]\, c_{\delta}\!\big((n-k)\Delta t\big)\, \Delta t$$
+- **Lượng hấp thu thực tế & Tốc độ nhập thể tích hữu hạn:** $$A_{\mathrm{abs,pred}}(t) = \frac{\mathrm{Dose}_{\mathrm{test}} \cdot F_{\mathrm{tb}}}{100} \cdot \%F_{\mathrm{abs,pred}}(t) \quad ; \quad R_{\mathrm{in,pred}}[k] = \frac{\Delta A_{\mathrm{abs,pred}}[k]}{\Delta t} \quad ; \quad C_{\mathrm{pred}}[n] = \sum_{k=1}^{n} R_{\mathrm{in,pred}}[k]\, c_{\delta}\!\big((n-k)\Delta t\big)\, \Delta t$$
 - **Tỷ số sàng lọc sơ bộ với đối chiếu:** $$\mathrm{Ratio}_{C_{\max}} = \frac{C_{\max,\mathrm{pred}}}{C_{\max,\mathrm{ref}}} \quad ; \quad \mathrm{Ratio}_{AUC} = \frac{AUC_{0-t,\mathrm{pred}}}{AUC_{0-t,\mathrm{ref}}}$$
 """,
         "usage_guide": (
@@ -1654,7 +1654,7 @@ def render_tab6_whitebox_guide() -> None:
         st.markdown(
             r"""
 - **Kiểm tra bước chuyển đổi Levy ($t_{\text{vivo}} \to t_{\text{vitro}}^*$):** Xác nhận xem công thức mô phỏng/thực nghiệm mới có làm $t_{\text{vitro}}^*$ vượt quá mốc đo thực nghiệm hay gây nhảy vọt ở $t=0$ không.
-- **Kiểm tra tổng lượng thuốc vào tuần hoàn:** Tích phân $R_{\text{in,pred}}(t)$ theo thời gian xấp xỉ $\mathrm{Dose}_{\mathrm{test}} \times \%F_{\mathrm{abs,end}}/100$.
+- **Kiểm tra tổng lượng thuốc vào tuần hoàn:** Tích phân $R_{\text{in,pred}}(t)$ theo thời gian xấp xỉ $A_{\mathrm{abs,pred},\infty} = \mathrm{Dose}_{\mathrm{test}} \times F_{\mathrm{tb}} \times \%F_{\mathrm{abs,end}}/100$.
 - **Xác định vùng nhạy cảm $C_{\max}$:** Các thời điểm $R_{\text{in}}$ đạt cực đại là các mốc thời gian cần ưu tiên siết dung sai nhất khi lập Safe Space ở Mục 6.3.
 """
         )

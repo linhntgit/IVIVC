@@ -108,7 +108,7 @@ TAB5_INPUT_PARAMETERS_HELP: Dict[str, Dict[str, str]] = {
         "unit": "mg",
         "valid_range": "Số thực dương > 0 mg cho từng lô ngoại kiểm.",
         "definition": (
-            "Khối lượng hoạt chất trong một đơn vị liều của công thức kiểm định ngoại dùng để quy đổi `%F_abs(t)` thành tốc độ nhập lượng `R_in(t)` (mg/h)."
+            "Khối lượng hoạt chất trong một đơn vị liều của công thức kiểm định ngoại dùng để nhân với sinh khả dụng `F_tb` và `%F_abs,pred(t)` nhằm tạo ra lượng hấp thu thực `A_abs,pred(t)` và tốc độ nhập lượng `R_in,pred(t)` (mg/h)."
         ),
         "scientific_meaning": (
             "Do giả định tuyến tính thể tích phân bố và thanh thải (`UIR`), `C_pred(t)` tỷ lệ thuận với `Dose`. "
@@ -213,21 +213,21 @@ TAB5_SCIENTIFIC_METHODS: List[Dict[str, str]] = [
         ),
         "theory": (
             "- **Tính chất hệ tuyến tính bất biến theo thời gian (LTI):** Nếu đáp ứng của cơ thể với 1 mg thuốc vào thẳng tuần hoàn tức thời tại $t=0$ là hàm đa mũ $c_\\delta(t) = \\sum A_i e^{-\\alpha_i t}$, thì đáp ứng với một tốc độ nhập liên tục $R_{in}(t)$ là tích phân chập (Duhamel integral).\n"
-            "- **Cơ chế gốc 0 & Thể tích hữu hạn (`core/convolution.py`):** Hệ chia trục thời gian thành lưới mịn bước $\\Delta t = 0.02\\text{ h}$. Thay vì lấy sai phân thô làm mất xung lượng tại $t=0$ hoặc tạo đỉnh giả khi `Level A intercept > 0`, thuật toán ép `F_abs(0) = 0`, giữ đơn điệu tăng và tính `R_in[k] = (Dose / 100) * (F_abs[k] - F_abs[k-1]) / dt` cho từng khoảng thể tích hữu hạn $(t_{k-1}, t_k]$, bảo toàn chính xác tổng khối lượng hấp thu."
+            "- **Cơ chế gốc 0 & Thể tích hữu hạn (`core/convolution.py`):** Hệ chia trục thời gian thành lưới mịn bước $\\Delta t = 0.01\\text{ h}$. Thay vì lấy sai phân thô làm mất xung lượng tại $t=0$ hoặc tạo đỉnh giả khi `Level A intercept > 0`, thuật toán ép `F_abs(0) = 0`, giữ đơn điệu tăng, nhân sinh khả dụng trung bình `F_tb` (`A_abs,pred[k] = Dose * F_tb * %F_abs,pred[k] / 100`) và tính `R_in,pred[k] = (A_abs,pred[k] - A_abs,pred[k-1]) / dt` cho từng khoảng thể tích hữu hạn $(t_{k-1}, t_k]$, bảo toàn chính xác tổng khối lượng hấp thu thực tế."
         ),
         "equations": (
             r"- **Tích phân chập liên tục:** $$C_{pred}(t) = \int_{0}^{t} R_{in}(\tau) \cdot c_{\delta}(t - \tau)\,d\tau \quad \text{với } c_{\delta}(t) = \sum_{i=1}^{m} A_i e^{-\alpha_i t}$$" + "\n"
-            r"- **Rời rạc hóa thể tích hữu hạn trên lưới mịn ($\Delta t = 0.02\text{ h}$):**" + "\n"
-            r"$$R_{in}[k] = \frac{\text{Dose}}{100} \cdot \frac{\%F_{abs}[k] - \%F_{abs}[k-1]}{\Delta t} \ge 0 \quad ; \quad C_{pred}[n] = \sum_{k=1}^{n} R_{in}[k] \cdot c_{\delta}\!\left((n - k)\Delta t\right)\Delta t$$"
+            r"- **Rời rạc hóa thể tích hữu hạn trên lưới mịn ($\Delta t = 0.01\text{ h}$):**" + "\n"
+            r"$$A_{abs,pred}[k] = \frac{\text{Dose} \cdot F_{tb}}{100} \cdot \%F_{abs,pred}[k] \quad ; \quad R_{in}[k] = \frac{A_{abs,pred}[k] - A_{abs,pred}[k-1]}{\Delta t} \ge 0 \quad ; \quad C_{pred}[n] = \sum_{k=1}^{n} R_{in}[k] \cdot c_{\delta}\!\left((n - k)\Delta t\right)\Delta t$$"
         ),
         "usage_guide": (
             "1. Mở Phân hệ 5: hệ thống tự chạy `ensure_tab5_validated()` đồng thời hiển thị biểu đồ `C_obs vs C_pred` và tốc độ hấp thu dự đoán `R_in,pred(t)`.\n"
             "2. Quan sát cảnh báo đầu trang nếu `initial_dissolution_pct > 1%`: cho biết hàm Levy có thể ngoại suy nhẹ về vùng âm gần $t=0$."
         ),
         "example": (
-            "**Ví dụ kiểm chứng bảo toàn khối lượng:** Với `Dose = 100 mg` và mô hình Level A cho hấp thu cuối đạt `%F_abs(24h) = 90%`, "
-            "tổng diện tích dưới đường cong `R_in,pred(t)` (vùng tô màu ở đồ thị bên phải) thỏa mãn $\\sum R_{in}[k]\\Delta t = 90.0\\text{ mg}$. "
-            "Sau tích chập với $c_\\delta(t)$ có $CL = 10\\text{ L/h}$, giá trị $AUC_{0-\\infty,pred} = 90.0 / 10 = 9.0\\text{ mg}\\cdot\\text{h/L}$."
+            "**Ví dụ kiểm chứng bảo toàn khối lượng:** Với `Dose = 100 mg`, sinh khả dụng tuyệt đối trung bình `F_tb = 0.85` (`85%`) và mô hình Level A cho hấp thu chuẩn hóa cuối đạt `%F_abs,pred(24h) = 90%`, "
+            "lượng hấp thu thực tế là `A_abs,pred(24h) = 100 × 0.85 × 90/100 = 76.5 mg`, nên tổng diện tích dưới đường cong `R_in,pred(t)` (vùng tô màu ở đồ thị bên phải) thỏa mãn $\\sum R_{in}[k]\\Delta t = 76.5\\text{ mg}$. "
+            "Sau tích chập với $c_\\delta(t)$ có $CL = 10\\text{ L/h}$, giá trị $AUC_{0-\\infty,pred} = 76.5 / 10 = 7.65\\text{ mg}\\cdot\\text{h/L}$."
         ),
     },
     {
@@ -506,9 +506,9 @@ TAB5_GLOSSARY_ENTRIES: List[Dict[str, str]] = [
         "term_en": "Zero-Origin Finite-Volume Absorption Scheme",
         "abbr": "zero_origin_fv_v1",
         "category": "3. Tích chập Số học & Biên Vật lý",
-        "definition": "Phương pháp rời rạc hóa bảo toàn khối lượng với điều kiện biên F_abs(0) = 0, tính tốc độ nhập trung bình ΔA/Δt trên mỗi bước Δt = 0.02 h.",
+        "definition": "Phương pháp rời rạc hóa bảo toàn khối lượng với điều kiện biên F_abs(0) = 0, tính tốc độ nhập thực tế trung bình ΔA_abs/Δt = (Dose · F_tb / 100) · Δ(%F_abs)/Δt trên mỗi bước Δt = 0.01 h.",
         "role_in_tab5": "Kiểm tra phiên bản qua khóa `absorption_scheme == 'zero_origin_finite_volume_v1'` trong `ensure_tab5_validated()`.",
-        "formula_unit": "Δt = 0.02 h (72 giây)",
+        "formula_unit": "Δt = 0.01 h (36 giây)",
         "example": "Ngăn hiện tượng phóng xung Dirac giả tạo tại t=0 khi phương trình Level A có hệ số chặn > 0.",
         "related_topics": "Initial Dissolution Pct",
     },
@@ -517,7 +517,7 @@ TAB5_GLOSSARY_ENTRIES: List[Dict[str, str]] = [
         "term_en": "Predicted In Vivo Input Rate Profile",
         "abbr": "R_in,pred(t)",
         "category": "3. Tích chập Số học & Biên Vật lý",
-        "definition": "Lượng hoạt chất dự đoán đi vào tuần hoàn chung trong một đơn vị thời gian, suy ra từ đạo hàm số học của %F_abs,pred(t) nhân với Liều dùng.",
+        "definition": "Lượng hoạt chất thực tế dự đoán đi vào tuần hoàn chung trong một đơn vị thời gian: R_in,pred(t) = dA_abs,pred/dt = (Dose · F_tb / 100) · d(%F_abs,pred)/dt.",
         "role_in_tab5": "Vẽ thành Subplot 2 ở cả Mục 5.1 và 5.2, đồng thời in trong bảng hộp trắng `step_df`.",
         "formula_unit": "mg/h",
         "example": "Diện tích dưới đường cong R_in,pred(t) bằng tổng liều thực sự đi vào tuần hoàn chung.",
@@ -801,7 +801,7 @@ TAB5_SELF_LEARNING_TOPICS: List[Dict[str, Any]] = [
         "level": "2. Trung cấp (Intermediate)",
         "title": "Bài I1: Giải phẫu Thuật toán Tích chập Thể tích Hữu hạn Gốc 0 (`zero_origin_finite_volume_v1`)",
         "objectives": [
-            "Hiểu vì sao phép tích chập trong `core/convolution.py` chia lưới $\\Delta t = 0.02\\text{ h}$ và neo gốc $F_{abs}(0) = 0$.",
+            "Hiểu vì sao phép tích chập trong `core/convolution.py` chia lưới $\\Delta t = 0.01\\text{ h}$, neo gốc $F_{abs}(0) = 0$ và nhân sinh khả dụng tuyệt đối trung bình $F_{tb}$.",
             "Phân tích được ý nghĩa từng cột trong bảng Hộp trắng `step_df`.",
         ],
         "prerequisites": ["Bài B1–B3."],
@@ -811,10 +811,10 @@ TAB5_SELF_LEARNING_TOPICS: List[Dict[str, Any]] = [
             "1. Ánh xạ `t_vivo` sang `t_vitro*` (kẹp trong `[0, t_vitro,max]`).\n"
             "2. Nội suy `%F_diss` và đi qua phương trình Level A.\n"
             "3. Neo `%F_abs(0) = 0` (chỉ tích lũy phần hấp thu phát sinh từ hòa tan) và ép đơn điệu.\n"
-            "4. Tính tốc độ nhập lượng tử `R_in[k] = (Dose/100) * (F[k] - F[k-1]) / dt` bảo toàn khối lượng.\n"
+            "4. Nhân sinh khả dụng tuyệt đối trung bình `F_tb` để ra lượng hấp thu thực `A_abs,pred[k] = (Dose * F_tb / 100) * %F_abs,pred[k]`, rồi tính tốc độ nhập `R_in[k] = (A_abs,pred[k] - A_abs,pred[k-1]) / dt` bảo toàn khối lượng.\n"
             "5. Tích chập `np.convolve(R_in, UIR) * dt`."
         ),
-        "equations": r"$$\sum_{k=1}^{K} R_{in}[k] \cdot \Delta t = \frac{\text{Dose}}{100} \cdot \left(\%F_{abs}[K] - 0\right)$$",
+        "equations": r"$$\sum_{k=1}^{K} R_{in}[k] \cdot \Delta t = \frac{\text{Dose} \cdot F_{tb}}{100} \cdot \left(\%F_{abs}[K] - 0\right)$$",
         "diagram_type": "fvc",
         "practical_example": "Mở expander `🔍 Xem bảng tính chi tiết từng bước (Hộp trắng Toán học)` tại Mục 5.1 hoặc 5.2, quan sát giá trị ở dòng $t=0.0$ h: `R_in` khởi phát mượt theo đoạn bước đầu mà không bị vọt xung Dirac giả.",
         "key_takeaways": [
@@ -1098,9 +1098,9 @@ TAB5_GUIDING_QUESTIONS: List[Dict[str, Any]] = [
         "id": "GQ5_A3",
         "type": "7.4. Câu hỏi nâng cao",
         "level": "Nâng cao",
-        "question": "Độ nhạy của kết quả `%PE(Cmax)` đối với bước lưới tích phân `dt = 0.02 h` và khoảng lấy mẫu huyết tương thực nghiệm `t_obs` khác nhau như thế nào?",
-        "hint": "Cmax,pred tính trên lưới mịn 0.02h, còn Cmax,obs lấy từ các điểm rút máu rời rạc.",
-        "explanation": "Lưới mịn 0.02h (1.2 phút) giúp sai số rời rạc hóa tích chập gần như bằng 0. Tuy nhiên, `Cmax,obs` thực tế chỉ là giá trị lớn nhất trong các mốc lấy máu thưa (ví dụ 0.5, 1, 2, 4 h); nếu đỉnh thật nằm giữa 2h và 4h không có điểm lấy mẫu, `Cmax,obs` thực nghiệm có thể bị đánh giá thấp hơn đỉnh liên tục khiến `%PE` xuất hiện độ lệch có hệ thống.",
+        "question": "Độ nhạy của kết quả `%PE(Cmax)` đối với bước lưới tích phân `dt = 0.01 h` và khoảng lấy mẫu huyết tương thực nghiệm `t_obs` khác nhau như thế nào?",
+        "hint": "Cmax,pred tính trên lưới mịn 0.01 h, còn Cmax,obs lấy từ các điểm rút máu rời rạc.",
+        "explanation": "Lưới mịn 0.01 h (0.6 phút / 36 giây) giúp sai số rời rạc hóa tích chập gần như bằng 0. Tuy nhiên, `Cmax,obs` thực tế chỉ là giá trị lớn nhất trong các mốc lấy máu thưa (ví dụ 0.5, 1, 2, 4 h); nếu đỉnh thật nằm giữa 2h và 4h không có điểm lấy mẫu, `Cmax,obs` thực nghiệm có thể bị đánh giá thấp hơn đỉnh liên tục khiến `%PE` xuất hiện độ lệch có hệ thống.",
     },
     {
         "id": "GQ5_A4",
@@ -1523,7 +1523,7 @@ def render_tab5_contextual_quick_bar() -> None:
             st.markdown(
                 r"""
 - **Sai số dự đoán $\%PE$:** $$\%PE = \frac{\text{Observed} - \text{Predicted}}{\text{Observed}} \times 100\%$$
-- **Tích chập gốc 0:** $$R_{\text{in}}[k] = \frac{\text{Dose}}{100} \cdot \frac{\%F_{\text{abs}}[k] - \%F_{\text{abs}}[k-1]}{\Delta t} \quad ; \quad C_{\text{pred}}[n] = \sum_{k=1}^n R_{\text{in}}[k]\,c_{\delta}((n-k)\Delta t)\,\Delta t$$
+- **Tích chập gốc 0:** $$R_{\text{in}}[k] = \frac{\text{Dose} \cdot F_{\text{tb}}}{100} \cdot \frac{\%F_{\text{abs,pred}}[k] - \%F_{\text{abs,pred}}[k-1]}{\Delta t} \quad ; \quad C_{\text{pred}}[n] = \sum_{k=1}^n R_{\text{in}}[k]\,c_{\delta}((n-k)\Delta t)\,\Delta t$$
 """
             )
         with qtabs[2]:
@@ -1566,7 +1566,7 @@ def render_tab5_whitebox_contextual_guide(scope: str = "internal") -> None:
         st.markdown(
             r"""
 - **Kiểm tra đồng bộ Levy ($t_{\text{vivo}} \to t_{\text{vitro}}^*$):** Xác nhận tại $t_{\text{vivo}} = 0$, giá trị $\%F_{\text{diss}}$ quy đổi không bị nhảy vọt bất thường ($> 1\%$).
-- **Kiểm tra bảo toàn lượng nhập:** Diện tích dưới đường cong tốc độ $R_{\text{in,pred}}(t)$ (mg/h) xấp xỉ $\text{Dose} \times \%F_{\text{abs,end}} / 100$.
+- **Kiểm tra bảo toàn lượng nhập & phân biệt `%F_abs,pred` vs `A_abs,pred`:** Cột `%F_abs,pred(t_vivo) (%)` là phần trăm hấp thu **chuẩn hóa** (tiệm cận `100%`), còn `A_abs,pred(t) (mg)` và diện tích dưới đường cong tốc độ $R_{\text{in,pred}}(t)$ (mg/h) được nhân thêm sinh khả dụng tuyệt đối trung bình $F_{\text{tb}}$: $A_{\text{abs,pred}}(t) = \text{Dose} \times F_{\text{tb}} \times \%F_{\text{abs,pred}}(t) / 100$ (tiệm cận $\text{Dose} \times F_{\text{tb}}$).
 - **Đối chiếu từng điểm $C_{\text{pred}}$ vs $C_{\text{obs}}$:** Nếu sai lệch tập trung quanh $T_{\max}$, kiểm tra lại Levy $(a, b)$ hoặc độ mịn $\lambda$ ở Phân hệ 2.
 """
         )

@@ -2213,6 +2213,7 @@ def render_tab2_whitebox_contextual_guide() -> None:
 - **Bảng Volterra – Tikhonov:** Đối chiếu trực tiếp cột $C_{\text{tái tạo}}(t)$ (mg/L) với $C_{\text{obs}}(t)$ (mg/L): nếu hai cột lệch nhau có hệ thống quanh $T_{\max}$, hệ số $\lambda$ đang quá lớn (**Over-smoothing**).
 - **Bảng Wagner-Nelson Hiệu chỉnh:** Quan sát cột `Hiệu chỉnh bình nguyên (mg)` (chế độ F.A.T.), `Hiệu chỉnh phân bố Xp (mg)` (2 ngăn), hoặc $v_{\text{elim}}$ (`Tốc độ thải trừ v_elim (mg/h)`) (Michaelis-Menten).
 - **Bảng Hình thang NCA:** Đối chiếu từng đoạn $\Delta AUC_i = 0.5(C_{i-1}+C_i)\Delta t_i$ và $\Delta AUMC_i = 0.5(t_{i-1}C_{i-1}+t_i C_i)\Delta t_i$.
+- **Phân biệt 3 cột kết quả cuối (`A_abs(t) (mg)` vs `%F(t) (% Liều)` vs `%F_abs(t) (Chuẩn hóa %)`):** `A_abs(t)` là lượng thuốc thực tế (mg) đã vào tuần hoàn chung (tiệm cận $A_{\text{abs},\infty} = F \cdot D_{\text{oral}}$); `%F(t)` chia cho liều uống $D_{\text{oral}}$ (tiệm cận Sinh khả dụng tuyệt đối $F\%$); còn `%F_abs(t)` chuẩn hóa về 100% theo lượng hấp thu tối đa ($100 \times A_{\text{abs}}(t) / A_{\text{abs},\infty}$) để lập tương quan Level A.
 """
         )
         c_wb1, c_wb2 = st.columns([1.4, 1.0])

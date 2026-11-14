@@ -618,6 +618,7 @@ def _render_internal_results() -> None:
             key="ui_tab5_wb_int",
             help="Chọn công thức nội kiểm để soi bảng tính tích chập từng bước.",
         )
+        render_table_glossary_popover(by_form[sel_wb_int]["step_df"].columns, key_prefix="tab5_int_step")
         st.dataframe(
             by_form[sel_wb_int]["step_df"],
             column_config=get_column_config(by_form[sel_wb_int]["step_df"].columns),

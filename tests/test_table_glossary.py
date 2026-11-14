@@ -114,6 +114,150 @@ def test_tab1_columns_resolved_in_glossary():
     assert find_glossary_entry("Phần dư bậc 2 (R2)")["label"] == "Phần dư bậc 2 (R2)"
 
 
+def _col_type(cfg_item):
+    if isinstance(cfg_item, dict):
+        return cfg_item.get("type_config", {}).get("type")
+    return getattr(cfg_item, "type_config", {}).get("type")
+
+
+def _col_help(cfg_item):
+    if isinstance(cfg_item, dict):
+        return cfg_item.get("help")
+    return getattr(cfg_item, "help", None)
+
+
+def _col_format(cfg_item):
+    if isinstance(cfg_item, dict):
+        return cfg_item.get("type_config", {}).get("format")
+    return getattr(cfg_item, "type_config", {}).get("format")
+
+
+def test_tab2_deconv_columns_resolved_in_glossary():
+    """Kiểm tra toàn bộ cột bảng Hộp trắng & NCA ở Phân hệ 2 giải mã chính xác và không nhầm %F_abs với F."""
+    tab2_cols = [
+        "Thời gian t (h)",
+        "C(t) (mg/L)",
+        "C_obs(t) (mg/L)",
+        "ΔAUC (mg·h/L)",
+        "k10 · AUC_0-t (mg/L)",
+        "C(t) + k10·AUC_0-t",
+        "Xp(t) / Vc (mg/L)",
+        "C + Xp/Vc + k10·AUC",
+        "A_abs ban đầu (mg)",
+        "Điều chỉnh đơn điệu (mg)",
+        "Hiệu chỉnh bình nguyên (mg)",
+        "Hiệu chỉnh phân bố Xp (mg)",
+        "Tốc độ thải trừ v_elim (mg/h)",
+        "Lượng thải trừ tích lũy (mg)",
+        "A_abs(t) (mg)",
+        "A_abs(t) tích lũy (mg)",
+        "A_abs(t) hiệu chỉnh (mg)",
+        "%F(t) (% Liều)",
+        "%F_abs(t) (Chuẩn hóa %)",
+        "Khoảng Δt (h)",
+        "C_tái tạo(t) (mg/L)",
+        "Tốc độ bậc thang R_in (mg/h)",
+        "Lượng hấp thu ΔA (mg)",
+        "R_in(t) (mg/h)",
+        "Công thức Đường uống",
+        "Liều D_oral (mg)",
+        "Cmax (mg/L)",
+        "Tmax (h)",
+        "λz (h⁻¹)",
+        "t1/2 (h)",
+        "AUC_0-t (mg·h/L)",
+        "AUC_0-∞ (mg·h/L)",
+        "%AUC ngoại suy (%)",
+        "AUMC_0-∞ (mg·h²/L)",
+        "MRT_oral (h)",
+        "F (%)",
+        "Sinh khả dụng tuyệt đối F",
+    ]
+    for col in tab2_cols:
+        entry = find_glossary_entry(col)
+        assert entry is not None, f"Cột Phân hệ 2 '{col}' không tìm thấy!"
+        assert entry.get("meaning") != "Thông số tính toán hoặc dữ liệu đo lường trong bảng."
+    assert find_glossary_entry("%F_abs(t) (Chuẩn hóa %)")["label"] == "%F_abs(t) (Chuẩn hóa %)"
+    assert find_glossary_entry("%F(t) (% Liều)")["label"] == "%F(t) (% Liều)"
+    assert find_glossary_entry("F (%)")["label"] == "Sinh khả dụng tuyệt đối F"
+    cfg = get_column_config(tab2_cols)
+    assert _col_type(cfg["%F_abs(t) (Chuẩn hóa %)"]) == "number"
+    assert _col_format(cfg["%F_abs(t) (Chuẩn hóa %)"]) == "%.4f"
+    assert _col_type(cfg["Công thức Đường uống"]) == "text"
+
+
+def test_tab4_ivivc_columns_resolved_in_glossary():
+    """Kiểm tra các cột Đồ thị Levy, Level A và các trường chữ F không bị nhầm lẫn tại Phân hệ 4."""
+    tab4_cols = [
+        "Mức phần trăm (%)",
+        "Phần trăm số (%)",
+        "t_vitro (h)",
+        "t_vivo (h)",
+        "Tỷ số t_vivo / t_vitro",
+        "Ngoại suy thời gian in vitro",
+        "% Hòa tan In Vitro (%F_diss)",
+        "% Hấp thu In Vivo (%F_abs)",
+        "F_inf",
+        "F-thống kê",
+    ]
+    for col in tab4_cols:
+        entry = find_glossary_entry(col)
+        assert entry is not None, f"Cột Phân hệ 4 '{col}' không tìm thấy!"
+        assert entry.get("meaning") != "Thông số tính toán hoặc dữ liệu đo lường trong bảng."
+    assert find_glossary_entry("% Hấp thu In Vivo (%F_abs)")["label"] == "%F_abs(t) (Chuẩn hóa %)"
+    assert find_glossary_entry("% Hòa tan In Vitro (%F_diss)")["label"] == "% Hòa tan (%)"
+    assert find_glossary_entry("F_inf")["label"] == "Độ hòa tan cực đại F_∞ (%)"
+    assert find_glossary_entry("F-thống kê")["label"] == "Giá trị F"
+    cfg = get_column_config(tab4_cols)
+    assert _col_type(cfg["Ngoại suy thời gian in vitro"]) == "text"
+    assert _col_type(cfg["Tỷ số t_vivo / t_vitro"]) == "number"
+
+
+def test_tab5_tab6_validation_and_whitebox_columns():
+    """Kiểm tra cột Thẩm định (Phân hệ 5) & Hộp trắng Tích chập (Phân hệ 5/6) giải mã đúng A_abs,pred và kiểu cột FDA."""
+    cols = [
+        "t_vivo lấy mẫu (h)",
+        "t_vitro quy đổi (h)",
+        "%F_diss(t_vitro) (%)",
+        "%F_abs,pred(t_vivo) (%)",
+        "A_abs,pred(t) (mg)",
+        "R_in,pred(t) (mg/h)",
+        "C_pred(t) (mg/L)",
+        "Công thức",
+        "Công thức Kiểm định Ngoại",
+        "Liều (mg)",
+        "Cmax Quan sát (mg/L)",
+        "Cmax Dự đoán (mg/L)",
+        "%PE (Cmax) [≤15%]",
+        "%PE (Cmax) [≤10%]",
+        "AUC_0-t Quan sát (mg·h/L)",
+        "AUC_0-t Dự đoán (mg·h/L)",
+        "%PE (AUC_0-t) [≤15%]",
+        "%PE (AUC_0-t) [≤10%]",
+        "Sai số TB Công thức (%)",
+        "Tiêu chuẩn Đơn lẻ (≤15%)",
+        "Kết luận FDA (≤10%)",
+    ]
+    for col in cols:
+        entry = find_glossary_entry(col)
+        assert entry is not None, f"Cột Phân hệ 5/6 '{col}' không tìm thấy!"
+        assert entry.get("meaning") != "Thông số tính toán hoặc dữ liệu đo lường trong bảng."
+    assert find_glossary_entry("%F_abs,pred(t_vivo) (%)")["label"] == "%F_abs,pred(t_vivo) (%)"
+    assert find_glossary_entry("%F_diss(t_vitro) (%)")["label"] == "%F_diss(t_vitro) (%)"
+    a_abs_entry = find_glossary_entry("A_abs,pred(t) (mg)")
+    assert a_abs_entry["label"] == "A_abs,pred(t) (mg)"
+    assert "F_tb" in a_abs_entry["short_help"]
+    assert find_glossary_entry("AUC_0-t Quan sát (mg·h/L)")["label"] == "AUC0-t thực nghiệm (mg·h/L)"
+    assert find_glossary_entry("Cmax Quan sát (mg/L)")["label"] == "Cmax thực nghiệm (mg/L)"
+    cfg = get_column_config(cols)
+    assert _col_type(cfg["Sai số TB Công thức (%)"]) == "number"
+    assert _col_type(cfg["Tiêu chuẩn Đơn lẻ (≤15%)"]) == "text"
+    assert _col_type(cfg["Kết luận FDA (≤10%)"]) == "text"
+    assert _col_format(cfg["%F_abs,pred(t_vivo) (%)"]) == "%.4f"
+    assert _col_format(cfg["R_in,pred(t) (mg/h)"]) == "%.4f"
+    assert _col_help(cfg["%F_abs,pred(t_vivo) (%)"]) != f"Thông số: %F_abs,pred(t_vivo) (%)"
+
+
 class TestTableGlossary(unittest.TestCase):
     def test_vbe_columns(self):
         test_vbe_columns_resolved_in_glossary()
@@ -126,6 +270,15 @@ class TestTableGlossary(unittest.TestCase):
 
     def test_tab1_columns(self):
         test_tab1_columns_resolved_in_glossary()
+
+    def test_tab2_deconv_columns(self):
+        test_tab2_deconv_columns_resolved_in_glossary()
+
+    def test_tab4_ivivc_columns(self):
+        test_tab4_ivivc_columns_resolved_in_glossary()
+
+    def test_tab5_tab6_columns(self):
+        test_tab5_tab6_validation_and_whitebox_columns()
 
 
 if __name__ == "__main__":

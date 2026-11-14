@@ -2047,7 +2047,7 @@ def get_tab5_finite_volume_convolution_svg() -> str:
   <rect x="18" y="38" width="120" height="62" rx="6" fill="#eff6ff" stroke="#2563eb"/>
   <text x="78" y="56" text-anchor="middle" font-size="8.8" font-weight="700" fill="#1e40af">Bước 1: Hòa tan</text>
   <text x="78" y="72" text-anchor="middle" font-size="8" fill="#334155">%F_diss(t_vitro)</text>
-  <text x="78" y="86" text-anchor="middle" font-size="7.5" fill="#475569">Lưới đều dt = 0.02 h</text>
+  <text x="78" y="86" text-anchor="middle" font-size="7.5" fill="#475569">Lưới đều dt = 0.01 h</text>
   <line x1="138" y1="69" x2="156" y2="69" stroke="#475569" stroke-width="1.4" marker-end="url(#arr-fvc)"/>
   <rect x="158" y="38" width="122" height="62" rx="6" fill="#fefce8" stroke="#ca8a04"/>
   <text x="219" y="56" text-anchor="middle" font-size="8.8" font-weight="700" fill="#854d0e">Bước 2: Levy Inverse</text>
@@ -2061,8 +2061,8 @@ def get_tab5_finite_volume_convolution_svg() -> str:
   <line x1="422" y1="69" x2="440" y2="69" stroke="#475569" stroke-width="1.4" marker-end="url(#arr-fvc)"/>
   <rect x="442" y="38" width="220" height="62" rx="6" fill="#ecfdf5" stroke="#059669"/>
   <text x="552" y="56" text-anchor="middle" font-size="8.8" font-weight="700" fill="#065f46">Bước 4–5: Lượng tử Thể tích Hữu hạn</text>
-  <text x="552" y="72" text-anchor="middle" font-size="8" fill="#334155">R_in[k] = (Dose/100)·(F[k]−F[k−1])/dt</text>
-  <text x="552" y="86" text-anchor="middle" font-size="7.5" fill="#065f46">Bảo toàn khối lượng ∫R_in dt = Dose·F_end</text>
+  <text x="552" y="72" text-anchor="middle" font-size="8" fill="#334155">R_in[k] = (D·F_tb/100)·Δ(%F_abs)/dt</text>
+  <text x="552" y="86" text-anchor="middle" font-size="7.5" fill="#065f46">Bảo toàn ∫R_in dt = D·F_tb·(%F_end/100)</text>
 
   <line x1="552" y1="100" x2="552" y2="122" stroke="#059669" stroke-width="1.5" marker-end="url(#arr-fvc)"/>
   <rect x="48" y="124" width="584" height="66" rx="6" fill="#f8fafc" stroke="#334155"/>

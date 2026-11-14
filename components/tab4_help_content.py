@@ -565,7 +565,7 @@ TAB4_GLOSSARY_ENTRIES: List[Dict[str, str]] = [
         "definition": "Ép giá trị phần trăm tích lũy giải phóng/hấp thu tại thời điểm sau không được nhỏ hơn giá trị cực đại trước đó.",
         "role_in_tab4": "Áp dụng qua np.maximum.accumulate trong physical_absorption_fraction().",
         "formula_unit": "F(t_k) ≥ F(t_{k-1})",
-        "example": "Đảm bảo tốc độ hấp thu R_in(t) = (Dose/100)·dF_abs/dt không mang dấu âm phi vật lý.",
+        "example": "Đảm bảo tốc độ hấp thu R_in(t) = (Dose · F_tb / 100) · d(%F_abs)/dt không mang dấu âm phi vật lý.",
         "related_topics": "Chuẩn hóa Ranh giới Vật lý",
     },
     {
@@ -1060,8 +1060,8 @@ TAB4_GUIDING_QUESTIONS: List[Dict[str, Any]] = [
         "type": "7.1. Câu hỏi hiểu khái niệm",
         "level": "Cơ bản",
         "question": "Ý nghĩa của `Đường đồng nhất 1:1 (Y = X)` trên Subplot 2 của Level A là gì? Mô hình IVIVC có bắt buộc phải nằm trùng khít đường 1:1 mới hợp lệ không?",
-        "hint": "Nghĩ đến trường hợp sinh khả dụng tuyệt đối F < 100% hoặc độ dốc hồi quy khác 1.",
-        "explanation": "Đường Y = X biểu thị trường hợp lý tưởng %F_abs = %F_diss ở mọi mức (sinh khả dụng ~100% sau đồng bộ thời gian). Theo FDA, đường Level A KHÔNG bắt buộc trùng khít 1:1 (có thể có độ dốc và tung độ gốc khác 0/1 hay dạng phi tuyến ổn định), miễn là MỌI công thức cùng tuân theo một phương trình duy nhất và đạt chuẩn %PE ở Phân hệ 5.",
+        "hint": "Nghĩ đến trường hợp %F_abs đã chuẩn hóa 0–100% hoặc độ dốc hồi quy khác 1.",
+        "explanation": "Đường Y = X biểu thị trường hợp lý tưởng %F_abs = %F_diss ở mọi mức sau đồng bộ thời gian (lưu ý %F_abs đã chuẩn hóa về 0–100%, nên có thể trùng đường 1:1 ngay cả khi sinh khả dụng tuyệt đối F_tb < 100%). Theo FDA, đường Level A KHÔNG bắt buộc trùng khít 1:1 (có thể có độ dốc và tung độ gốc khác 0/1 hay dạng phi tuyến ổn định), miễn là MỌI công thức cùng tuân theo một phương trình duy nhất và đạt chuẩn %PE ở Phân hệ 5.",
     },
     {
         "id": "GQ4_C4",
