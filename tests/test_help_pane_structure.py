@@ -554,7 +554,7 @@ class TestHelpPaneStructure(unittest.TestCase):
         import components.tab7_help_content as t7
 
         specs = [
-            (4, t4, 7, 6, 28, 8, 16, 5, 9, ("Levy", "Level A"), (
+            (4, t4, 9, 6, 28, 8, 16, 5, 9, ("Levy", "Level A"), (
                 get_tab4_workflow_svg, get_tab4_levy_time_scaling_svg,
                 get_tab4_four_levels_comparison_svg, get_tab4_nonlinear_level_a_svg,
                 get_tab4_physical_boundary_correction_svg, get_tab4_bcs_ivivc_matrix_svg,

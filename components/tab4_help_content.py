@@ -130,6 +130,61 @@ TAB4_INPUT_PARAMETERS_HELP: Dict[str, Dict[str, str]] = {
             "FDA cho phép dùng hàm co giãn thời gian miễn là hàm này giống nhau cho tất cả các công thức trong mô hình (formula-independent time scaling)."
         ),
     },
+    "ivivc_response_mode": {
+        "id": "param_t4_response_mode",
+        "name_vi": "Chế độ Biến đáp ứng In Vivo (%F_abs chuẩn hóa vs. %F(t) theo liều)",
+        "name_en": "In Vivo Response Mode (%F_abs vs %F Dose Fraction)",
+        "state_key": "ivivc_response_mode",
+        "widget_key": "ui_tab4_response_mode",
+        "unit": "Chế độ tính toán",
+        "valid_range": "normalized_f_abs (mặc định khi F tương đương) hoặc dose_fraction_tcutoff (khi F thay đổi theo tốc độ nhả).",
+        "definition": (
+            "Lựa chọn trục tung Y cho mô hình Level A giữa phần trăm hấp thu đã chuẩn hóa `%F_abs(t)` (0–100%, "
+            "nhân chung `mean_F_bioavail` ở Phân hệ 5–7) và phần trăm liều uống hấp thu thực tế `%F(t)` (% Liều, tiệm cận `100·F_i`)."
+        ),
+        "scientific_meaning": (
+            "Nếu mọi công thức hiệu chuẩn đều đạt cùng sinh khả dụng F (chỉ khác tốc độ), chuẩn hóa `%F_abs(t)` loại bỏ nhiễu F "
+            "cá thể và là chuẩn mặc định. Ngược lại, khi công thức giải phóng chậm bị giảm F có quy luật do hết cửa sổ hấp thu "
+            "ở ruột, việc chuẩn hóa ép mẫu về 100% sẽ phá vỡ tỷ lệ AUC ở Phân hệ 5–7; dùng `%F(t)` giúp phản ánh trực tiếp sự sụt giảm F theo tốc độ nhả."
+        ),
+        "role_in_code": (
+            "Truyền vào `build_levy_plot_and_level_a(response_mode=...)` và lưu trong `locked_ivivc_model['ivivc_response_mode']`; "
+            "tại `predict_plasma_from_dissolution()` và VBE Tab 7, khi ở chế độ `%F(t)` sẽ bỏ qua phép nhân lặp `mean_F_bioavail` (`effective_f_bio = 1.0`)."
+        ),
+        "impact_when_changed": (
+            "Thay đổi trục tung Level A, phương trình hồi quy Level A và làm mới kết quả Phân hệ 5–6 để bảo toàn tính nhất quán toán học."
+        ),
+        "conditions_and_warnings": (
+            "Hệ thống tự cảnh báo nếu chênh lệch ΔF giữa các công thức hiệu chuẩn ≥ 12%. Chỉ chuyển sang `%F(t) + T_cutoff` khi F khác biệt có quy luật theo tốc độ giải phóng."
+        ),
+    },
+    "ivivc_tcutoff_h": {
+        "id": "param_t4_tcutoff_h",
+        "name_vi": "Giới hạn Thời gian Hấp thu Tiêu hóa T_cutoff (h)",
+        "name_en": "GI Transit / Absorption Window Cut-off Time",
+        "state_key": "ivivc_use_tcutoff / ivivc_auto_tcutoff / ivivc_tcutoff_h",
+        "widget_key": "ui_tab4_use_tcutoff / ui_tab4_auto_tcutoff / ui_tab4_tcutoff_h",
+        "unit": "Giờ (h)",
+        "valid_range": "1.0 – 36.0 h (tìm kiếm tự động trong khoảng 3.0 – 24.0 h).",
+        "definition": (
+            "Mốc thời gian sinh lý tại đó dạng thuốc đi qua đoạn ống tiêu hóa còn khả năng hấp thu hiệu quả (cửa sổ hấp thu). "
+            "Với mọi `t_vivo > T_cutoff`, thời gian quy đổi được kẹp tại `min(t_vivo, T_cutoff)` khiến lượng hấp thu dừng ở plateau và `R_in,pred(t) = 0`."
+        ),
+        "scientific_meaning": (
+            "Mô phỏng cơ chế sinh dược học thực tế đối với thuốc có cửa sổ hấp thu vùng ruột trên hoặc hấp thu kém tại đại tràng: "
+            "phần hoạt chất chưa kịp giải phóng trước `T_cutoff` sẽ không thể hấp thu thêm, giải thích tại sao viên giải phóng càng chậm thì F càng giảm."
+        ),
+        "role_in_code": (
+            "Khi `ivivc_auto_tcutoff=True`, hàm `estimate_optimal_tcutoff()` quét lưới tìm `T_cutoff` tối thiểu hóa tổng sai số Level A; "
+            "giá trị hiệu lực được lưu vào `locked_ivivc_model['tcutoff_h']` và kẹp đồng nhất ở `core/ivivc.py`, `core/convolution.py` và `core/vbe_engine.py`."
+        ),
+        "impact_when_changed": (
+            "Điều chỉnh thời điểm ngắt hấp thu trên Đồ thị Levy, vị trí điểm cuối công thức chậm trên đồ thị Level A và độ cao đường `AUC` dự đoán."
+        ),
+        "conditions_and_warnings": (
+            "Kiểm tra xem `T_cutoff` ước lượng có hợp lý với sinh lý thời gian chuyển vận ruột non/manh tràng (~4–14 h tùy dạng bào chế) hay không."
+        ),
+    },
     "levy_scaling_model": {
         "id": "param_t4_levy_model",
         "name_vi": "Dạng Hàm Co giãn Thời gian Levy Plot",
@@ -254,13 +309,15 @@ TAB4_SCIENTIFIC_METHODS: List[Dict[str, str]] = [
         "theory": (
             "- **Hàm `physical_absorption_fraction` trong `core/ivivc.py`:**\n"
             "  1. Neo gốc 0: dịch chuyển `F(t) - F(t_0)` nếu chuỗi không bắt đầu tại 0.\n"
-            "  2. Tùy chọn chuẩn hóa terminal (tổng liều hấp thu cuối pha đạt 100%) hoặc giữ theo phần trăm liều hấp thu sinh khả dụng tương đối.\n"
+            "  2. Hai chế độ biến đáp ứng: **chuẩn hóa `%F_abs(t)` (0–100%) + dùng chung `F_tb`** (mặc định khi F tương đương) hoặc **`%F(t)` (% Liều hấp thu) + giới hạn thời gian hấp thu `T_cutoff`** (khi F giảm dần theo tốc độ nhả).\n"
             "  3. Ép đơn điệu không giảm bằng `np.maximum.accumulate` kết hợp cắt `[0, 100]%` để triệt tiêu các đoạn lùi âm do nhiễu số học.\n"
-            "- **Đồ thị Levy (Levy, 1961):** Khi giả thiết quá trình hòa tan *in vitro* tỷ lệ thuận hoặc ánh xạ đơn điệu với giải phóng *in vivo*, thời gian đạt cùng phân vị `p ∈ {10%, 20%, ..., 90%}` giữa hai đường cong thỏa mãn hàm `t_vivo = f(t_vitro)` độc lập với từng công thức."
+            "- **Đồ thị Levy (Levy, 1961) & Cửa sổ `T_cutoff`:** Thời gian đạt cùng phân vị giữa hai đường cong thỏa mãn hàm `t_vivo = f(t_vitro)`. Khi kích hoạt `T_cutoff`, thời gian in vivo quy đổi được kẹp tại `t_eff = min(t_vivo, T_cutoff)`, khiến phần thuốc hòa tan muộn sau `T_cutoff` không đóng góp thêm vào hấp thu (`R_in = 0`)."
         ),
         "equations": (
             r"- **Chuẩn hóa vật lý chuỗi hấp thu:**" + "\n"
             r"$$\%F_{abs}^{\text{phys}}(t_k) = \min\!\left(100,\;\max_{j \le k}\!\left[\max\!\left(0,\; \%F_{abs}(t_j) - \%F_{abs}(t_0)\right)\right]\right)$$" + "\n"
+            r"- **Chế độ `%F(t) + T_cutoff` (khi $F$ phụ thuộc tốc độ nhả):**" + "\n"
+            r"$$t_{\text{vivo}}^{\text{eff}} = \min\!\left(t_{\text{vivo}},\, T_{\text{cutoff}}\right) \implies R_{\text{in,pred}}(t) = 0 \;\; \forall t > T_{\text{cutoff}}$$" + "\n"
             r"- **Ba dạng hàm Đồ thị Levy (`LEVY_MODEL_NAMES`):**" + "\n"
             r"  - *Tuyến tính:* $$t_{vivo}(p) = a + b \cdot t_{vitro}(p) \implies t_{vitro}^* = \frac{t_{vivo} - a}{b}$$" + "\n"
             r"  - *Đa thức Bậc 2:* $$t_{vivo}(p) = c_0 + c_1 t_{vitro} + c_2 t_{vitro}^2$$" + "\n"
@@ -1343,7 +1400,20 @@ def render_tab4_live_diagnostics_banner() -> None:
     use_levy = bool(st.session_state.get("ivivc_use_levy_scaling", True))
     la_m = st.session_state.get("level_a_corr_model", "Chưa chọn")
     levy_m = st.session_state.get("levy_scaling_model", "Chưa chọn")
+    resp_mode = str(st.session_state.get("ivivc_response_mode", "normalized_f_abs"))
+    use_tc = bool(st.session_state.get("ivivc_use_tcutoff", False))
     locked = st.session_state.get("locked_ivivc_model")
+    tc_val = float(
+        locked.get("tcutoff_h", st.session_state.get("ivivc_tcutoff_h", 12.0))
+        if isinstance(locked, dict)
+        else st.session_state.get("ivivc_tcutoff_h", 12.0)
+    )
+    tc_active = bool(locked.get("use_tcutoff", use_tc)) if isinstance(locked, dict) else use_tc
+    mode_lbl = (
+        f"%F(t) (% Liều) + T_cutoff={tc_val:.2f}h"
+        if (resp_mode == "dose_fraction_tcutoff" and tc_active)
+        else ("%F(t) (% Liều)" if resp_mode == "dose_fraction_tcutoff" else "Chuẩn hóa %F_abs(t) (0–100%) + F_tb")
+    )
 
     with st.container(border=True):
         st.markdown("📡 **Chẩn đoán Trực tiếp Phiên làm việc (Live Workspace Diagnostics — Phân hệ 4):**")
@@ -1351,7 +1421,8 @@ def render_tab4_live_diagnostics_banner() -> None:
             f"- **Công thức huấn luyện:** `{', '.join(sel_forms) if sel_forms else 'Chưa có'}` ({len(sel_forms)} công thức) | "
             f"**Nguồn giải chập:** `{deconv_src}`\n"
             f"- **Đồng bộ Levy Plot:** `{'Bật (' + str(levy_m).split('(')[0].strip() + ')' if use_levy else 'Tắt'}` | "
-            f"**Mô hình Level A:** `{str(la_m).split('(')[0].strip()}`"
+            f"**Mô hình Level A:** `{str(la_m).split('(')[0].strip()}`\n"
+            f"- **Biến đáp ứng In Vivo:** `{mode_lbl}`"
         )
         if isinstance(locked, dict):
             cal = locked.get("calibration_range", (0.0, 100.0))
@@ -1373,7 +1444,7 @@ def render_tab4_navigation_banner() -> None:
                 🧭 Hệ thống Trợ giúp & Học tập Khoa học theo Ngữ cảnh — Phân hệ 4 (IVIVC Mức A, B, C, D)
             </div>
             <div style="font-size:0.82rem; color:#334155; line-height:1.5;">
-                <b>Mục 1:</b> Quy trình SOP &amp; 7 Tham số cấu hình &nbsp;|&nbsp;
+                <b>Mục 1:</b> Quy trình SOP &amp; 9 Tham số cấu hình &nbsp;|&nbsp;
                 <b>Mục 2:</b> Cơ sở Lý thuyết 6 Phương pháp &amp; 6 Sơ đồ SVG &nbsp;|&nbsp;
                 <b>Mục 3:</b> Phương trình Toán học &amp; Diễn giải Chỉ số &nbsp;|&nbsp;
                 <b>Mục 4:</b> 28 Thuật ngữ VI–EN &nbsp;|&nbsp;
@@ -1389,24 +1460,24 @@ def render_tab4_navigation_banner() -> None:
 
 
 def render_tab4_section_overview_and_sop() -> None:
-    """Mục 1: Tổng quan chức năng, SOP 6 bước và toàn bộ 7 tham số đầu vào thực tế."""
+    """Mục 1: Tổng quan chức năng, SOP 6 bước và toàn bộ 9 tham số đầu vào thực tế."""
     st.markdown(
         r"""
 ### 1.1. Mục tiêu Khoa học & Mối liên hệ Liên phân hệ
-- **Nhiệm vụ cốt lõi:** Kết nối hồ sơ hấp thu *in vivo* ($\%F_{\text{abs}}(t)$ từ **Phân hệ 2**) với hồ sơ hòa tan *in vitro* ($\%F_{\text{diss}}(t)$ từ **Phân hệ 3**) để thiết lập định lượng cả 4 cấp độ tương quan theo **FDA IVIVC Guidance (1997)** (Level A, B, C/Multiple C, D).
-- **Đầu ra khóa sang hạ lưu:** Lưu `st.session_state['locked_ivivc_model']` gồm hàm Levy, phương trình Level A đã chọn và dải hiệu chuẩn $[F_{\text{min}}, F_{\text{max}}]$ chuyển tiếp sang **Phân hệ 5 (Thẩm định $\%PE$)**, **Phân hệ 6 (Dự đoán PK & Safe Space)** và **Phân hệ 7 (Virtual BE)**.
+- **Nhiệm vụ cốt lõi:** Kết nối hồ sơ hấp thu *in vivo* ($\%F_{\text{abs}}(t)$ hoặc $\%F(t)$ theo liều từ **Phân hệ 2**) với hồ sơ hòa tan *in vitro* ($\%F_{\text{diss}}(t)$ từ **Phân hệ 3**) để thiết lập định lượng cả 4 cấp độ tương quan theo **FDA IVIVC Guidance (1997)** (Level A, B, C/Multiple C, D).
+- **Đầu ra khóa sang hạ lưu:** Lưu `st.session_state['locked_ivivc_model']` gồm hàm Levy, phương trình Level A đã chọn, chế độ biến đáp ứng (`normalized_f_abs` hoặc `dose_fraction_tcutoff` + `T_cutoff`) và dải hiệu chuẩn $[F_{\text{min}}, F_{\text{max}}]$ chuyển tiếp sang **Phân hệ 5 (Thẩm định $\%PE$)**, **Phân hệ 6 (Dự đoán PK & Safe Space)** và **Phân hệ 7 (Virtual BE)**.
 
 ### 1.2. Quy trình Thao tác Chuẩn (SOP 6 Bước)
 1. **Kiểm tra dữ liệu nguồn:** Xác nhận Phân hệ 1 (`UIR`), Phân hệ 2 (`deconv_stage`) và Phân hệ 3 (`locked_diss_models`) đã sẵn sàng cho ít nhất 3 công thức (Chậm – Trung bình – Nhanh).
 2. **Chọn tập huấn luyện (`ui_tab4_sel_forms`):** Giữ lại 3 công thức phủ rộng phổ cho tập Calibration; nếu có công thức thứ 4, có thể tách khỏi danh sách để dùng làm công thức kiểm chứng ngoại bộ ở Phân hệ 5.
-3. **Chọn nguồn giải chập (`ui_tab4_deconv_src`):** Ưu tiên `Volterra - Tikhonov` (cho mọi mô hình 1–3 ngăn) hoặc `Loo-Riegelman (Proost 1985)` (cho 2 ngăn).
+3. **Chọn nguồn giải chập & Chế độ biến đáp ứng (`ui_tab4_deconv_src` & `ui_tab4_response_mode`):** Ưu tiên `Volterra - Tikhonov` hoặc `Loo-Riegelman (Proost 1985)`. Nếu sinh khả dụng $F_i$ tương đương giữa các công thức, giữ mặc định chuẩn hóa `%F_abs(t) + F_tb`; nếu $F_i$ giảm dần theo tốc độ nhả (cảnh báo $\Delta F \ge 12\%$), chuyển sang **`%F(t) (% Liều) + Giới hạn hấp thu T_cutoff`**.
 4. **Cấu hình đồng bộ thời gian Levy (`ui_tab4_use_levy` & `ui_tab4_levy_model`):** Bật đồng bộ thời gian khi tốc độ ống nghiệm lệch rõ rệt so với cơ thể; khởi đầu với hàm Levy Tuyến tính.
 5. **Đối chiếu 7 mô hình Level A (`ui_tab4_la_corr_model`):** Quan sát Subplot 2, Subplot 3 (phần dư) và Bảng xếp hạng $AIC_c$; chọn mô hình đơn giản nhất có phần dư không lệch hệ thống.
 6. **Khóa & Kiểm chứng các mức bổ trợ:** Xem thêm Level B ($MDT$–$MAT$), Level C (đơn/đa điểm QC), Level D (thứ bậc), nhấn **`🔄 Tính toán & Khóa IVIVC`** và chuyển sang **Phân hệ 5**.
 """
     )
     st.markdown("---")
-    st.markdown("### 1.3. Từ điển 7 Tham số & Tùy chọn Cấu hình Đầu vào (Map Trực tiếp Mã nguồn)")
+    st.markdown("### 1.3. Từ điển 9 Tham số & Tùy chọn Cấu hình Đầu vào (Map Trực tiếp Mã nguồn)")
     for p in TAB4_INPUT_PARAMETERS_HELP.values():
         with st.expander(
             f"⚙️ {format_help_markdown(p['name_vi'])} ({format_help_markdown(p['name_en'])}) — Key: `{p['widget_key']}`",
@@ -1575,7 +1646,7 @@ def render_tab4_contextual_quick_bar() -> None:
             st.markdown(
                 """
 - **Mục tiêu:** Thiết lập tương quan điểm–điểm **Level A** để khóa `locked_ivivc_model` sang **Phân hệ 5–7**, đồng thời kiểm tra **Level B, C, D**.
-- **3 thao tác chính:** (1) Chọn ≥ 3 công thức & nguồn giải chập → (2) Bật/tắt **Levy Scaling** và đối chiếu bảng 7 mô hình Level A → (3) Nhấn **`🔄 Tính toán & Khóa IVIVC`**.
+- **3 thao tác chính:** (1) Chọn ≥ 3 công thức, nguồn giải chập & chế độ `%F_abs` (chuẩn hóa) hoặc `%F(t) + T_cutoff` (khi $F$ giảm theo tốc độ nhả) → (2) Bật/tắt **Levy Scaling** và đối chiếu bảng 7 mô hình Level A → (3) Nhấn **`🔄 Tính toán & Khóa IVIVC`**.
 """
             )
             if st.button("📖 Mở Trung tâm Trợ giúp Phân hệ 4 (Đầy đủ 6 mục)", key="ctx_btn_tab4_open_help"):
@@ -1584,7 +1655,7 @@ def render_tab4_contextual_quick_bar() -> None:
         with qtabs[1]:
             st.markdown(
                 r"""
-- **Levy Time-Scaling (tuyến tính):** $$t_{\text{vivo}} = a + b \cdot t_{\text{vitro}} \implies t_{\text{vitro}}^* = \frac{t_{\text{vivo}} - a}{b}$$
+- **Levy Time-Scaling (tuyến tính):** $$t_{\text{vivo}} = a + b \cdot t_{\text{vitro}} \implies t_{\text{vitro}}^* = \frac{\min(t_{\text{vivo}}, T_{\text{cutoff}}) - a}{b}$$
 - **Level A Tuyến tính & Bão hòa:** $$\%F_{\text{abs}} = \beta_0 + \beta_1 \%F_{\text{diss}} \quad ; \quad \%F_{\text{abs}} = \frac{V_{\text{max}}\%F_{\text{diss}}}{K_m + \%F_{\text{diss}}}$$
 """
             )
@@ -1595,10 +1666,16 @@ def render_tab4_contextual_quick_bar() -> None:
 
 
 def render_tab4_config_contextual_popover() -> None:
-    """Popover giải thích cấu hình công thức, nguồn giải chập và Levy scaling."""
+    """Popover giải thích cấu hình công thức, nguồn giải chập, chế độ %F(t)/T_cutoff và Levy scaling."""
     with st.popover("ℹ️ Hướng dẫn Cấu hình IVIVC", use_container_width=False):
         st.markdown("#### ⚙️ Tham số Cấu hình Phân hệ 4")
-        for k in ("ivivc_selected_formulations", "ivivc_deconv_source", "ivivc_use_levy_scaling"):
+        for k in (
+            "ivivc_selected_formulations",
+            "ivivc_deconv_source",
+            "ivivc_use_levy_scaling",
+            "ivivc_response_mode",
+            "ivivc_tcutoff_h",
+        ):
             p = TAB4_INPUT_PARAMETERS_HELP[k]
             st.markdown(f"**• {format_help_markdown(p['name_vi'])}:** {format_help_markdown(p['definition'])}")
             st.caption(f"⚠️ {format_help_markdown(p['conditions_and_warnings'])}")

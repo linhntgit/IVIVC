@@ -101,6 +101,15 @@ def generate_html_report() -> str:
         reg_a = la["level_a_reg"]
         levy_reg = la["levy_reg"]
         la_models_html = la["level_a_models_df"].to_html(index=False, classes="report-table") if "level_a_models_df" in la else ""
+        mode_html = (
+            f"Theo % Liều %F(t) + T_cutoff = {la.get('tcutoff_h', 12.0):.2f} h"
+            if la.get("ivivc_response_mode") == "dose_fraction_tcutoff" and la.get("use_tcutoff", False)
+            else (
+                "Theo % Liều %F(t)"
+                if la.get("ivivc_response_mode") == "dose_fraction_tcutoff"
+                else f"Chuẩn hóa %F_abs(t) + F_tb = {la['mean_F_bioavail']:.4f}"
+            )
+        )
         sections_html.append(
             f"""
             <div class="section">
@@ -108,7 +117,7 @@ def generate_html_report() -> str:
                 <p><strong>Phương trình Levy Plot ({la.get('selected_levy_model', 'Tuyến tính')}):</strong> {levy_reg.get('formula_text', '')} (R² = {levy_reg['R2']:.4f})</p>
                 <p><strong>Phương trình Tương quan Level A đang khóa ({la.get('selected_level_a_model', 'Tuyến tính')}):</strong> {reg_a.get('formula_text', '')}
                 (R² = {reg_a['R2']:.4f}, R²_adj = {reg_a['R2_adj']:.4f}, AIC = {reg_a.get('AIC', float('nan')):.2f}, p-value = {reg_a['p_value']:.2e})</p>
-                <p><strong>Sinh khả dụng tuyệt đối trung bình (F):</strong> {la['mean_F_bioavail']:.4f}</p>
+                <p><strong>Chế độ Biến đáp ứng &amp; Sinh khả dụng:</strong> {mode_html} | <strong>F_tb tham chiếu:</strong> {la['mean_F_bioavail']:.4f}</p>
                 <h3>Bảng So sánh các Dạng Phương trình Tương quan Level A (Tuyến tính &amp; Phi tuyến):</h3>
                 {la_models_html}
             </div>

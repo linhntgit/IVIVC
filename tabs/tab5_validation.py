@@ -92,11 +92,23 @@ def render_tab5() -> None:
         "formula_text", f"%F_abs = {locked_ivivc['level_a_slope']:.4f}·%F_diss + {locked_ivivc['level_a_intercept']:.3f}%"
     )
     la_name = locked_ivivc.get("selected_level_a_model", "Tuyến tính (Linear)").split("(")[0].strip()
+    resp_mode = locked_ivivc.get("ivivc_response_mode", "normalized_f_abs")
+    if resp_mode == "dose_fraction_tcutoff":
+        tc_part = (
+            f", $T_{{\\text{{cutoff}}}} = {float(locked_ivivc.get('tcutoff_h', 12.0)):.2f}\\text{{ h}}$"
+            if locked_ivivc.get("use_tcutoff", False)
+            else ""
+        )
+        bio_summary = f"Chế độ `%F(t) (% Liều)`{tc_part}"
+        la_txt_disp = la_txt.replace("%F_abs", "%F")
+    else:
+        bio_summary = f"$F_{{tb}} = {locked_ivivc['mean_F_bioavail']:.3f}$"
+        la_txt_disp = la_txt
 
     st.info(
         f"**Mô hình IVIVC Level A đang thẩm định ({la_name}):** "
-        f"{format_katex_math_symbols(levy_txt)} | {format_katex_math_symbols(la_txt)} | "
-        f"$F_{{tb}} = {locked_ivivc['mean_F_bioavail']:.3f}$ | Hàm đáp ứng xung: **{locked_uir['model_name']}**."
+        f"{format_katex_math_symbols(levy_txt)} | {format_katex_math_symbols(la_txt_disp)} | "
+        f"{bio_summary} | Hàm đáp ứng xung: **{locked_uir['model_name']}**."
     )
     st.caption(
         "Điều kiện biên vật lý: phần hấp thu phụ thuộc hòa tan bắt đầu từ 0; "

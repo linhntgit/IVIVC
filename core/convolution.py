@@ -11,7 +11,11 @@ from scipy.interpolate import PchipInterpolator
 from core.metrics import compute_nca_parameters, compute_percent_pe
 from core.pk_models import evaluate_uir_from_locked_model
 from core.dissolution import evaluate_dissolution_model
-from core.ivivc import physical_absorption_fraction, invert_levy_scaling
+from core.ivivc import (
+    physical_absorption_fraction,
+    invert_levy_scaling,
+    normalize_ivivc_response_mode,
+)
 
 
 def predict_plasma_from_dissolution(
@@ -50,10 +54,14 @@ def predict_plasma_from_dissolution(
     f_bio = float(locked_ivivc.get("mean_F_bioavail", 0.85))
     levy_model_info = locked_ivivc.get("levy_reg")
     level_a_model_info = locked_ivivc.get("level_a_reg")
+    resp_mode = normalize_ivivc_response_mode(locked_ivivc.get("ivivc_response_mode", "normalized_f_abs"))
+    use_tcutoff = bool(locked_ivivc.get("use_tcutoff", False))
+    tcutoff_h = float(locked_ivivc.get("tcutoff_h", 12.0))
 
-    # Bước 1: Tính %F_diss tại t_vitro tương ứng với từng mốc t_vivo_grid (hỗ trợ cả Levy Tuyến tính & Phi tuyến)
+    # Bước 1: Tính %F_diss tại t_vitro tương ứng với từng mốc t_vivo_grid (hỗ trợ Levy & T_cutoff)
+    t_vivo_for_map = np.minimum(t_vivo_grid, tcutoff_h) if (use_tcutoff and tcutoff_h > 0.0) else t_vivo_grid
     t_vitro_equiv = invert_levy_scaling(
-        t_vivo_vals=t_vivo_grid,
+        t_vivo_vals=t_vivo_for_map,
         levy_model_info=levy_model_info,
         use_levy_scaling=use_levy,
         fallback_a=a,
@@ -90,11 +98,15 @@ def predict_plasma_from_dissolution(
     )
 
     # Bước 3 & 4: Tính A_abs,pred(t) [mg] và đạo hàm tốc độ đầu vào R_in,pred(t) [mg/h]
-    a_abs_pred = float(dose_oral) * f_bio * (f_abs_pct / 100.0)
+    # Khi ở chế độ %F(t) (% Liều), f_abs_pct đã phản ánh % liều vào tuần hoàn chung (0..100*F_pred), không nhân lặp F_tb.
+    effective_f_bio = 1.0 if resp_mode == "dose_fraction_tcutoff" else float(f_bio)
+    a_abs_pred = float(dose_oral) * effective_f_bio * (f_abs_pct / 100.0)
     # Finite-volume rates conserve the absorbed amount exactly on the grid.
     # Each bin represents absorption during (t[i-1], t[i]].
     r_in_pred = np.zeros_like(a_abs_pred)
     r_in_pred[1:] = np.maximum(np.diff(a_abs_pred), 0.0) / dt_fine
+    if use_tcutoff and tcutoff_h > 0.0:
+        r_in_pred[t_vivo_grid > (tcutoff_h + 1e-9)] = 0.0
 
     # Bước 5: Tích phân chập số học với hàm đáp ứng xung đơn vị c_delta(t)
     uir_grid = evaluate_uir_from_locked_model(locked_uir_model, t_vivo_grid)
@@ -112,8 +124,9 @@ def predict_plasma_from_dissolution(
     a_abs_at_sample = np.interp(t_sample_eval, t_vivo_grid, a_abs_pred)
     r_in_at_sample = np.interp(t_sample_eval, t_vivo_grid, r_in_pred)
 
+    t_sample_for_map = np.minimum(t_sample_eval, tcutoff_h) if (use_tcutoff and tcutoff_h > 0.0) else t_sample_eval
     t_vitro_sample = invert_levy_scaling(
-        t_vivo_vals=t_sample_eval,
+        t_vivo_vals=t_sample_for_map,
         levy_model_info=levy_model_info,
         use_levy_scaling=use_levy,
         fallback_a=a,
@@ -140,6 +153,10 @@ def predict_plasma_from_dissolution(
         "R_in_grid": r_in_pred,
         "absorption_scheme": "zero_origin_finite_volume_v1",
         "initial_dissolution_pct": float(f_diss_grid[0]),
+        "ivivc_response_mode": resp_mode,
+        "use_tcutoff": use_tcutoff,
+        "tcutoff_h": tcutoff_h,
+        "F_predicted": float(a_abs_pred[-1] / float(dose_oral)) if float(dose_oral) > 0.0 else float(f_bio),
         "c_pred_grid": c_pred_grid,
         "t_sample": t_sample_eval,
         "c_pred_sample": c_pred_sample,

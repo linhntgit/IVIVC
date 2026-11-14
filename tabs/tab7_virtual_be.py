@@ -1386,12 +1386,21 @@ def render_tab7() -> None:
             locked_uir = st.session_state["locked_uir_model"]
             levy_eq = locked_ivivc.get("levy_reg", {}).get("formula_text", "")
             la_eq = locked_ivivc.get("level_a_reg", {}).get("formula_text", "")
+            if locked_ivivc.get("ivivc_response_mode", "normalized_f_abs") == "dose_fraction_tcutoff":
+                tc_part = (
+                    f", $T_{{\\text{{cutoff}}}} = {float(locked_ivivc.get('tcutoff_h', 12.0)):.2f}\\text{{ h}}$"
+                    if locked_ivivc.get("use_tcutoff", False)
+                    else ""
+                )
+                bio_vbe_txt = f"Chế độ `%F(t) (% Liều)`{tc_part}"
+            else:
+                bio_vbe_txt = f"$F_{{tb}} = {locked_ivivc['mean_F_bioavail']:.3f}$"
 
             st.info(
                 f"🔗 **Chuỗi Mô hình Đang Liên kết Thực tế (Provenance & Model Lineage):** \n"
                 f"- **Đáp ứng xung hệ thống (Phân hệ 1):** `{locked_uir['model_name']}` ($t_{{1/2}} = {app_chk['t_half_systemic_h']:.2f}\\text{{ h}}$, Washout tối thiểu khuyến nghị $\\ge {app_chk['min_washout_recommended_h']:.1f}\\text{{ h}}$) \n"
                 f"- **Phương trình Levy Plot (Phân hệ 4):** `{levy_eq}` \n"
-                f"- **Phương trình Tương quan Level A (Phân hệ 4):** `{la_eq}` ($F_{{tb}} = {locked_ivivc['mean_F_bioavail']:.3f}$) \n"
+                f"- **Phương trình Tương quan Level A (Phân hệ 4):** `{la_eq}` ({bio_vbe_txt}) \n"
                 f"- **Trạng thái Thẩm định Mô hình (Phân hệ 5):** `{app_chk['validation_status']}`"
             )
             for w_app in app_chk["warnings"]:

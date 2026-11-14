@@ -27,6 +27,7 @@ from components.tab4_help_content import (
 )
 from components.table_glossary import get_column_config, render_table_glossary_popover
 from core.ivivc import (
+    IVIVC_RESPONSE_MODES,
     LEVEL_A_MODEL_NAMES,
     LEVY_MODEL_NAMES,
     LEVEL_BC_MODEL_NAMES,
@@ -34,6 +35,7 @@ from core.ivivc import (
     build_level_b_correlation,
     build_level_c_correlations,
     build_level_d_correlation,
+    normalize_ivivc_response_mode,
 )
 from tabs.tab2_oral_deconv import ensure_tab2_calculated, DECONV_METHODS
 from tabs.tab3_dissolution import ensure_tab3_fitted
@@ -73,6 +75,10 @@ def compute_all_ivivc_levels() -> None:
     sel_levy_model = st.session_state.get("levy_scaling_model", LEVY_MODEL_NAMES[0])
     sel_lb_model = st.session_state.get("level_b_corr_model", LEVEL_BC_MODEL_NAMES[0])
     sel_lc_model = st.session_state.get("level_c_corr_model", LEVEL_BC_MODEL_NAMES[0])
+    resp_mode = normalize_ivivc_response_mode(st.session_state.get("ivivc_response_mode", "normalized_f_abs"))
+    use_tcutoff = bool(st.session_state.get("ivivc_use_tcutoff", False))
+    tcutoff_h = float(st.session_state.get("ivivc_tcutoff_h", 12.0))
+    auto_tcutoff = bool(st.session_state.get("ivivc_auto_tcutoff", True))
 
     level_a_res = build_levy_plot_and_level_a(
         selected_formulations=sel_forms,
@@ -81,7 +87,13 @@ def compute_all_ivivc_levels() -> None:
         use_levy_scaling=use_levy,
         selected_level_a_model=sel_la_model,
         selected_levy_model=sel_levy_model,
+        response_mode=resp_mode,
+        use_tcutoff=use_tcutoff,
+        tcutoff_h=tcutoff_h,
+        auto_tcutoff=auto_tcutoff,
     )
+    if use_tcutoff and auto_tcutoff:
+        st.session_state["ivivc_tcutoff_h"] = float(level_a_res.get("tcutoff_h", tcutoff_h))
     level_b_res = build_level_b_correlation(
         selected_formulations=sel_forms,
         diss_stage_by_form=diss_stage_by_form,
@@ -129,6 +141,13 @@ def compute_all_ivivc_levels() -> None:
         "level_a_intercept": level_a_res["level_a_intercept"],
         "level_a_R2": level_a_res["level_a_reg"]["R2"],
         "mean_F_bioavail": level_a_res["mean_F_bioavail"],
+        "ivivc_response_mode": level_a_res.get("ivivc_response_mode", "normalized_f_abs"),
+        "use_tcutoff": level_a_res.get("use_tcutoff", False),
+        "tcutoff_h": level_a_res.get("tcutoff_h", 12.0),
+        "auto_tcutoff": level_a_res.get("auto_tcutoff", True),
+        "estimated_tcutoff_h": level_a_res.get("estimated_tcutoff_h", 12.0),
+        "f_bio_by_form": level_a_res.get("f_bio_by_form", {}),
+        "f_bio_spread": level_a_res.get("f_bio_spread", 0.0),
     }
 
 
@@ -213,7 +232,130 @@ def render_tab4() -> None:
                 st.session_state["tab6_safe_space_stage"] = None
                 st.toast("Đã cập nhật cả 4 mức IVIVC (Tuyến tính & Phi tuyến) và khóa mô hình Level A cho Phân hệ 5 & Phân hệ 6!", icon="✅")
 
+        la_preview = st.session_state["ivivc_stage"]["level_a"]
+        cur_mode = normalize_ivivc_response_mode(st.session_state.get("ivivc_response_mode", "normalized_f_abs"))
+        cur_use_tc = bool(st.session_state.get("ivivc_use_tcutoff", False))
+        cur_auto_tc = bool(st.session_state.get("ivivc_auto_tcutoff", True))
+        cur_tc_h = float(st.session_state.get("ivivc_tcutoff_h", 12.0))
+        f_spread_preview = float(la_preview.get("f_bio_spread", 0.0))
+        est_tc_preview = float(la_preview.get("estimated_tcutoff_h", 12.0))
+
+        with st.expander(
+            "🧭 Tùy chọn Biến đáp ứng In Vivo (%F_abs chuẩn hóa vs. %F(t) theo liều) & Giới hạn hấp thu T_cutoff",
+            expanded=(cur_mode == "dose_fraction_tcutoff" or f_spread_preview >= 0.12),
+        ):
+            mode_opts = ["normalized_f_abs", "dose_fraction_tcutoff"]
+            sel_mode = st.radio(
+                "Chế độ Biến đáp ứng In Vivo để thiết lập Level A:",
+                options=mode_opts,
+                index=mode_opts.index(cur_mode) if cur_mode in mode_opts else 0,
+                format_func=lambda k: IVIVC_RESPONSE_MODES[k],
+                key="ui_tab4_response_mode",
+                help=(
+                    "Chọn chế độ chuẩn hóa %F_abs(t) (0–100%) + F_tb khi các công thức có sinh khả dụng tương đương nhau, "
+                    "hoặc chọn %F(t) (% Liều) + T_cutoff khi F thay đổi có quy luật theo tốc độ giải phóng."
+                ),
+            )
+            mode_changed = sel_mode != cur_mode
+            if mode_changed:
+                cur_mode = sel_mode
+                cur_use_tc = sel_mode == "dose_fraction_tcutoff"
+                cur_auto_tc = True if sel_mode == "dose_fraction_tcutoff" else cur_auto_tc
+                st.session_state["ivivc_response_mode"] = cur_mode
+                st.session_state["ivivc_use_tcutoff"] = cur_use_tc
+                st.session_state["ivivc_auto_tcutoff"] = cur_auto_tc
+                st.session_state.pop("ui_tab4_use_tcutoff", None)
+                st.session_state.pop("ui_tab4_auto_tcutoff", None)
+                st.session_state.pop("ui_tab4_tcutoff_h", None)
+
+            tc1, tc2, tc3 = st.columns([1.25, 1.15, 1.1], vertical_alignment="bottom")
+            with tc1:
+                sel_use_tc = st.checkbox(
+                    r"Áp dụng giới hạn thời gian hấp thu tiêu hóa $T_{\text{cutoff}}$",
+                    value=cur_use_tc,
+                    key="ui_tab4_use_tcutoff",
+                    help=r"Sau mốc $T_{\text{cutoff}}$ (giờ), thuốc di chuyển khỏi vùng hấp thu hiệu quả nên lượng hấp thu không tăng thêm ($R_{\text{in,pred}}(t)=0$ với $t > T_{\text{cutoff}}$).",
+                )
+            with tc2:
+                sel_auto_tc = st.checkbox(
+                    r"Tự động tối ưu $T_{\text{cutoff}}$ từ dữ liệu hiệu chuẩn",
+                    value=cur_auto_tc,
+                    disabled=not sel_use_tc,
+                    key="ui_tab4_auto_tcutoff",
+                    help=r"Quét lưới [3.0 – 24.0 h] tìm $T_{\text{cutoff}}$ làm sai số điểm–điểm Level A thấp nhất.",
+                )
+            with tc3:
+                if sel_auto_tc:
+                    st.metric(
+                        r"Gợi ý / T_cutoff Tối ưu",
+                        f"{est_tc_preview:.2f} h",
+                        "Đang áp dụng" if sel_use_tc else "Chưa bật cắt T_cutoff",
+                    )
+                    sel_tc_h = cur_tc_h
+                else:
+                    sel_tc_h = st.number_input(
+                        r"Nhập thủ công $T_{\text{cutoff}}$ (h):",
+                        min_value=1.0,
+                        max_value=36.0,
+                        value=cur_tc_h,
+                        step=0.25,
+                        disabled=not sel_use_tc,
+                        key="ui_tab4_tcutoff_h",
+                        help="Thời gian chuyển vận / cửa sổ hấp thu hiệu quả trong ống tiêu hóa (giờ).",
+                    )
+
+            tc_changed = (not mode_changed) and (
+                (bool(sel_use_tc) != cur_use_tc)
+                or (bool(sel_auto_tc) != cur_auto_tc)
+                or (not sel_auto_tc and abs(float(sel_tc_h) - cur_tc_h) > 1e-6)
+            )
+            if tc_changed:
+                if bool(sel_auto_tc) != cur_auto_tc:
+                    st.session_state.pop("ui_tab4_tcutoff_h", None)
+                st.session_state["ivivc_use_tcutoff"] = bool(sel_use_tc)
+                st.session_state["ivivc_auto_tcutoff"] = bool(sel_auto_tc)
+                if not sel_auto_tc:
+                    st.session_state["ivivc_tcutoff_h"] = float(sel_tc_h)
+
+            if mode_changed or tc_changed:
+                compute_all_ivivc_levels()
+                st.session_state["validation_internal_stage"] = None
+                st.session_state["validation_external_stage"] = None
+                st.session_state["tab6_single_dose_stage"] = None
+                st.session_state["tab6_multi_dose_stage"] = None
+                st.session_state["tab6_safe_space_stage"] = None
+                st.rerun()
+
     ivivc_stage = st.session_state["ivivc_stage"]
+    la_hdr_info = ivivc_stage["level_a"]
+    f_bio_map = la_hdr_info.get("f_bio_by_form", {})
+    f_spread = float(la_hdr_info.get("f_bio_spread", 0.0))
+    active_resp_mode = la_hdr_info.get("ivivc_response_mode", "normalized_f_abs")
+    if f_bio_map:
+        f_summary_str = " | ".join(f"**{fn}**: $F = {fv:.3f}$" for fn, fv in f_bio_map.items())
+        st.caption(
+            f"📌 **Sinh khả dụng tuyệt đối ước lượng từng công thức (Phân hệ 2):** {f_summary_str} "
+            f"(Biên độ chênh lệch $\\Delta F = {f_spread * 100:.1f}\\%$)."
+        )
+    if f_spread >= 0.12 and active_resp_mode == "normalized_f_abs":
+        st.warning(
+            f"⚠️ **Cảnh báo Sinh dược học ($\\Delta F = {f_spread * 100:.1f}\\%$ giữa các công thức hiệu chuẩn):** "
+            "Sinh khả dụng tuyệt đối $F$ khác biệt rõ rệt theo tốc độ nhả (ví dụ công thức chậm có $F$ thấp hơn đáng kể). "
+            "Nếu dùng chế độ mặc định chuẩn hóa `%F_abs(t)` + chung $F_{\\text{tb}}$, mô hình sẽ ước lượng dư hoặc hụt $AUC$ ở Phân hệ 5–7. "
+            f"**Khuyến nghị:** mở mục tùy chọn phía trên và chuyển sang chế độ **`Theo % Liều hấp thu %F(t) + T_cutoff`** "
+            f"(hệ thống gợi ý tối ưu $T_{{\\text{{cutoff}}}} \\approx {la_hdr_info.get('estimated_tcutoff_h', 12.0):.2f}\\text{{ h}}$)."
+        )
+    elif active_resp_mode == "dose_fraction_tcutoff":
+        tc_txt = (
+            f"kèm giới hạn cửa sổ hấp thu $T_{{\\text{{cutoff}}}} = {la_hdr_info.get('tcutoff_h', 12.0):.2f}\\text{{ h}}$"
+            if la_hdr_info.get("use_tcutoff", False)
+            else "chưa bật cắt $T_{\\text{cutoff}}$"
+        )
+        st.success(
+            f"🧭 **Đang kích hoạt Chế độ `%F(t) (% Liều)`** ({tc_txt}): "
+            "phương trình Level A liên hệ trực tiếp `%F(t)` (% Liều hấp thu) theo `%F_diss`, nên Phân hệ 5–7 sẽ dùng trực tiếp "
+            "`%F,pred(t)` mà **không** nhân lặp lại hệ số trung bình $F_{\\text{tb}}$."
+        )
     palette = ["#2563eb", "#059669", "#d97706", "#7c3aed", "#dc2626", "#0891b2", "#be185d"]
 
     sub_a, sub_b, sub_c, sub_d = st.tabs(
@@ -317,12 +459,23 @@ def render_tab4() -> None:
 
         # Hiển thị công thức toán học của Levy Plot & Level A đang khóa
         f_col1, f_col2 = st.columns(2)
+        is_dose_mode = la.get("ivivc_response_mode") == "dose_fraction_tcutoff"
+        y_var_tex = r"\%F" if is_dose_mode else r"\%F_{abs}"
         with f_col1:
             st.markdown("**1. Phương trình Đồng bộ Thang thời gian (Levy Plot):**")
-            st.latex(levy_reg.get("formula_latex", rf"t_{{vivo}} = {la['levy_raw_a']:.3f} + {la['levy_raw_b']:.3f} \cdot t_{{vitro}}") + rf" \quad (R^2 = {levy_reg['R2']:.4f})")
+            tc_suffix = (
+                rf" \quad (T_{{cutoff}} = {la.get('tcutoff_h', 12.0):.2f}\text{{ h}})"
+                if la.get("use_tcutoff", False)
+                else ""
+            )
+            st.latex(levy_reg.get("formula_latex", rf"t_{{vivo}} = {la['levy_raw_a']:.3f} + {la['levy_raw_b']:.3f} \cdot t_{{vitro}}") + rf" \quad (R^2 = {levy_reg['R2']:.4f})" + tc_suffix)
         with f_col2:
-            st.markdown(f"**2. Phương trình Tương quan Level A ({la['selected_level_a_model'].split('(')[0].strip()}):**")
-            st.latex(reg_a.get("formula_latex", rf"\%F_{{abs}} = {la['level_a_slope']:.4f} \cdot \%F_{{diss}} + {la['level_a_intercept']:.3f}") + rf" \quad (R^2 = {reg_a['R2']:.4f})")
+            mode_badge = "theo % Liều" if is_dose_mode else "chuẩn hóa"
+            st.markdown(f"**2. Phương trình Tương quan Level A — {mode_badge} ({la['selected_level_a_model'].split('(')[0].strip()}):**")
+            la_latex = reg_a.get("formula_latex", rf"{y_var_tex} = {la['level_a_slope']:.4f} \cdot \%F_{{diss}} + {la['level_a_intercept']:.3f}")
+            if is_dose_mode:
+                la_latex = la_latex.replace(r"\%F_{abs}", r"\%F")
+            st.latex(la_latex + rf" \quad (R^2 = {reg_a['R2']:.4f})")
 
         # Đồ thị đôi: Levy Plot + Level A Correlation + Residual Plot
         fig_a = make_subplots(
@@ -364,6 +517,17 @@ def render_tab4() -> None:
                 row=1,
                 col=1,
             )
+            if la.get("use_tcutoff", False):
+                tc_val = float(la.get("tcutoff_h", 12.0))
+                fig_a.add_hline(
+                    y=tc_val,
+                    line_dash="dot",
+                    line_color="#ea580c",
+                    annotation_text=f"T_cutoff = {tc_val:.2f} h",
+                    annotation_position="top left",
+                    row=1,
+                    col=1,
+                )
 
         # Subplot 2: Level A Point-to-Point + 95% CI + Optional Nonlinear Curves
         if not level_a_df.empty:
@@ -451,10 +615,11 @@ def render_tab4() -> None:
             )
             fig_a.add_hline(y=0.0, line_dash="dash", line_color="#475569", row=1, col=3)
 
+        y_title_la = "% Hấp thu theo Liều (%F(t))" if la.get("ivivc_response_mode") == "dose_fraction_tcutoff" else "% Hấp thu (%F<sub>abs</sub>)"
         fig_a.update_xaxes(title_text="t<sub>vitro</sub> (h)", row=1, col=1)
         fig_a.update_yaxes(title_text="t<sub>vivo</sub> (h)", row=1, col=1)
         fig_a.update_xaxes(title_text="% Hòa tan (%F<sub>diss</sub>)", row=1, col=2)
-        fig_a.update_yaxes(title_text="% Hấp thu (%F<sub>abs</sub>)", row=1, col=2)
+        fig_a.update_yaxes(title_text=y_title_la, row=1, col=2)
         fig_a.update_xaxes(title_text="% Hòa tan (%F<sub>diss</sub>)", row=1, col=3)
         fig_a.update_yaxes(title_text="Phần dư (%)", row=1, col=3)
         fig_h = 500 if show_all_la_curves else 430

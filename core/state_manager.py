@@ -132,6 +132,10 @@ def init_session_state() -> None:
         ],
         "ivivc_deconv_source": "Loo-Riegelman (2 ngăn - Proost 1985)",
         "ivivc_use_levy_scaling": True,
+        "ivivc_response_mode": "normalized_f_abs",
+        "ivivc_use_tcutoff": False,
+        "ivivc_tcutoff_h": 12.0,
+        "ivivc_auto_tcutoff": True,
         "levy_scaling_model": "Tuyến tính (Linear: t_vivo = a + b·t_vitro)",
         "level_a_corr_model": "Tuyến tính (Linear: Y = β0 + β1·X)",
         "level_b_corr_model": "Tuyến tính (Linear: Y = β0 + β1·X)",
@@ -272,6 +276,10 @@ def reset_all_to_demo() -> None:
         "Công thức B (Trung bình)",
         "Công thức C (Nhanh)",
     ]
+    st.session_state["ivivc_response_mode"] = "normalized_f_abs"
+    st.session_state["ivivc_use_tcutoff"] = False
+    st.session_state["ivivc_tcutoff_h"] = 12.0
+    st.session_state["ivivc_auto_tcutoff"] = True
     ext_data = get_demo_external_validation_data()
     st.session_state["df_ext_diss_dict"] = ext_data["df_ext_diss_dict"]
     st.session_state["df_ext_plasma_dict"] = ext_data["df_ext_plasma_dict"]
@@ -458,6 +466,10 @@ EXPORTABLE_KEYS = [
     "ivivc_selected_formulations",
     "ivivc_deconv_source",
     "ivivc_use_levy_scaling",
+    "ivivc_response_mode",
+    "ivivc_use_tcutoff",
+    "ivivc_tcutoff_h",
+    "ivivc_auto_tcutoff",
     "levy_scaling_model",
     "level_a_corr_model",
     "level_b_corr_model",
@@ -586,6 +598,9 @@ def export_project_json() -> str:
             "level_a_slope": ivm.get("level_a_slope"),
             "level_a_intercept": ivm.get("level_a_intercept"),
             "mean_F_bioavail": ivm.get("mean_F_bioavail"),
+            "ivivc_response_mode": ivm.get("ivivc_response_mode", "normalized_f_abs"),
+            "use_tcutoff": ivm.get("use_tcutoff", False),
+            "tcutoff_h": ivm.get("tcutoff_h", 12.0),
         }
     return json.dumps(payload, ensure_ascii=False, indent=2)
 

@@ -46,6 +46,19 @@ LEVEL_BC_MODEL_NAMES = [
     "Đa thức Bậc 2 (Quadratic: Y = β0 + β1·X + β2·X²)",
 ]
 
+IVIVC_RESPONSE_MODES: Dict[str, str] = {
+    "normalized_f_abs": "Chuẩn hóa %F_abs(t) (0–100%) + F_tb trung bình (Chuẩn mặc định khi F tương đương)",
+    "dose_fraction_tcutoff": "Theo % Liều hấp thu %F(t) + Giới hạn thời gian hấp thu T_cutoff (Khi F phụ thuộc tốc độ nhả)",
+}
+
+
+def normalize_ivivc_response_mode(mode_val: Any) -> str:
+    """Chuẩn hóa mã hoặc nhãn hiển thị của chế độ biến đáp ứng In Vivo."""
+    s = str(mode_val or "").strip()
+    if s == "dose_fraction_tcutoff" or "T_cutoff" in s or "%F(t)" in s:
+        return "dose_fraction_tcutoff"
+    return "normalized_f_abs"
+
 
 def linear_regression_with_ci(x: np.ndarray, y: np.ndarray, confidence: float = 0.95) -> Dict[str, Any]:
     """
@@ -870,6 +883,113 @@ def _create_models_comparison_df(models: Dict[str, Dict[str, Any]]) -> pd.DataFr
     return pd.DataFrame(rows)
 
 
+def _extract_deconv_profile_arrays(
+    dec_info: Dict[str, Any],
+    mode_code: str,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, float]:
+    """Trích xuất (t_vivo, f_target, f_norm, f_dose, F_estimated) từ kết quả giải chập Phân hệ 2."""
+    f_est = float(dec_info.get("F_estimated", dec_info.get("F_bioavail", 0.85)))
+    if "t" in dec_info and "pct_F_abs" in dec_info:
+        t_vivo_arr = np.asarray(dec_info["t"], dtype=float)
+        f_norm_arr = np.asarray(dec_info["pct_F_abs"], dtype=float)
+        if "pct_F" in dec_info:
+            f_dose_arr = np.asarray(dec_info["pct_F"], dtype=float)
+        else:
+            f_dose_arr = f_norm_arr * f_est
+    else:
+        dec_df = dec_info["table"]
+        t_vivo_arr = dec_df["Thời gian (h)"].to_numpy(dtype=float)
+        if "%F_abs(t) (Chuẩn hóa %)" in dec_df.columns:
+            f_norm_arr = dec_df["%F_abs(t) (Chuẩn hóa %)"].to_numpy(dtype=float)
+        else:
+            f_norm_arr = dec_df["% Hấp thu In Vivo (%F_abs)"].to_numpy(dtype=float)
+        if "%F(t) (% Liều)" in dec_df.columns:
+            f_dose_arr = dec_df["%F(t) (% Liều)"].to_numpy(dtype=float)
+        else:
+            f_dose_arr = f_norm_arr * f_est
+    f_target_arr = f_dose_arr if mode_code == "dose_fraction_tcutoff" else f_norm_arr
+    return t_vivo_arr, f_target_arr, f_norm_arr, f_dose_arr, f_est
+
+
+def estimate_optimal_tcutoff(
+    selected_formulations: List[str],
+    deconv_by_form: Dict[str, Dict[str, Any]],
+    diss_models_by_form: Dict[str, Dict[str, Any]],
+    levy_reg: Dict[str, Any],
+    use_levy_scaling: bool,
+    a_shift: float,
+    b_scale: float,
+    selected_level_a_model: str = LEVEL_A_MODEL_NAMES[0],
+    response_mode: str = "dose_fraction_tcutoff",
+) -> float:
+    """
+    Ước lượng thời gian giới hạn hấp thu tiêu hóa tối ưu T_cutoff (h) bằng tìm kiếm lưới [3.0, 24.0] h
+    nhằm cực tiểu hóa tổng bình phương sai số điểm-điểm Level A khi F phụ thuộc tốc độ nhả.
+    """
+    mode_code = normalize_ivivc_response_mode(response_mode)
+    form_profiles: List[tuple[np.ndarray, np.ndarray, Dict[str, Any]]] = []
+    for form_name in selected_formulations:
+        if form_name not in deconv_by_form or form_name not in diss_models_by_form:
+            continue
+        t_vivo_arr, f_target_arr, _, _, _ = _extract_deconv_profile_arrays(deconv_by_form[form_name], mode_code)
+        mask = (t_vivo_arr > 0.0) & (t_vivo_arr <= 24.0) & np.isfinite(t_vivo_arr) & np.isfinite(f_target_arr)
+        if np.any(mask):
+            form_profiles.append((t_vivo_arr[mask], f_target_arr[mask], diss_models_by_form[form_name]))
+
+    if len(form_profiles) < 2:
+        return 12.0
+
+    use_quad = "Đa thức Bậc 2" in str(selected_level_a_model)
+    candidates = np.linspace(3.0, 24.0, 85)
+    scores: List[tuple[float, float]] = []
+
+    for t_cut in candidates:
+        x_chunks = []
+        y_chunks = []
+        term_pairs = []
+        for t_arr, y_arr, diss_m in form_profiles:
+            t_eff = np.minimum(t_arr, float(t_cut))
+            t_vit = invert_levy_scaling(
+                t_vivo_vals=t_eff,
+                levy_model_info=levy_reg,
+                use_levy_scaling=use_levy_scaling,
+                fallback_a=a_shift,
+                fallback_b=b_scale,
+            )
+            x_diss = evaluate_dissolution_model(diss_m, t_vit)
+            x_chunks.append(x_diss)
+            y_chunks.append(y_arr)
+            term_pairs.append((float(y_arr[-1]), float(x_diss[-1])))
+
+        x_all = np.concatenate(x_chunks)
+        y_all = np.concatenate(y_chunks)
+        if len(x_all) < 3 or np.allclose(x_all, x_all[0]):
+            continue
+
+        deg = 2 if (use_quad and len(np.unique(x_all)) >= 4) else 1
+        try:
+            coefs = np.polyfit(x_all, y_all, deg)
+            y_hat = np.polyval(coefs, x_all)
+        except Exception:
+            continue
+
+        if deg == 1 and coefs[0] <= 0.0:
+            continue
+        sse_points = float(np.sum((y_all - y_hat) ** 2))
+        sse_term = 0.0
+        for y_term, x_term in term_pairs:
+            y_term_hat = float(np.polyval(coefs, x_term))
+            sse_term += 2.0 * ((y_term - y_term_hat) ** 2)
+        scores.append((float(t_cut), sse_points + sse_term))
+
+    if not scores:
+        return 12.0
+
+    min_sse = min(s for _, s in scores)
+    tied = [tc for tc, s in scores if s <= min_sse * 1.002 + 1e-9]
+    return float(max(tied))
+
+
 def build_levy_plot_and_level_a(
     selected_formulations: List[str],
     deconv_by_form: Dict[str, Dict[str, Any]],
@@ -877,13 +997,23 @@ def build_levy_plot_and_level_a(
     use_levy_scaling: bool = True,
     selected_level_a_model: str = LEVEL_A_MODEL_NAMES[0],
     selected_levy_model: str = LEVY_MODEL_NAMES[0],
+    response_mode: str = "normalized_f_abs",
+    use_tcutoff: bool = False,
+    tcutoff_h: float = 12.0,
+    auto_tcutoff: bool = True,
 ) -> Dict[str, Any]:
     """
     Thiết lập Đồ thị Levy (Levy Plot) và Mô hình Tương quan Điểm - Điểm Mức A (Level A Correlation)
     hỗ trợ đầy đủ Hồi quy Tuyến tính (Linear) và 6 dạng Phương trình Phi tuyến (Đa thức Bậc 2/3,
-    Lũy thừa Power, Bão hòa Michaelis-Menten, Tiệm cận Mũ, Sigmoid / Hill).
+    Lũy thừa Power, Bão hòa Michaelis-Menten, Tiệm cận Mũ, Sigmoid / Hill), cùng hai chế độ biến
+    đáp ứng: chuẩn hóa %F_abs(t) (0–100%) + F_tb hoặc %F(t) (% Liều) + T_cutoff.
     """
-    percent_Targets = [10, 20, 30, 40, 50, 60, 70, 80, 90]
+    mode_code = normalize_ivivc_response_mode(response_mode)
+    percent_Targets = (
+        [5, 10, 15, 20, 30, 40, 50, 60, 70, 80, 90]
+        if mode_code == "dose_fraction_tcutoff"
+        else [10, 20, 30, 40, 50, 60, 70, 80, 90]
+    )
     levy_rows = []
 
     for form_name in selected_formulations:
@@ -892,18 +1022,13 @@ def build_levy_plot_and_level_a(
         dec_info = deconv_by_form[form_name]
         diss_m = diss_models_by_form[form_name]
 
-        if "t" in dec_info and "pct_F_abs" in dec_info:
-            t_vivo_arr = np.asarray(dec_info["t"], dtype=float)
-            f_abs_arr = np.asarray(dec_info["pct_F_abs"], dtype=float)
-        else:
-            dec_df = dec_info["table"]
-            t_vivo_arr = dec_df["Thời gian (h)"].to_numpy(dtype=float)
-            f_abs_arr = dec_df["% Hấp thu In Vivo (%F_abs)"].to_numpy(dtype=float)
-        f_abs_mono = np.maximum.accumulate(np.clip(f_abs_arr, 0.0, 100.0))
+        t_vivo_arr, f_target_arr, _, _, _ = _extract_deconv_profile_arrays(dec_info, mode_code)
+        f_abs_mono = np.maximum.accumulate(np.clip(f_target_arr, 0.0, 100.0))
+        max_quantile_limit = 0.92 * float(np.max(f_abs_mono)) if mode_code == "dose_fraction_tcutoff" else 100.0
 
         observed_times = np.asarray(diss_m.get("t_obs", []), dtype=float)
         for pct in percent_Targets:
-            if np.max(f_abs_mono) < pct:
+            if np.max(f_abs_mono) < pct or pct > max_quantile_limit:
                 continue
             f_unique, idx_u = np.unique(f_abs_mono, return_index=True)
             t_unique = t_vivo_arr[idx_u]
@@ -948,34 +1073,49 @@ def build_levy_plot_and_level_a(
         levy_reg = levy_models[active_levy_name]
         a_shift, b_scale = 0.0, 1.0
 
+    # --- Ước lượng hoặc áp dụng giới hạn thời gian hấp thu tiêu hóa T_cutoff ---
+    estimated_tcutoff_h = estimate_optimal_tcutoff(
+        selected_formulations=selected_formulations,
+        deconv_by_form=deconv_by_form,
+        diss_models_by_form=diss_models_by_form,
+        levy_reg=levy_reg,
+        use_levy_scaling=use_levy_scaling,
+        a_shift=a_shift,
+        b_scale=b_scale,
+        selected_level_a_model=selected_level_a_model,
+        response_mode="dose_fraction_tcutoff",
+    )
+    effective_tcutoff_h = float(estimated_tcutoff_h) if (use_tcutoff and auto_tcutoff) else float(tcutoff_h)
+
     # --- Bước 2: Xây dựng bảng Điểm - Điểm Mức A (Point-to-Point Level A) ---
     point_rows = []
-    f_bio_list = []
+    f_bio_list: List[float] = []
+    f_bio_by_form: Dict[str, float] = {}
 
     for form_name in selected_formulations:
         if form_name not in deconv_by_form or form_name not in diss_models_by_form:
             continue
         dec_info = deconv_by_form[form_name]
-        f_bio_list.append(float(dec_info.get("F_estimated", dec_info.get("F_bioavail", 0.85))))
         diss_m = diss_models_by_form[form_name]
 
-        if "t" in dec_info and "pct_F_abs" in dec_info:
-            t_vivo_arr = np.asarray(dec_info["t"], dtype=float)
-            f_abs_arr = np.asarray(dec_info["pct_F_abs"], dtype=float)
-        else:
-            dec_df = dec_info["table"]
-            t_vivo_arr = dec_df["Thời gian (h)"].to_numpy(dtype=float)
-            f_abs_arr = dec_df["% Hấp thu In Vivo (%F_abs)"].to_numpy(dtype=float)
+        t_vivo_arr, f_target_arr, _, _, f_est = _extract_deconv_profile_arrays(dec_info, mode_code)
+        f_bio_list.append(f_est)
+        f_bio_by_form[form_name] = f_est
 
+        t_vivo_for_map = (
+            np.minimum(t_vivo_arr, effective_tcutoff_h)
+            if (use_tcutoff and effective_tcutoff_h > 0.0)
+            else t_vivo_arr
+        )
         t_vitro_scaled_arr = invert_levy_scaling(
-            t_vivo_vals=t_vivo_arr,
+            t_vivo_vals=t_vivo_for_map,
             levy_model_info=levy_reg,
             use_levy_scaling=use_levy_scaling,
             fallback_a=a_shift,
             fallback_b=b_scale,
         )
 
-        for t_vivo, f_abs, t_vitro_scaled in zip(t_vivo_arr, f_abs_arr, t_vitro_scaled_arr):
+        for t_vivo, f_abs, t_vitro_scaled in zip(t_vivo_arr, f_target_arr, t_vitro_scaled_arr):
             if t_vivo <= 0.0 or t_vivo > 24.0:
                 continue
             f_diss_scaled = float(evaluate_dissolution_model(diss_m, np.array([t_vitro_scaled]))[0])
@@ -1012,6 +1152,7 @@ def build_levy_plot_and_level_a(
         level_a_reg = level_a_models[active_model_name]
 
     mean_f_bio = float(np.mean(f_bio_list)) if f_bio_list else 0.85
+    f_bio_spread = float(max(f_bio_list) - min(f_bio_list)) if len(f_bio_list) >= 2 else 0.0
 
     return {
         "levy_df": levy_df,
@@ -1033,6 +1174,13 @@ def build_levy_plot_and_level_a(
         "level_a_slope": float(level_a_reg["slope"]),
         "level_a_intercept": float(level_a_reg["intercept"]),
         "mean_F_bioavail": mean_f_bio,
+        "ivivc_response_mode": mode_code,
+        "use_tcutoff": bool(use_tcutoff),
+        "tcutoff_h": float(effective_tcutoff_h if use_tcutoff else tcutoff_h),
+        "auto_tcutoff": bool(auto_tcutoff),
+        "estimated_tcutoff_h": float(estimated_tcutoff_h),
+        "f_bio_by_form": f_bio_by_form,
+        "f_bio_spread": f_bio_spread,
     }
 
 

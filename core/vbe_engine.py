@@ -18,7 +18,11 @@ from scipy import stats
 from scipy.optimize import least_squares
 from scipy.integrate import quad
 
-from core.ivivc import physical_absorption_fraction, invert_levy_scaling
+from core.ivivc import (
+    physical_absorption_fraction,
+    invert_levy_scaling,
+    normalize_ivivc_response_mode,
+)
 
 
 REQUIRED_SUMMARY_COLS = [
@@ -1391,6 +1395,9 @@ def simulate_vbe_trials_with_ivivc(
     level_a_model_info = locked_ivivc.get("level_a_reg")
     slope_base = float(locked_ivivc.get("level_a_slope", 1.0))
     intercept_base = float(locked_ivivc.get("level_a_intercept", 0.0))
+    resp_mode = normalize_ivivc_response_mode(locked_ivivc.get("ivivc_response_mode", "normalized_f_abs"))
+    use_tcutoff = bool(locked_ivivc.get("use_tcutoff", False))
+    tcutoff_h = float(locked_ivivc.get("tcutoff_h", 12.0))
 
     # Độ biến thiên hòa tan trung bình của R và T từ dữ liệu thực nghiệm (t > 0)
     df_pos = df_clean[df_clean["Time_h"] > 0.0]
@@ -1417,9 +1424,10 @@ def simulate_vbe_trials_with_ivivc(
 
     sigma_res_err = max(float(residual_error_cv_pct), 0.0) / 100.0
 
-    # Lưới t_vitro cơ sở từ Levy Plot
+    # Lưới t_vitro cơ sở từ Levy Plot (áp dụng giới hạn T_cutoff nếu bật)
+    t_vivo_for_map = np.minimum(t_vivo_grid, tcutoff_h) if (use_tcutoff and tcutoff_h > 0.0) else t_vivo_grid
     t_vitro_base_grid = invert_levy_scaling(
-        t_vivo_vals=t_vivo_grid,
+        t_vivo_vals=t_vivo_for_map,
         levy_model_info=levy_model_info,
         use_levy_scaling=use_levy,
         fallback_a=a_base,
@@ -1513,16 +1521,22 @@ def simulate_vbe_trials_with_ivivc(
             )
 
             # Sinh khả dụng cá thể F_ik (đảm bảo nằm trong khoảng sinh lý (0.01, 0.995])
-            f_ik = float(
-                np.clip(
-                    f_bio_pop * subj_effects[s_id]["f_bsv"] * np.exp(kappa_f),
-                    0.02,
-                    0.995,
+            if resp_mode == "dose_fraction_tcutoff":
+                f_mult_ik = float(np.clip(subj_effects[s_id]["f_bsv"] * np.exp(kappa_f), 0.2, 3.0))
+                a_abs_i = float(dose_mg) * np.minimum(f_mult_ik * (f_abs_pct_i / 100.0), 0.995)
+            else:
+                f_ik = float(
+                    np.clip(
+                        f_bio_pop * subj_effects[s_id]["f_bsv"] * np.exp(kappa_f),
+                        0.02,
+                        0.995,
+                    )
                 )
-            )
-            a_abs_i = float(dose_mg) * f_ik * (f_abs_pct_i / 100.0)
+                a_abs_i = float(dose_mg) * f_ik * (f_abs_pct_i / 100.0)
             r_in_i = np.zeros_like(a_abs_i)
             r_in_i[1:] = np.maximum(np.diff(a_abs_i), 0.0) / dt_fine
+            if use_tcutoff and tcutoff_h > 0.0:
+                r_in_i[t_vivo_grid > (tcutoff_h + 1e-9)] = 0.0
 
             # 4. Tích phân chập với hàm đáp ứng xung cá thể c_delta,ik(t)
             cl_tot_factor = subj_effects[s_id]["cl_bsv"] * float(np.exp(np.clip(kappa_cl, -1.2, 1.2)))

@@ -1566,7 +1566,7 @@ def render_tab5_whitebox_contextual_guide(scope: str = "internal") -> None:
         st.markdown(
             r"""
 - **Kiểm tra đồng bộ Levy ($t_{\text{vivo}} \to t_{\text{vitro}}^*$):** Xác nhận tại $t_{\text{vivo}} = 0$, giá trị $\%F_{\text{diss}}$ quy đổi không bị nhảy vọt bất thường ($> 1\%$).
-- **Kiểm tra bảo toàn lượng nhập & phân biệt `%F_abs,pred` vs `A_abs,pred`:** Cột `%F_abs,pred(t_vivo) (%)` là phần trăm hấp thu **chuẩn hóa** (tiệm cận `100%`), còn `A_abs,pred(t) (mg)` và diện tích dưới đường cong tốc độ $R_{\text{in,pred}}(t)$ (mg/h) được nhân thêm sinh khả dụng tuyệt đối trung bình $F_{\text{tb}}$: $A_{\text{abs,pred}}(t) = \text{Dose} \times F_{\text{tb}} \times \%F_{\text{abs,pred}}(t) / 100$ (tiệm cận $\text{Dose} \times F_{\text{tb}}$).
+- **Kiểm tra bảo toàn lượng nhập & phân biệt `%F_abs,pred` vs `A_abs,pred`:** Ở chế độ mặc định (`%F_abs` chuẩn hóa), cột `%F_abs,pred(t_vivo) (%)` tiệm cận `100%` và `A_abs,pred(t) (mg)` nhân thêm sinh khả dụng trung bình $F_{\text{tb}}$: $A_{\text{abs,pred}}(t) = \text{Dose} \times F_{\text{tb}} \times \%F_{\text{abs,pred}}(t) / 100$. Nếu Phân hệ 4 đang bật chế độ **`%F(t) (% Liều) + T_cutoff`**, cột này biểu diễn trực tiếp `%F,pred(t)` (% Liều), $A_{\text{abs,pred}}(t) = \text{Dose} \times \%F_{\text{pred}}(t)/100$ (không nhân lặp $F_{\text{tb}}$) và tốc độ hấp thu $R_{\text{in,pred}}(t) = 0$ khi $t > T_{\text{cutoff}}$.
 - **Đối chiếu từng điểm $C_{\text{pred}}$ vs $C_{\text{obs}}$:** Nếu sai lệch tập trung quanh $T_{\max}$, kiểm tra lại Levy $(a, b)$ hoặc độ mịn $\lambda$ ở Phân hệ 2.
 """
         )
