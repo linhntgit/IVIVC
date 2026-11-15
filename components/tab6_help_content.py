@@ -756,8 +756,9 @@ TAB6_SELF_LEARNING_TOPICS: List[Dict[str, Any]] = [
         "level": "1. Cơ bản (Basic)",
         "title": "SL6-B1: Kiến trúc 3 Tầng Dự đoán Lâm sàng của Phân hệ 6 (Đơn liều → Đa liều → Safe Space)",
         "objectives": [
-            "Phân biệt mục đích của 3 chức năng con 6.1, 6.2 và 6.3.",
-            "Hiểu sự khác nhau giữa dự đoán tất định (Tab 6) và thử nghiệm VBE quần thể (Tab 7).",
+            "Phân biệt được mục đích phân tích và câu hỏi lâm sàng – sản xuất của 3 chức năng con trong Phân hệ 6 (6.1 Đơn liều, 6.2 Đa liều và 6.3 Safe Space).",
+            "So sánh được bản chất dự đoán tất định trên hàm UIR khóa tại Phân hệ 6 với mô phỏng quần thể ngẫu nhiên xét BSV/WSV tại Phân hệ 7.",
+            "Thực hiện được thao tác điều chỉnh hồ sơ hòa tan ở Mục 6.1 để quan sát sự cập nhật liên thông sang nồng độ đa liều `Cavg_last` và `%PTF` ở Mục 6.2.",
         ],
         "prerequisites": ["Hoàn thành khóa UIR (Tab 1) và IVIVC Level A (Tab 4)"],
         "theory": (
@@ -793,8 +794,10 @@ $$\text{Dissolution}(t) \xrightarrow{\text{6.1 Conv}} C_{\mathrm{single}}(t) \xr
         "level": "1. Cơ bản (Basic)",
         "title": "SL6-B2: Làm chủ 4 Thanh trượt Weibull (α, β, Fmax, Tlag) Trong Thiết kế Công thức",
         "objectives": [
-            "Nhận biết đúng quy ước tham số hóa Weibull trong Tab 6 (α ở mẫu số, không phải Td^β).",
-            "Dự đoán trực giác ảnh hưởng của α, β, Tlag lên Cmax_pred và Tmax_pred.",
+            "Nhận diện được quy ước tham số hóa Weibull trong Phân hệ 6 với tham số tỷ lệ α nằm trực tiếp dưới mẫu số và công thức t_63.2% = T_lag + α^(1/β).",
+            "Tính toán được thời điểm giải phóng đạt 63.2% của Fmax từ các giá trị α, β và T_lag cho trước.",
+            "Phân tích được ảnh hưởng riêng rẽ của các tham số α, β và T_lag lên hình thái đường cong hòa tan (bùng nổ pha đầu so với chữ S), Cmax,pred và Tmax,pred.",
+            "Sử dụng được các thanh trượt Weibull tại Mục 6.1 để thiết kế và quan sát sự chuyển dịch đường cong từ dạng bùng nổ (β < 1) sang dạng chữ S (β > 1).",
         ],
         "prerequisites": ["SL6-B1"],
         "theory": (
@@ -830,8 +833,10 @@ $$F_{\mathrm{diss}}(t) = F_{\max}\!\left[1 - \exp\!\left(-\frac{(t - T_{\mathrm{
         "level": "1. Cơ bản (Basic)",
         "title": "SL6-B3: Đọc Hiểu Chỉ số Đa liều (Cavg_last, %PTF) & Cửa sổ Trị liệu (MEC / MTC)",
         "objectives": [
-            "Hiểu khái niệm Nồng độ trung bình (Cavg_last) và Dao động Đỉnh–Đáy (%PTF).",
-            "Biết cách dùng Liều nạp (D_load) để không bị trễ hiệu quả ở chu kỳ đầu.",
+            "Giải thích được ý nghĩa lâm sàng và công thức tính nồng độ trung bình chu kỳ cuối C_avg,last và biên độ dao động đỉnh–đáy %PTF trong mô phỏng đa liều.",
+            "Đánh giá được tính an toàn và hiệu quả của chế độ liều (D_m, τ) bằng cách đối chiếu đường cong nồng độ đa liều với ngưỡng MEC và MTC tại Mục 6.2.",
+            "Phân tích được tác động của liều nạp D_load lên các chu kỳ đầu so với sự bất biến của trạng thái ổn định về sau (phụ thuộc D_m và τ).",
+            "Thực hiện được thao tác điều chỉnh liều nạp D_load tại Mục 6.2 để đưa nồng độ chu kỳ đầu tiệm cận vùng trạng thái ổn định.",
         ],
         "prerequisites": ["SL6-B1"],
         "theory": (
@@ -866,8 +871,10 @@ $$C_{\mathrm{avg,last}} = \frac{AUC_{\tau,\mathrm{last}}}{\tau} \quad ; \quad \%
         "level": "2. Trung cấp (Intermediate)",
         "title": "SL6-I1: Cơ chế Toán học Nguyên lý Chồng chất & Động học Flip-Flop trong ER",
         "objectives": [
-            "Chứng minh vì sao chồng chất yêu cầu tính chất Tuyến tính – Bất biến theo thời gian (LTI).",
-            "Giải thích hiện tượng thời gian đạt Steady State của viên ER dài hơn thuốc tiêm IV.",
+            "Diễn giải được công thức toán học của nguyên lý chồng chất đa liều, tỷ số tích lũy R_ac và các điều kiện tuyến tính bất biến theo thời gian (LTI) bắt buộc.",
+            "Giải thích được lý do thời gian đạt trạng thái ổn định của viên giải phóng kéo dài (ER) bị chi phối bởi tốc độ giải phóng kéo dài thay vì t_1/2 đường tiêm IV.",
+            "Xác định được các tình huống dược động học phi tuyến làm nguyên lý chồng chất tại Mục 6.2 mất hiệu lực.",
+            "So sánh được tốc độ hội tụ đến trạng thái ổn định trên đồ thị Mục 6.2 khi thay đổi khoảng đưa liều τ.",
         ],
         "prerequisites": ["SL6-B3"],
         "theory": (
@@ -902,8 +909,10 @@ $$C_{\mathrm{multi}}(t) = \sum_{i=0}^{N-1} D_i \, C_{\mathrm{norm}}(t - i\tau)\,
         "level": "2. Trung cấp (Intermediate)",
         "title": "SL6-I2: Phương pháp Thiết lập Safe Space (Biên 20% FDA 1997) & Tối ưu CRDS Không Đối xứng",
         "objectives": [
-            "Hiểu quy tắc `Diff <= 20%` giữa cận trên và cận dưới trong Mục 6.3.",
-            "Biết cách siết biên tại mốc thời gian nhạy và nới biên ở pha đuôi để tối đa hóa tỷ lệ xuất xưởng.",
+            "Giải thích được quy tắc xác định Không gian An toàn (Safe Space) theo ngưỡng chênh lệch tối đa 20% giữa biên Upper và biên Lower về Cmax và AUC theo FDA 1997.",
+            "Tính toán được các chỉ số Diff_Cmax(%) và Diff_AUC(%) từ giá trị dự đoán của Target, Upper và Lower tại Mục 6.3.",
+            "Phân tích được độ nhạy khác nhau của Cmax (chi phối bởi pha giải phóng đầu) và AUC (chi phối bởi tổng giải phóng cuối chu kỳ) đối với độ rộng biên hòa tan.",
+            "Thiết kế được bảng biên hòa tan không đối xứng trên `df_spec_limits` (siết hẹp mốc pha đầu, giữ rộng mốc pha đuôi) nhằm đưa cả Diff_Cmax và Diff_AUC về ≤ 20%.",
         ],
         "prerequisites": ["SL6-B1"],
         "theory": (
@@ -939,8 +948,9 @@ $$\mathrm{Diff}_{C_{\max}}(\%) = \frac{\left| C_{\max,\mathrm{Upper}} - C_{\max,
         "level": "2. Trung cấp (Intermediate)",
         "title": "SL6-I3: Kiểm soát Miền Hiệu chuẩn (`calibration_range`) & Nhận diện Nguy cơ Ngoại suy",
         "objectives": [
-            "Phân biệt hai khái niệm cốt lõi `validated` (Tab 5) và `evaluable` (Tab 4 calibration_range).",
-            "Xác định đúng khi nào một đường cong Weibull hay biên Spec đang rơi ra ngoài dữ liệu thực nghiệm.",
+            "Phân biệt được hai cổng kiểm soát độc lập trong Mục 6.3: cờ `validated` (kiểm định %PE từ Phân hệ 5) và cờ `evaluable` (kiểm soát miền hiệu chuẩn từ Phân hệ 4).",
+            "Giải thích được nguy cơ sai số ẩn và bỏ sót hiện tượng bùng phát liều (Dose Dumping) khi đường biên Upper/Lower hoặc hồ sơ Weibull vượt ra ngoài dải Slow–Fast.",
+            "Xác định được các mốc thời gian vi phạm phạm vi hiệu chuẩn trên thẻ cảnh báo của Mục 6.3 khi cờ `evaluable = False`.",
         ],
         "prerequisites": ["SL6-I2"],
         "theory": (
@@ -975,8 +985,9 @@ $$\forall t \in \mathcal{T}_{\mathrm{spec}}:\quad \min_j F_{\mathrm{diss},j}^{\m
         "level": "3. Nâng cao (Advanced)",
         "title": "SL6-A1: Khoảng Cách Giữa Biên 20% Tất định (Safe Space) và Xác suất Đạt BE Quần thể (80–125%)",
         "objectives": [
-            "Phân tích tại sao hai lô ở biên Upper và Lower cách nhau đúng 20% có thể đạt hay không đạt thử nghiệm BE 2 chiều.",
-            "Liên thông chiến lược thiết lập biên giữa Phân hệ 6 (CRDS) và Phân hệ 7 (VBE).",
+            "So sánh được bản chất tất định của tiêu chuẩn Safe Space 20% (Phân hệ 6) với tiêu chuẩn khoảng tin cậy 90% [80%–125%] phụ thuộc CV_intra và cỡ mẫu N trong thử nghiệm BE (Phân hệ 7).",
+            "Phân tích được lý do một biên hòa tan đạt Diff ≤ 20% ở Phân hệ 6 vẫn có thể không đạt tiêu chuẩn BE quần thể khi thuốc có biến thiên nội cá thể CV_intra cao hoặc cửa sổ trị liệu hẹp (NTI).",
+            "Kiểm chứng được mức độ an toàn lâm sàng thực tế của đường biên Upper/Lower từ Phân hệ 6 bằng cách đưa sang mô phỏng VBE tại Phân hệ 7 dưới các kịch bản CV_intra khác nhau.",
         ],
         "prerequisites": ["SL6-I2", "SL6-I3"],
         "theory": (
@@ -1012,8 +1023,9 @@ $$\text{Tab 6 (All-mean): } \left|\frac{\theta_U - \theta_L}{\theta_T}\right| \l
         "level": "3. Nâng cao (Advanced)",
         "title": "SL6-A2: Sai số Cắt Đuôi & Ngoại suy Thời gian Khi Mô phỏng Đa liều Chu kỳ Dài",
         "objectives": [
-            "Nhận diện tác động của phần đuôi nồng độ sau `t_end` đơn liều đến `Cavg_last` và `Rac` ở Mục 6.2.",
-            "Hiểu cơ chế nối đuôi hàm mũ (`k_tail`) trong `simulate_multiple_dose_superposition()`.",
+            "Giải thích được cơ chế nối đuôi hàm mũ với tốc độ k_tail trong hàm `simulate_multiple_dose_superposition()` khi thời gian mô phỏng đa liều vượt quá `t_end` của đơn liều.",
+            "Phân tích được sai lệch đánh giá thấp nồng độ trạng thái ổn định và tỷ số tích lũy R_ac nếu cắt cụt phần đuôi nồng độ về 0 sau `t_end`.",
+            "Đánh giá được mức độ hoàn tất hòa tan %F_diss(t_end) ở Mục 6.1 (khuyến nghị ≥ 85–90%) nhằm hạn chế phụ thuộc vào phép nối đuôi trước khi kết luận mô phỏng đa liều ở Mục 6.2.",
         ],
         "prerequisites": ["SL6-I1"],
         "theory": (
@@ -1543,7 +1555,10 @@ def render_tab6_section_questions_and_self_learning() -> None:
             continue
         is_target = bool(target_id and target_id == sl["id"])
         with st.expander(f"[{sl['level']}] {format_help_markdown(sl['title'])}", expanded=is_target):
-            st.markdown("**🎯 Mục tiêu học tập:** " + format_help_markdown(" • ".join(sl["objectives"])))
+            st.markdown("**🎯 Mục tiêu học tập:**")
+            st.markdown("Sau khi hoàn thành bài học này, người học có thể:")
+            for obj in sl["objectives"]:
+                st.markdown(f"- {format_help_markdown(obj)}")
             st.caption("**Kiến thức tiên quyết:** " + format_help_markdown(", ".join(sl["prerequisites"])))
             st.markdown(format_help_markdown(sl["theory"]))
             st.markdown(format_help_markdown(sl["equations"]))

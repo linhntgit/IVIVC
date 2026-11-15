@@ -800,8 +800,10 @@ TAB7_SELF_LEARNING_TOPICS: List[Dict[str, Any]] = [
         "level": "1. Cơ bản (Basic)",
         "title": "SL7-B1: Tổng quan Chuỗi 5 Bước End-to-End Virtual Bioequivalence (VBE)",
         "objectives": [
-            "Nắm vững mối liên kết dữ liệu qua cả 5 bước trong Phân hệ 7.",
-            "Phân biệt vai trò của dữ liệu hòa tan thực nghiệm (Bước 1) với mô hình IVIVC thượng lưu (Tab 1 & Tab 4).",
+            "Tóm tắt được luồng dữ liệu qua 5 bước liên hoàn của quy trình Tương đương Sinh học Ảo (VBE) tại Phân hệ 7.",
+            "Phân biệt được vai trò của dữ liệu hòa tan thực nghiệm R, T (Bước 1) với các mô hình UIR và IVIVC Level A đã khóa từ Phân hệ 1 và Phân hệ 4.",
+            "Giải thích được lý do vẫn có thể tiến hành mô phỏng VBE ở Bước 3–5 khi f2 < 50 ở Bước 1.2 để đánh giá rủi ro in vivo thực tế đối với chế phẩm giải phóng kéo dài.",
+            "Kiểm tra được trạng thái sẵn sàng của chuỗi 5 bước và nhãn cảnh báo `Exploratory VBE only` trên 4 thẻ chỉ số đầu Phân hệ 7.",
         ],
         "prerequisites": ["Hoàn thành Phân hệ 1, 4 và 5"],
         "theory": (
@@ -839,8 +841,10 @@ $$\text{In Vitro (R, T)} \xrightarrow{\text{Step 1}} \text{Kinetics + } f_2 \xri
         "level": "1. Cơ bản (Basic)",
         "title": "SL7-B2: Đọc Hiểu Hệ số f1 / f2, Quy tắc 85% (FDA vs EMA) & Khi Nào Dùng Bootstrap f2",
         "objectives": [
-            "Phân biệt quy tắc ngưng tại mốc >= 85% giữa US FDA và EMA.",
-            "Biết cách diễn giải kết quả Bootstrap f2 `CI90_low` khi `%CV` hòa tan vượt ngưỡng.",
+            "Giải thích được lý do phải giới hạn số mốc thời gian ≥ 85% khi tính hệ số tương đồng f2 nhằm tránh tăng f2 giả tạo ở vùng bão hòa.",
+            "Phân biệt được quy tắc dừng tại mốc ≥ 85% giữa hướng dẫn US FDA (cả R và T cùng vượt 85%) và EMA (một trong hai vượt 85%) tại Bước 1.2.",
+            "Xác định được điều kiện cần chuyển sang đánh giá cận dưới 90% CI Bootstrap f2 (`CI90_low ≥ 50.0`) khi `%CV` hòa tan vượt ngưỡng 20% ở mốc đầu hoặc 10% ở các mốc sau.",
+            "Thực hiện được thao tác chuyển đổi tiêu chuẩn US FDA / EMA tại Bước 1.2 để quan sát sự thay đổi số mốc tính toán và giá trị f2.",
         ],
         "prerequisites": ["SL7-B1"],
         "theory": (
@@ -875,8 +879,10 @@ $$f_2 = 50 \cdot \log_{10}\!\left[\left(1 + \frac{1}{n}\sum_{t=1}^{n}(R_t - T_t)
         "level": "1. Cơ bản (Basic)",
         "title": "SL7-B3: Diễn giải Bảng Kết quả TOST 90% CI & Đọc Đúng Biểu đồ Forest Plot",
         "objectives": [
-            "Hiểu hai thành phần của TOST: tâm GMR và độ rộng thanh 90% CI.",
-            "Nhận biết nguyên nhân thất bại BE qua hình dạng Forest Plot (`lệch GMR` vs `quá rộng do CV/N`).",
+            "Diễn giải được hai thành phần quyết định kết quả kiểm định TOST trên hành lang `[80.00%, 125.00%]`: tâm tỷ số trung bình nhân GMR và độ rộng khoảng tin cậy 90% CI.",
+            "Phân tích được Biểu đồ Forest Plot (Phần I.2) để phân biệt nguyên nhân thất bại BE do lệch công thức (tâm GMR xa 100%) với nguyên nhân thiếu cỡ mẫu hoặc biến thiên cao (90% CI quá rộng).",
+            "Đề xuất được giải pháp khắc phục phù hợp (điều chỉnh công thức T so với tăng cỡ mẫu N hoặc đổi thiết kế) dựa trên mẫu hình thất bại của Forest Plot.",
+            "Kiểm chứng được mức độ co hẹp thanh 90% CI trên Biểu đồ Forest Plot (Phần I.2) khi thay đổi cỡ mẫu N.",
         ],
         "prerequisites": ["SL7-B1"],
         "theory": (
@@ -912,8 +918,10 @@ $$80.00\% \le \mathrm{CI}_{90\%,\mathrm{low}} < \mathrm{GMR} < \mathrm{CI}_{90\%
         "level": "2. Trung cấp (Intermediate)",
         "title": "SL7-I1: Bẫy Trùng Lặp Phương sai (Double-Counting) & Cơ chế Variance Segregation",
         "objectives": [
-            "Hiểu rõ lý do phải khấu trừ `sigma_diss` ra khỏi `CV_intra` khi nguồn `CV_intra` đến từ thử nghiệm lâm sàng pilot.",
-            "Phân biệt 3 nguồn biến thiên: `CV_diss`, `CV_intra (sys)`, và `CV_inter`.",
+            "Phân biệt được 3 nguồn biến thiên trong mô phỏng VBE: biến thiên hòa tan (`CV_diss`), biến thiên nội cá thể hệ thống (`CV_intra sys`) và biến thiên giữa các cá thể (`CV_inter`).",
+            "Giải thích được cơ chế trùng lặp phương sai (Double-Counting) và phép trừ phương sai trên thang log-normal σ² trong `core/vbe_engine.py`.",
+            "Phân tích được hậu quả đánh giá quá khắt khe lên `CV_intra` và `P(BE)` ở Bước 5 khi nhập `CV_intra` từ nghiên cứu pilot nhưng tắt công tắc khấu trừ biến thiên hòa tan.",
+            "Kiểm chứng được sự khớp lại của `CV_intra (ANOVA Trial 1)` ở Bước 5 với giá trị đầu vào khi bật/tắt công tắc `vbe_deduct_diss_var` tại Bước 2.3.",
         ],
         "prerequisites": ["SL7-B1"],
         "theory": (
@@ -949,8 +957,10 @@ $$\sigma_{\mathrm{tot}}^2 = \sigma_{\mathrm{sys}}^2 + \sigma_{\mathrm{diss,contr
         "level": "2. Trung cấp (Intermediate)",
         "title": "SL7-I2: Giải mã Crossover vs Parallel vs Replicate & Sự Phân định Trial 1 vs Multi-Trial",
         "objectives": [
-            "Nắm vững ưu/nhược điểm thống kê của 4 thiết kế nghiên cứu ở Bước 2.",
-            "Không bao giờ nhầm lẫn kết quả một thử nghiệm đơn lẻ (Trial 1) với kết quả xác suất tổng hợp (Multi-Trial P(BE)).",
+            "So sánh được cấu trúc sai số chuẩn SE_diff và ưu nhược điểm của 4 thiết kế nghiên cứu ở Bước 2 (`2x2 Crossover`, `Parallel`, `3-Period Partial Replicate`, `4-Period Full Replicate`).",
+            "Lựa chọn được thiết kế lặp (Replicate) phù hợp khi cần ước lượng phương sai nội cá thể của thuốc đối chiếu s_wR² để áp dụng RSABE, ABEL hoặc NTI.",
+            "Phân biệt được phạm vi thống kê và vai trò ra quyết định giữa Phần I (Multi-Trial: P(BE), Wilson 95% CI) với Phần II (minh họa chi tiết Trial 1: ANOVA, Wilcoxon Tmax, ngoại lai).",
+            "Kiểm chứng được tác động của biến thiên giữa các cá thể (`CV_inter`) lên xác suất P(BE) bằng cách đối chiếu thiết kế `2x2 Crossover` và `Parallel` trên cùng cỡ mẫu N.",
         ],
         "prerequisites": ["SL7-B3", "SL7-I1"],
         "theory": (
@@ -987,8 +997,10 @@ $$\mathrm{SE}_{\mathrm{diff},\,2\times 2} = \sqrt{\frac{2\, s_w^2}{N}} \quad \te
         "level": "2. Trung cấp (Intermediate)",
         "title": "SL7-I3: Lựa chọn giữa EMA ABEL, US FDA RSABE & Chuẩn NTI cho Thuốc Khó",
         "objectives": [
-            "Phân biệt 3 quy chuẩn đặc biệt tại Bước 5: EMA ABEL, US FDA RSABE và FDA NTI.",
-            "Hiểu chính xác thông số nào được mở rộng biên ở EMA vs US FDA.",
+            "Phân biệt được điều kiện kích hoạt và phạm vi áp dụng của 3 quy chuẩn đặc biệt tại Bước 5: EMA ABEL, US FDA RSABE và FDA NTI.",
+            "So sánh được quy định nới rộng biên đối với Cmax và AUC giữa EMA ABEL (chỉ nới Cmax, giữ AUC ở 80–125%) và US FDA RSABE (chia tỷ lệ cả Cmax và AUC qua Howe `UCB95 ≤ 0`).",
+            "Giải thích được yêu cầu bổ sung về tỷ số phương sai nội cá thể `s_wT/s_wR` ≤ 2.5 trong chuẩn FDA NTI trên thiết kế `4-Period Full Replicate`.",
+            "Thực hiện được thao tác chuyển đổi quy chuẩn `US FDA` và `EMA / EU` ở Bước 5 trên kịch bản thuốc biến thiên cao (HVD) để kiểm tra nhãn `method_label` và sự khác biệt kết quả AUC.",
         ],
         "prerequisites": ["SL7-I2"],
         "theory": (
@@ -1024,8 +1036,9 @@ $$\text{EMA ABEL (Cmax only): } 100\,e^{\pm 0.760\,\min(s_{wR}, 0.47238)} \quad 
         "level": "3. Nâng cao (Advanced)",
         "title": "SL7-A1: Hoạch định Độ chính xác Monte Carlo (MCSE, Wilson 95% CI) & Quản trị Rủi ro Đa thử nghiệm",
         "objectives": [
-            "Tính toán số lượng thử nghiệm ảo `N_trials` tối ưu cân bằng giữa tốc độ tính toán và sai số MCSE.",
-            "Diễn giải chính xác ý nghĩa của Wilson Score 95% CI khi trình duyệt dự án.",
+            "Tính toán được sai số chuẩn Monte Carlo (MCSE) theo số lượng thử nghiệm ảo `N_trials` để lựa chọn quy mô mô phỏng phù hợp giữa thử nhanh (10 Trials) và báo cáo quyết định (≥ 50 Trials).",
+            "Giải thích được ưu điểm của khoảng tin cậy Wilson Score 95% CI so với khoảng Wald tại các giá trị xác suất biên (0% hoặc 100%).",
+            "Đánh giá được mức độ rủi ro bảo thủ nhất của dự án thông qua việc đọc cận dưới Wilson 95% CI khi thay đổi `N_trials` ở Phần I Bước 5.",
         ],
         "prerequisites": ["SL7-I2"],
         "theory": (
@@ -1061,8 +1074,9 @@ $$\mathrm{MCSE}_{\max\text{ (at }p=50\%)} = \frac{50\%}{\sqrt{N_{\mathrm{trials}
         "level": "3. Nâng cao (Advanced)",
         "title": "SL7-A2: Phân tích Độ nhạy Đa kịch bản, Xử lý Ngoại lai (FDA vs EMA) & Báo cáo Tuân thủ",
         "objectives": [
-            "Biết cách khai thác Bảng Độ nhạy 6 Kịch bản (Phần III) để kiểm chứng độ bền vững (robustness) của chiến lược lâm sàng.",
-            "Áp dụng đúng quy định FDA/EMA về báo cáo Ngoại lai (Outliers) và kiểm định Tmax.",
+            "Áp dụng được quy định của FDA, EMA và ICH M13A về tiêu chí phát hiện ngoại lai (`|r| > 3.0`, Tukey `3×IQR`) và điều kiện được phép loại trừ ngoại lai khỏi phân tích BE chính thức.",
+            "Sử dụng được Ma trận Độ nhạy 6 Kịch bản (Phần III cuối Bước 5) để kiểm chứng khả năng duy trì P(BE) ≥ 80% của cỡ mẫu N khi `CV_intra` thực tế tăng cao.",
+            "Xây dựng được phương án báo cáo kết quả VBE tuân thủ quy chuẩn, bao gồm phân tích độ nhạy song song (có và loại ngoại lai thống kê) cùng tuyên bố giới hạn mô phỏng IVIVC.",
         ],
         "prerequisites": ["SL7-I3", "SL7-A1"],
         "theory": (
@@ -1602,7 +1616,10 @@ def render_tab7_section_questions_and_self_learning() -> None:
             continue
         is_target = bool(target_id and target_id == sl["id"])
         with st.expander(f"[{sl['level']}] {format_help_markdown(sl['title'])}", expanded=is_target):
-            st.markdown("**🎯 Mục tiêu học tập:** " + format_help_markdown(" • ".join(sl["objectives"])))
+            st.markdown("**🎯 Mục tiêu học tập:**")
+            st.markdown("Sau khi hoàn thành bài học này, người học có thể:")
+            for obj in sl["objectives"]:
+                st.markdown(f"- {format_help_markdown(obj)}")
             st.caption("**Kiến thức tiên quyết:** " + format_help_markdown(", ".join(sl["prerequisites"])))
             st.markdown(format_help_markdown(sl["theory"]))
             st.markdown(format_help_markdown(sl["equations"]))

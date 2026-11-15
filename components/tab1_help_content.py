@@ -900,9 +900,10 @@ TAB1_SELF_LEARNING_TOPICS: List[Dict[str, Any]] = [
         "level": "1. Cơ bản (Basic)",
         "title": "Bài B1: Bản chất Mô hình Ngăn Dược động học (1, 2, 3 Ngăn) & Ý nghĩa Sinh lý của Vc, Vdss, CL, t1/2",
         "objectives": [
-            "Hiểu rõ khái niệm 'ngăn dược động học' (kinetic compartment) và sự khác biệt giữa mô hình 1, 2 và 3 ngăn.",
-            "Giải thích được ý nghĩa sinh lý và thứ nguyên của Vc, Vp1, Vp2, Vdss, CL và t1/2,λz trên bảng kết quả Phân hệ 1.",
-            "Nhận biết mối quan hệ bất đẳng thức bắt buộc Vc < Vdss < Vd,β trong mô hình đa ngăn.",
+            "Giải thích được khái niệm ngăn dược động học và vai trò của ngăn trung tâm (Vc) với các ngăn ngoại vi (Vp1, Vp2) trong mô hình 1, 2 và 3 ngăn.",
+            "Diễn giải được ý nghĩa sinh lý và thứ nguyên của các thông số Vc, Vdss, CL và t1/2,λz trên Bảng Xếp hạng của Phân hệ 1.",
+            "Tính toán được các thông số Vdss, CL và AUC_0-∞ từ liều dùng D_ref, Vc và các hằng số tốc độ vi mô k10, k12, k21.",
+            "Đối chiếu được mối quan hệ thứ tự giữa Vc, Vdss và giữa hằng số thải trừ k10 với λz trong mô hình đa ngăn trên dữ liệu thực hành.",
         ],
         "prerequisites": "Kiến thức cơ bản về nồng độ dung dịch (C = Khối lượng / Thể tích) và khái niệm đạo hàm tốc độ biến thiên.",
         "theory": r"""
@@ -962,9 +963,9 @@ $$t_{1/2,\lambda_z} = \frac{\ln 2}{\lambda_z} \approx \frac{0.69315}{\lambda_z}\
         "level": "1. Cơ bản (Basic)",
         "title": "Bài B2: Đọc hiểu Đồ thị Nồng độ – Thời gian trên Thang Tuyến tính (Linear) và Bán Lôgarit (Semi-log)",
         "objectives": [
-            "Hiểu tại sao trong dược động học bắt buộc phải khảo sát đồng thời cả đồ thị Tuyến tính và đồ thị Bán lôgarit.",
-            "Nhận diện ngay số ngăn (1 ngăn vs đa ngăn) chỉ bằng cách quan sát hình dạng đường cong trên thang Bán lôgarit.",
-            "Đọc được ý nghĩa của tung độ gốc, điểm gãy khúc (inflection region) và độ dốc pha cuối trên đồ thị.",
+            "Giải thích được ưu điểm bổ trợ của đồ thị Thang Tuyến tính (Linear) và đồ thị Thang Bán lôgarit (Semi-log) khi đánh giá đường cong nồng độ – thời gian.",
+            "Xác định được tung độ gốc, vùng chuyển tiếp pha phân bố và độ dốc pha thải trừ cuối (-λz) trên đồ thị Bán lôgarit.",
+            "Phân biệt được động học 1 ngăn với đa ngăn dựa trên độ cong và độ dốc pha cuối của dữ liệu trên tab Đường cong Khớp tại Phân hệ 1.",
         ],
         "prerequisites": "Bài B1 và tính chất hàm lôgarit: ln(A · e^(-λt)) = ln(A) - λ·t.",
         "theory": r"""
@@ -1018,9 +1019,10 @@ $$\text{Mô hình } n \text{ ngăn (khi } t \text{ đủ lớn): } \ln C(t) \und
         "level": "1. Cơ bản (Basic)",
         "title": "Bài B3: Hàm Đáp ứng Xung Đơn vị UIR(t) = c_δ(t): Bản chất và Vai trò Trụ cột trong IVIVC",
         "objectives": [
-            "Hiểu rõ định nghĩa vật lý và toán học của Hàm đáp ứng xung đơn vị UIR c_δ(t).",
-            "Giải thích được tại sao đơn vị của c_δ(t) lại là L⁻¹ (nghịch đảo thể tích).",
-            "Hiểu cách Phân hệ 1 kết nối với Phân hệ 2 (Giải chập) và Phân hệ 5, 6, 7 (Tích chập).",
+            "Giải thích được định nghĩa vật lý và thứ nguyên L⁻¹ của hàm đáp ứng xung đơn vị UIR c_δ(t) chuẩn hóa theo liều tham chiếu D_ref.",
+            "Tính toán được thể tích phân bố ngăn trung tâm Vc từ tổng các hệ số biên độ c_i của hàm c_δ(t) tại thời điểm t = 0.",
+            "Minh họa được vai trò liên kết của hàm c_δ(t) đã khóa tại Phân hệ 1 đối với phép giải chập ở Phân hệ 2 và phép tích chập ở Phân hệ 5, 6, 7.",
+            "Thực hiện được thao tác kiểm tra công thức c_δ(t) và khóa mô hình UIR trên Phân hệ 1 để làm hàm truyền đạt chuẩn cho các phân hệ tiếp theo.",
         ],
         "prerequisites": "Bài B1 và B2.",
         "theory": r"""
@@ -1078,9 +1080,10 @@ $$\text{Tích chập (Convolution): } C_{oral}(t) = \int_0^t R_{in}(\tau) \cdot 
         "level": "2. Trung cấp (Intermediate)",
         "title": "Bài I1: Thuật toán Tách phần dư (Feathering) & Quy đổi Tham số Vĩ mô (A_i, λ_i) ↔ Vi mô (k_ij)",
         "objectives": [
-            "Thực hiện được từng bước tính toán của thuật toán Tách phần dư (Method of Residuals / Feathering) từ bảng số liệu.",
-            "Chứng minh và áp dụng được công thức Định lý Viète để chuyển đổi giữa (A1, λ1, A2, λ2) và (Vc, k10, k12, k21).",
-            "Hiểu tại sao Feathering chỉ được dùng làm bước khởi tạo (p0) trước khi tối ưu hóa phi tuyến toàn cục.",
+            "Thực hiện được các bước tính toán của thuật toán Tách phần dư (Feathering) từ pha thải trừ cuối về pha nhanh ban đầu trên bảng số liệu.",
+            "Áp dụng được hệ thức Viète cho mô hình 2 ngăn để quy đổi giữa các tham số vĩ mô (A1, λ1, A2, λ2) và các hằng số vi mô (Vc, k10, k12, k21).",
+            "Giải thích được lý do thuật toán Tách phần dư chỉ đóng vai trò điểm khởi tạo p_0 cho tối ưu hóa phi tuyến toàn cục và điều kiện R1 > 0 khi lấy lôgarit.",
+            "Kiểm chứng được từng bước tính phần dư R1 trên bảng Hộp trắng Tách phần dư (Feathering) trong Phân hệ 1.",
         ],
         "prerequisites": "Bài B1, B2, B3 và giải phương trình bậc hai.",
         "theory": r"""
@@ -1132,9 +1135,10 @@ $$\text{Quy đổi Viète 2 ngăn: } k_{21} = \frac{A_1 \lambda_2 + A_2 \lambda_
         "level": "2. Trung cấp (Intermediate)",
         "title": "Bài I2: Hồi quy Phi tuyến có Trọng số (WNLS) và Chẩn đoán Đồ thị Phần dư Có Trọng số (WRES)",
         "objectives": [
-            "Hiểu rõ bản chất hiện tượng phương sai sai số không đồng nhất (Heteroscedasticity) trong dữ liệu nồng độ dược động học.",
-            "Phân biệt được 3 chế độ trọng số (w = 1, w = 1/Y_obs, w = 1/Y_obs²) và tác động của chúng lên việc ước lượng pha thải trừ cuối.",
-            "Sử dụng thành thạo đồ thị WRES theo thời gian để phát hiện lỗi chọn thiếu ngăn hoặc chọn sai trọng số.",
+            "Giải thích được nguyên nhân hiện tượng phương sai sai số không đồng nhất (Heteroscedasticity) khiến hồi quy không trọng số (w_i = 1) dễ làm sai lệch pha thải trừ cuối.",
+            "So sánh được tác động của 3 chế độ trọng số (w = 1, w = 1/Y_obs, w = 1/Y_obs²) lên hàm mục tiêu WSS và ước lượng tham số pha cuối.",
+            "Phân tích được đồ thị phần dư có trọng số WRES theo thời gian tại Phân hệ 1 để nhận diện lỗi thiếu ngăn (dạng chữ U) hoặc chọn sai trọng số (dạng hình phễu).",
+            "Áp dụng được quy tắc không so sánh trực tiếp WSS hay AIC giữa các chế độ trọng số khác nhau khi lựa chọn mô hình.",
         ],
         "prerequisites": "Bài I1 và khái niệm phương sai, độ lệch chuẩn trong thống kê.",
         "theory": r"""
@@ -1189,9 +1193,10 @@ $$WSS = \sum_{i=1}^{N} w_i \left(C_{obs,i} - C_{pred,i}\right)^2 \quad ; \quad W
         "level": "2. Trung cấp (Intermediate)",
         "title": "Bài I3: Tiêu chuẩn Thông tin (AIC, BIC, R²_adj) & Kỹ thuật Khử Động học Đầu vào cho Truyền Tĩnh mạch (T_inf) và Dung dịch Uống (k_a)",
         "objectives": [
-            "Áp dụng được Nguyên lý Tiết kiệm Tham số (Parsimony) thông qua AIC, BIC và R²_adj để chọn số ngăn tối ưu.",
-            "Hiểu công thức giải tích khử thời gian truyền T_inf và hằng số hấp thu k_a để trích xuất hàm đáp ứng xung đơn vị c_δ(t).",
-            "Nhận diện được giới hạn khi dùng Dung dịch uống làm tham chiếu thay cho đường tiêm tĩnh mạch.",
+            "Giải thích được nguyên lý tiết kiệm tham số (Parsimony) và cơ chế phạt độ phức tạp của các chỉ số AIC, BIC và R²_adj.",
+            "Tính toán được mức chênh lệch ΔAIC để lựa chọn số ngăn mô hình tối ưu theo tiêu chuẩn AIC nhỏ nhất.",
+            "Diễn giải được nguyên lý khử động học đầu vào (T_inf của truyền tĩnh mạch và k_a của dung dịch uống) để trích xuất hàm đáp ứng xung đơn vị c_δ(t).",
+            "Xác định được giới hạn sinh dược học về hệ số sinh khả dụng F_sol khi sử dụng dung dịch uống làm tham chiếu thay cho đường tiêm tĩnh mạch trên Phân hệ 1.",
         ],
         "prerequisites": "Bài I1 và I2.",
         "theory": r"""
@@ -1246,9 +1251,10 @@ $$\text{Mô hình } (n+1) \text{ ngăn chỉ tốt hơn } n \text{ ngăn khi: } 
         "level": "3. Nâng cao (Advanced)",
         "title": "Bài A1: Định danh Tham số (Structural & Practical Identifiability), Đa cộng tuyến (Collinearity) và Nguy cơ Quá khớp trong Mô hình Đa Ngăn",
         "objectives": [
-            "Phân biệt được Định danh cấu trúc (Structural Identifiability) và Định danh thực nghiệm (Practical / Numerical Identifiability).",
-            "Hiểu cơ chế suy biến ma trận Jacobian (Ill-conditioning) khi khớp tổng các hàm mũ (Exponential Sum Fitting).",
-            "Biết cách phát hiện hiện tượng tách pha giả tạo (Phase Splitting) và ảnh hưởng của nó đến phương pháp Loo-Riegelman ở Phân hệ 2.",
+            "Phân biệt được khái niệm định danh cấu trúc (Structural Identifiability) và định danh thực nghiệm (Practical Identifiability) trong mô hình ngăn tuyến tính.",
+            "Giải thích được cơ chế suy biến ma trận thông tin Fisher (F = Jᵀ W J) dẫn đến hiện tượng tách pha giả tạo và pha ma khi khớp tổng các hàm mũ.",
+            "Nhận diện được dấu hiệu đa cộng tuyến trên bảng kết quả Mô hình 3 ngăn của Phân hệ 1 thông qua tỷ số λ_i/λ_{i+1} < 2, biên độ tiến về 0 và sự gia tăng AIC.",
+            "Đề xuất được nguyên tắc phân bố số lượng điểm lấy mẫu máu tối thiểu cho mỗi pha hàm mũ nhằm bảo đảm khả năng định danh tham số.",
         ],
         "prerequisites": "Bài I1, I2, I3 và đại số tuyến tính cơ bản.",
         "theory": r"""
@@ -1301,9 +1307,10 @@ $$\text{Khi } \lambda_2 \to \lambda_3: \quad \frac{\partial C(t)}{\partial A_2} 
         "level": "3. Nâng cao (Advanced)",
         "title": "Bài A2: Giới hạn của Giả định Hệ thống Tuyến tính (LTI): Động học Bão hòa, Đảo pha (Flip-Flop) và Sự Lan truyền Sai số sang Giải chập – Tích chập",
         "objectives": [
-            "Hiểu rõ các tình huống sinh dược học làm vi phạm giả định Hệ thống Tuyến tính Bất biến (LTI) của Phân hệ 1.",
-            "Phân tích được cách một sai số ở hàm UIR c_δ(t) tại Phân hệ 1 sẽ lan truyền sang Phân hệ 2 (Giải chập) và Phân hệ 5 (Thẩm định %PE).",
-            "Biết cách kiểm tra và xử lý khi thuốc có chuyển hóa bước một qua gan phụ thuộc tốc độ giải phóng hoặc thải trừ bão hòa.",
+            "Phân loại được các tình huống sinh dược học làm vi phạm giả định hệ thống tuyến tính bất biến (LTI), gồm thải trừ bão hòa Michaelis–Menten và chuyển hóa bước một bão hòa.",
+            "Phân tích được cơ chế lan truyền sai số khi ước lượng sai số ngăn hoặc độ thanh thải CL tại Phân hệ 1 sang hồ sơ hấp thu giải chập ở Phân hệ 2 và sai số %PE ở Phân hệ 5.",
+            "Kiểm chứng được tác động của việc khóa sai cấu trúc ngăn đối với hàm UIR(t) trên Phân hệ 1 lên kết quả giải chập tại Phân hệ 2 và thẩm định %PE tại Phân hệ 5.",
+            "Lựa chọn được các thông số và biểu đồ chẩn đoán bắt buộc (đường dùng tham chiếu, trọng số w_i, AIC/BIC, WRES) để báo cáo và kiểm soát chất lượng hàm UIR(t).",
         ],
         "prerequisites": "Toàn bộ các bài B1–B3, I1–I3 và A1.",
         "theory": r"""
@@ -2190,6 +2197,7 @@ def render_tab1_section_questions_and_self_learning() -> None:
             st.caption(f"**Cấp độ:** `{chosen_topic['level']}` &nbsp;|&nbsp; **Mã chủ đề:** `{chosen_topic['id']}`")
 
             st.markdown("**1 & 2. Mục tiêu học tập (Learning Objectives):**")
+            st.markdown("Sau khi hoàn thành bài học này, người học có thể:")
             for obj in chosen_topic["objectives"]:
                 st.markdown(f"- 🎯 {format_help_markdown(obj)}")
 

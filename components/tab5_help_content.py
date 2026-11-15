@@ -701,8 +701,9 @@ TAB5_SELF_LEARNING_TOPICS: List[Dict[str, Any]] = [
         "level": "1. Cơ bản (Basic)",
         "title": "Bài B1: Nguyên lý Tích chập Tiến & Sự đối xứng với Phân hệ 2",
         "objectives": [
-            "Hiểu sự khác biệt chiều tính toán giữa Giải chập (Phân hệ 2: từ C(t) suy ra %F_abs) và Tích chập (Phân hệ 5: từ %F_diss suy ra C_pred).",
-            "Biết 3 thành phần đầu vào bắt buộc để thực hiện một phép tích chập IVIVC.",
+            "Phân biệt được chiều suy luận ngược của Giải chập (Phân hệ 2) với chiều suy luận xuôi của Tích chập (Phân hệ 5) trong chu trình IVIVC.",
+            "Liệt kê được 3 thành phần đầu vào bắt buộc để thực hiện phép tích chập dự đoán nồng độ huyết tương C_pred(t) mà không khớp lại tham số.",
+            "Đối chiếu được đồ thị tốc độ nhập dự đoán R_in,pred(t) với đường cong nồng độ tái tạo C_pred(t) và các điểm thực nghiệm C_obs(t) tại Mục 5.1.",
         ],
         "prerequisites": ["Hoàn thành Phân hệ 1, 2 và 4."],
         "theory": (
@@ -734,8 +735,10 @@ TAB5_SELF_LEARNING_TOPICS: List[Dict[str, Any]] = [
         "level": "1. Cơ bản (Basic)",
         "title": "Bài B2: Định nghĩa %PE và Phân biệt Ngưỡng Thẩm định Nội vs Ngoại FDA 1997",
         "objectives": [
-            "Tính đúng tay công thức `%PE` cho $C_{max}$ và $AUC_{0-t}$ từ giá trị Observed và Predicted.",
-            "Nắm chắc ngưỡng `10%`, `15%` (Nội bộ) và `10%`, `20%` (Ngoại bộ).",
+            "Tính toán được chỉ số sai số dự đoán phần trăm %PE cho Cmax và AUC từ cặp giá trị Observed và Predicted.",
+            "Diễn giải được ý nghĩa dấu âm hoặc dương của %PE (dự đoán cao hơn hay thấp hơn thực nghiệm) với mẫu số chuẩn là Observed.",
+            "Phân biệt được bộ tiêu chuẩn thẩm định nội bộ (trung bình ≤ 10% và từng công thức ≤ 15%) với 3 vùng phân loại của thẩm định ngoại bộ (≤ 10% PASS, 10–20% INCONCLUSIVE, > 20% FAIL) theo FDA 1997.",
+            "Đánh giá được trạng thái ĐẠT hay KHÔNG ĐẠT thẩm định FDA dựa trên bảng các giá trị |%PE| đơn lẻ và trung bình tại Phân hệ 5.",
         ],
         "prerequisites": ["Bài B1."],
         "theory": (
@@ -768,8 +771,9 @@ TAB5_SELF_LEARNING_TOPICS: List[Dict[str, Any]] = [
         "level": "1. Cơ bản (Basic)",
         "title": "Bài B3: Phân biệt Độ chệch Có dấu (`Signed %PE`) và Sai số Tuyệt đối (`|%PE|`)",
         "objectives": [
-            "Không nhầm lẫn giữa `Bias (MPE)` và `%MAPE (Mean |%PE|)` trên bảng tổng hợp.",
-            "Hiểu lý do tại sao `Bias = 0%` vẫn có thể bị đánh trượt thẩm định FDA.",
+            "Phân biệt được công thức và vai trò sử dụng giữa độ chệch có dấu Bias (MPE) và sai số tuyệt đối trung bình Mean |%PE| (MAPE) tại Mục 5.1.",
+            "Giải thích được nguyên nhân Bias (MPE) có thể xấp xỉ 0% do triệt tiêu trái dấu trong khi mô hình vẫn không đạt ngưỡng thẩm định FDA vì Mean |%PE| > 10%.",
+            "Chẩn đoán được hướng nguyên nhân sai số (lệch hệ thống một chiều về Liều/UIR/F so với lệch độ dốc giữa công thức Chậm–Nhanh) bằng cách đối chiếu thẻ `Bias (MPE)` và `Sai số TB Chung`.",
         ],
         "prerequisites": ["Bài B2."],
         "theory": (
@@ -801,8 +805,10 @@ TAB5_SELF_LEARNING_TOPICS: List[Dict[str, Any]] = [
         "level": "2. Trung cấp (Intermediate)",
         "title": "Bài I1: Giải phẫu Thuật toán Tích chập Thể tích Hữu hạn Gốc 0 (`zero_origin_finite_volume_v1`)",
         "objectives": [
-            "Hiểu vì sao phép tích chập trong `core/convolution.py` chia lưới $\\Delta t = 0.01\\text{ h}$, neo gốc $F_{abs}(0) = 0$ và nhân sinh khả dụng tuyệt đối trung bình $F_{tb}$.",
-            "Phân tích được ý nghĩa từng cột trong bảng Hộp trắng `step_df`.",
+            "Giải thích được nguyên nhân hệ số chặn dương tại t = 0 của hồi quy Level A gây ra xung hấp thu tức thời giả tạo làm sai lệch đỉnh Cmax,pred.",
+            "Tóm tắt được quy trình 5 bước của thuật toán `zero_origin_finite_volume_v1` trong `core/convolution.py` trên lưới thời gian Δt = 0.01 h nhằm bảo toàn khối lượng và neo gốc 0.",
+            "Diễn giải được ý nghĩa của các cột trung gian trong bảng Hộp trắng `step_df` tại Mục 5.1 và 5.2 (t_vitro*, %F_diss, %F_abs,pred, R_in, C_pred).",
+            "Nhận diện được cảnh báo `initial_dissolution_pct > 1%` để phát hiện hiện tượng ngoại suy âm ở vùng đầu của hàm Levy.",
         ],
         "prerequisites": ["Bài B1–B3."],
         "theory": (
@@ -839,8 +845,9 @@ TAB5_SELF_LEARNING_TOPICS: List[Dict[str, Any]] = [
         "level": "2. Trung cấp (Intermediate)",
         "title": "Bài I2: Giải mã Sự chênh lệch Độ nhạy giữa `%PE(Cmax)` và `%PE(AUC)`",
         "objectives": [
-            "Giải thích về mặt giải tích lý do `%PE(Cmax)` gần như luôn nhạy và dễ vượt ngưỡng 10%/15% hơn `%PE(AUC)`.",
-            "Biết cách nhìn cặp (`%PE_Cmax`, `%PE_AUC`) để bắt đúng bệnh của mô hình.",
+            "Giải thích được về mặt giải tích lý do %PE(Cmax) nhạy hơn %PE(AUC) đối với sai lệch tốc độ giải phóng – hấp thu pha đầu.",
+            "Phân tích được tác động của việc làm mượt giải chập quá mức (λ Tikhonov lớn ở Phân hệ 2) hoặc ước lượng lệch độ dốc Levy b lên sự gia tăng %PE(Cmax) trong khi %PE(AUC) ít thay đổi.",
+            "Chẩn đoán được nhóm nguyên nhân lỗi mô hình (lỗi tốc độ động học so với lỗi liều, UIR hoặc sinh khả dụng) dựa trên cặp giá trị %PE(Cmax) và %PE(AUC).",
         ],
         "prerequisites": ["Bài I1."],
         "theory": (
@@ -872,8 +879,10 @@ TAB5_SELF_LEARNING_TOPICS: List[Dict[str, Any]] = [
         "level": "2. Trung cấp (Intermediate)",
         "title": "Bài I3: Thiết kế & Diễn giải Thẩm định Ngoại bộ (Phần 5.2) Chuẩn FDA",
         "objectives": [
-            "Chọn lựa công thức ngoại kiểm phù hợp (trong miền hiệu chuẩn vs gần biên).",
-            "Diễn giải chuẩn 3 vùng kết luận PASS (≤ 10%), INCONCLUSIVE (10–20%) và FAIL (> 20%).",
+            "Xác định được các điều kiện hợp lệ của công thức dùng cho thẩm định ngoại bộ tại Mục 5.2 (không thuộc tập huấn luyện `ui_tab4_sel_forms`, cùng phương pháp hòa tan và đồng nhất đơn vị).",
+            "Phân loại được kết quả thẩm định ngoại bộ của từng lô độc lập theo 3 ngưỡng FDA (PASS ≤ 10%, INCONCLUSIVE 10–20%, FAIL > 20%).",
+            "Giải thích được quy định của FDA về việc đánh giá độc lập từng lô ngoại kiểm và yêu cầu bổ sung lô mới khi kết quả rơi vào vùng INCONCLUSIVE.",
+            "Thực hiện được quy trình nạp và đối chiếu đồ thị C_obs vs C_pred cùng tốc độ R_in,pred(t) cho các lô ngoại kiểm tại Mục 5.2.",
         ],
         "prerequisites": ["Bài B2, I2."],
         "theory": (
@@ -905,8 +914,9 @@ TAB5_SELF_LEARNING_TOPICS: List[Dict[str, Any]] = [
         "level": "3. Nâng cao (Advanced)",
         "title": "Bài A1: Thẩm định Chéo Bỏ-Một-Công-Thức (LOFOCV) & Ranh giới In-Sample vs Out-of-Sample",
         "objectives": [
-            "Hiểu khái niệm, ưu điểm và hạn chế toán học của LOFOCV khi số công thức $N = 3$ so với $N \\ge 4$.",
-            "Phân biệt rõ ràng những gì ứng dụng đang tính (5.1 Internal / 5.2 External) với kỹ thuật bổ trợ LOFOCV.",
+            "Phân biệt được phép nội suy (bỏ công thức ở giữa) với phép ngoại suy biên (bỏ công thức Chậm hoặc Nhanh) khi thực hiện LOFOCV trên bộ 3 công thức.",
+            "Đánh giá được điều kiện cỡ mẫu công thức (N ≥ 4 so với N = 3) để phương pháp LOFOCV phản ánh trung thực năng lực dự đoán ngoài mẫu.",
+            "Thực hiện được quy trình mô phỏng kiểm định ngoài mẫu cho bộ ≥ 4 công thức bằng cách tách công thức trung gian khỏi `ui_tab4_sel_forms` ở Phân hệ 4 và kiểm định tại Mục 5.2.",
         ],
         "prerequisites": ["Bài I3."],
         "theory": (
@@ -941,8 +951,9 @@ TAB5_SELF_LEARNING_TOPICS: List[Dict[str, Any]] = [
         "level": "3. Nâng cao (Advanced)",
         "title": "Bài A2: Truy nguyên Lỗi Hệ thống từ Phân hệ 1–4 & Tác động tới Phân hệ 6–7",
         "objectives": [
-            "Xây dựng lưu đồ xử lý sự cố 4 tầng khi `overall_pass = False` hoặc `External FAIL`.",
-            "Hiểu sự liên đới rủi ro nếu bỏ qua lỗi `%PE` ở Tab 5 mà vẫn chạy tiếp Safe Space (Tab 6) hoặc VBE (Tab 7).",
+            "Phân tích được cơ chế lan truyền sai số hệ thống từ kết quả thẩm định KHÔNG ĐẠT ở Phân hệ 5 sang đánh giá Safe Space tại Phân hệ 6.3 (cờ `validated = False`) và mô phỏng GMR, P(BE) tại Phân hệ 7.",
+            "Xây dựng được quy trình truy nguyên lỗi theo chiều ngược từ Phân hệ 4 (Levy, Level A) đến Phân hệ 2 (Giải chập, LLOQ) và Phân hệ 1 (số ngăn UIR, liều IV) khi mô hình không đạt %PE.",
+            "Kiểm chứng được trạng thái ĐẠT chuẩn thẩm định nội bộ và ngoại bộ tại Phân hệ 5 như chốt chặn chất lượng bắt buộc trước khi chuyển sang Phân hệ 6 và Phân hệ 7.",
         ],
         "prerequisites": ["Bài A1."],
         "theory": (
@@ -1469,7 +1480,10 @@ def render_tab5_section_questions_and_self_learning() -> None:
             continue
         is_target = bool(target_id and target_id == sl["id"])
         with st.expander(f"[{sl['level']}] {format_help_markdown(sl['title'])}", expanded=is_target):
-            st.markdown("**🎯 Mục tiêu học tập:** " + format_help_markdown(" • ".join(sl["objectives"])))
+            st.markdown("**🎯 Mục tiêu học tập:**")
+            st.markdown("Sau khi hoàn thành bài học này, người học có thể:")
+            for obj in sl["objectives"]:
+                st.markdown(f"- {format_help_markdown(obj)}")
             st.caption("**Kiến thức tiên quyết:** " + format_help_markdown(", ".join(sl["prerequisites"])))
             st.markdown(format_help_markdown(sl["theory"]))
             st.markdown(format_help_markdown(sl["equations"]))

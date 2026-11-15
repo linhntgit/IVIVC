@@ -814,8 +814,10 @@ TAB4_SELF_LEARNING_TOPICS: List[Dict[str, Any]] = [
         "level": "1. Cơ bản (Basic)",
         "title": "Bài B1: Tổng quan 4 Mức IVIVC (Level A, B, C, D) và Giá trị Pháp quy",
         "objectives": [
-            "Phân biệt chính xác bản chất toán học và dữ liệu đầu vào của Level A, B, C, Multiple C và D.",
-            "Biết mức nào được dùng dự đoán toàn bộ đường cong PK C(t) và xin Biowaiver theo FDA 1997 / SUPAC-MR.",
+            "Phân biệt được bản chất toán học và dữ liệu đầu vào của 4 mức tương quan IVIVC (Level A, Level B, Single/Multiple Level C và Level D).",
+            "Giải thích được lý do chỉ mô hình Level A có khả năng tái tạo toàn bộ đường cong nồng độ huyết tương C(t) qua phép tích chập và đủ giá trị pháp quy để xin Biowaiver.",
+            "Xác định được vai trò ứng dụng của Level B (so sánh mô-men thời gian trung bình) và Multiple Level C (thiết lập giới hạn hòa tan QC tại tối thiểu 3 mốc).",
+            "Đối chiếu được 4 sub-tab trong Phân hệ 4 để nhận diện mô hình Level A tại Sub-tab 1 là nguồn đóng gói vào `locked_ivivc_model` cho Phân hệ 5, 6, 7.",
         ],
         "prerequisites": ["Hoàn thành Phân hệ 1–3; nắm khái niệm %F_abs(t) và %F_diss(t)."],
         "theory": (
@@ -851,8 +853,9 @@ TAB4_SELF_LEARNING_TOPICS: List[Dict[str, Any]] = [
         "level": "1. Cơ bản (Basic)",
         "title": "Bài B2: Chuẩn bị Dữ liệu %F_abs(t) & Vai trò của `physical_absorption_fraction`",
         "objectives": [
-            "Hiểu vì sao đường cong giải chập thô từ Phân hệ 2 thường có đoạn âm nhẹ hoặc dao động cuối pha.",
-            "Nắm 3 bước chuẩn hóa vật lý mà mã nguồn tự động thực hiện trước khi ghép điểm Level A.",
+            "Giải thích được nguyên nhân đường cong giải chập thô %F_abs(t) từ Phân hệ 2 có thể xuất hiện giá trị âm ở đầu kỳ, vượt quá 100% hoặc thụt lùi ở pha cuối.",
+            "Diễn giải được 3 bước chuẩn hóa vật lý của hàm `physical_absorption_fraction()` gồm neo gốc tại t_0, chiếu đơn điệu không giảm (`cummax`) và cắt ngưỡng `[0, 100]%`.",
+            "Phân tích được lý do ràng buộc đơn điệu không giảm là điều kiện bắt buộc để đạo hàm tốc độ hấp thu R_in(t) = dF_abs/dt không âm khi thực hiện tích chập.",
         ],
         "prerequisites": ["Bài B1 và kiến thức giải chập Phân hệ 2."],
         "theory": (
@@ -885,8 +888,9 @@ TAB4_SELF_LEARNING_TOPICS: List[Dict[str, Any]] = [
         "level": "1. Cơ bản (Basic)",
         "title": "Bài B3: Cách Đọc Bộ 3 Đồ thị Sub-tab 1 (Levy – Level A 1:1 – Residuals)",
         "objectives": [
-            "Đọc chính xác 3 biểu đồ đặt cạnh nhau ở Sub-tab 1: Levy Plot, Level A Point-to-Point và Residual Plot.",
-            "Nhận biết dấu hiệu chệch công thức hoặc mô hình sai dạng ngay trên đồ thị phần dư.",
+            "Diễn giải được thông tin chẩn đoán riêng biệt của 3 biểu đồ đặt cạnh nhau tại Sub-tab 1: Levy Plot, Level A Point-to-Point và Residual Plot.",
+            "Phân tích được vị trí đường hồi quy Level A so với đường đồng nhất 1:1 (`Y = X`) và sự hội tụ của các công thức Slow, Medium, Fast trên cùng một quy luật chung.",
+            "Phát hiện được dấu hiệu thiếu tính phi tuyến hoặc chưa đồng bộ thang thời gian thông qua mẫu hình có quy luật (chữ U, chữ U ngược, chữ S) trên Đồ thị Phần dư.",
         ],
         "prerequisites": ["Bài B1–B2."],
         "theory": (
@@ -920,8 +924,10 @@ TAB4_SELF_LEARNING_TOPICS: List[Dict[str, Any]] = [
         "level": "2. Trung cấp (Intermediate)",
         "title": "Bài I1: Cơ chế Đồng bộ Thang thời gian Levy Plot & Bất biến Công thức",
         "objectives": [
-            "Hiểu quy trình ghép phân vị 10%–90%, tìm hàm `t_vivo = f(t_vitro)` và nghịch đảo `t_vitro* = f⁻¹(t_vivo)`.",
-            "Biết khi nào nên bật và khi nào cần tắt Levy Scaling.",
+            "Giải thích được cơ sở sinh dược học của phép đồng bộ thang thời gian Levy khi tốc độ giải phóng in vitro và hấp thu in vivo diễn ra trên hai tỷ lệ thời gian khác nhau.",
+            "Áp dụng được phương trình Levy tuyến tính `t_vivo = a + b·t_vitro` để diễn giải ý nghĩa vật lý của độ trễ khởi phát a, hệ số co giãn b và phép nghịch đảo `t_vitro*(t_vivo)`.",
+            "Đánh giá được điều kiện bất biến công thức (áp dụng chung một hàm Levy duy nhất cho mọi công thức) để nhận diện dấu hiệu phân tách cơ chế khi R² của Levy < 0.85.",
+            "Thực hiện được thao tác bật/tắt tùy chọn Levy scaling (`ui_tab4_use_levy`) tại Sub-tab 1 để so sánh sự cải thiện R² và độ hội tụ của các công thức.",
         ],
         "prerequisites": ["Bài B3."],
         "theory": (
@@ -954,8 +960,10 @@ TAB4_SELF_LEARNING_TOPICS: List[Dict[str, Any]] = [
         "level": "2. Trung cấp (Intermediate)",
         "title": "Bài I2: Hồi quy Level A Phi tuyến (Polli 1996) & So sánh 7 Phương trình",
         "objectives": [
-            "Phân biệt 6 mô hình phi tuyến cài trong `core/ivivc.py`: Bậc 2, Bậc 3, Lũy thừa dịch chuyển, Michaelis–Menten, Tiệm cận Mũ, Sigmoid/Hill.",
-            "Chọn đúng mô hình phi tuyến dựa trên cơ chế hấp thu bão hòa hay trễ khởi phát.",
+            "Phân loại được 7 phương trình hồi quy Level A trong Phân hệ 4 theo nhóm cơ chế sinh dược học (Linear, Michaelis–Menten, Tiệm cận Mũ, Sigmoid/Hill) và nhóm đa thức/lũy thừa thực nghiệm.",
+            "Lựa chọn được dạng mô hình phi tuyến phù hợp dựa trên cơ chế sinh lý (bão hòa chất mang chủ động hoặc độ trễ/cửa sổ hấp thu).",
+            "Phân tích được rủi ro dao động bất thường khi ngoại suy của các mô hình đa thức bậc 2, bậc 3 ở vùng cận 100%.",
+            "Sử dụng được chế độ `Hiển thị đối chiếu cả 7 mô hình` tại Sub-tab 1 để so sánh hình thái đường cong và độ ổn định tiệm cận trước khi khóa mô hình.",
         ],
         "prerequisites": ["Bài I1."],
         "theory": (
@@ -989,8 +997,10 @@ TAB4_SELF_LEARNING_TOPICS: List[Dict[str, Any]] = [
         "level": "2. Trung cấp (Intermediate)",
         "title": "Bài I3: Lý thuyết Mô-men (Level B) & Chiến lược Hòa tan Multiple Level C",
         "objectives": [
-            "Tính và diễn giải bộ ba đại lượng mô-men $MDT_{vitro}$, $MRT_{oral}$, $MAT_{vivo}$.",
-            "Áp dụng quy tắc ≥ 3 mốc thời điểm cho Multiple Level C để thiết lập giới hạn hòa tan.",
+            "Tính toán được bộ ba đại lượng mô-men thời gian MDT_vitro, MRT_oral và MAT_vivo để thiết lập tương quan Level B.",
+            "Kiểm chứng được điều kiện tin cậy của MAT_vivo thông qua ngưỡng %AUC_extrap ≤ 20% từ Phân hệ 2.",
+            "Giải thích được yêu cầu của FDA về việc chọn tối thiểu 3 mốc thời điểm đại diện đầu–giữa–cuối trong Multiple Level C để kiểm soát đồng thời hiện tượng bùng phát liều và độ tan hoàn toàn.",
+            "Phân biệt được khả năng phản ánh Cmax so với AUC trên các mốc thời gian khác nhau khi áp dụng Multiple Level C để thiết lập tiêu chuẩn hòa tan QC.",
         ],
         "prerequisites": ["Bài B1."],
         "theory": (
@@ -1023,8 +1033,10 @@ TAB4_SELF_LEARNING_TOPICS: List[Dict[str, Any]] = [
         "level": "3. Nâng cao (Advanced)",
         "title": "Bài A1: Đánh giá Mô hình bằng AICc & Cạm bẫy Overfitting khi Số Công thức Hạn chế",
         "objectives": [
-            "Hiểu công thức AICc và tác động của số lượng công thức (N_form) lên bậc tự do trong hồi quy IVIVC.",
-            "Nhận diện tình huống R² = 1.000 giả tạo ở Level B / Level C khi chọn mô hình nhiều tham số.",
+            "Tính toán được bậc tự do dư (`df = N - p`) và giải thích được vai trò hiệu chỉnh cỡ mẫu nhỏ của tiêu chuẩn AICc trong hồi quy IVIVC.",
+            "Phân tích được nguyên nhân xuất hiện R² = 1.000 giả tạo khi khớp mô hình 3 tham số (như Đa thức Bậc 2) trên bộ chỉ có 3 công thức ở Level B hoặc Level C.",
+            "Giải thích được lý do chỉ số R² cao ở Phân hệ 4 chỉ là điều kiện cần và phải được kiểm chứng bằng sai số dự đoán %PE tại Phân hệ 5.",
+            "Nhận diện được cảnh báo thiếu bậc tự do dư trên giao diện Bảng Mức C Đơn điểm tại Phân hệ 4 để loại bỏ các mô hình quá khớp.",
         ],
         "prerequisites": ["Bài I2, I3."],
         "theory": (
@@ -1057,8 +1069,9 @@ TAB4_SELF_LEARNING_TOPICS: List[Dict[str, Any]] = [
         "level": "3. Nâng cao (Advanced)",
         "title": "Bài A2: BCS, Cửa sổ Hấp thu và Phạm vi Hiệu chuẩn (`calibration_range`) sang Phân hệ 5–7",
         "objectives": [
-            "Phân tích ảnh hưởng của đặc tính BCS (Độ tan / Tính thấm) và thời gian vận chuyển ruột lên hình thái IVIVC.",
-            "Hiểu vai trò sống còn của `calibration_range` khi thiết lập Safe Space (Phân hệ 6) và mô phỏng VBE (Phân hệ 7).",
+            "Phân tích được tác động của phân loại BCS (I, II) và hiệu ứng cửa sổ hấp thu đường tiêu hóa lên tính khả thi và độ tuyến tính của mô hình IVIVC Level A.",
+            "Xác định được dấu hiệu cửa sổ hấp thu hẹp hoặc phân hủy ở đại tràng thông qua sự suy giảm sinh khả dụng tương đối (AUC) của công thức giải phóng chậm.",
+            "Đánh giá được phạm vi hiệu chuẩn (`calibration_range`) từ bộ công thức huấn luyện ở Phân hệ 4 nhằm bảo đảm điều kiện nội suy an toàn cho Safe Space (Phân hệ 6) và VBE (Phân hệ 7).",
         ],
         "prerequisites": ["Bài A1."],
         "theory": (
@@ -1602,7 +1615,10 @@ def render_tab4_section_questions_and_self_learning() -> None:
             continue
         is_target = bool(target_id and target_id == sl["id"])
         with st.expander(f"[{sl['level']}] {format_help_markdown(sl['title'])}", expanded=is_target):
-            st.markdown("**🎯 Mục tiêu học tập:** " + format_help_markdown(" • ".join(sl["objectives"])))
+            st.markdown("**🎯 Mục tiêu học tập:**")
+            st.markdown("Sau khi hoàn thành bài học này, người học có thể:")
+            for obj in sl["objectives"]:
+                st.markdown(f"- {format_help_markdown(obj)}")
             st.caption("**Kiến thức tiên quyết:** " + format_help_markdown(", ".join(sl["prerequisites"])))
             st.markdown(format_help_markdown(sl["theory"]))
             st.markdown(format_help_markdown(sl["equations"]))

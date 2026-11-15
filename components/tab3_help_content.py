@@ -784,9 +784,10 @@ TAB3_SELF_LEARNING_TOPICS: List[Dict[str, Any]] = [
         "level": "1. Cơ bản (Basic)",
         "title": "Bài B1: Thời gian Hòa tan Trung bình (MDT_vitro) & Ý nghĩa Hình học của Diện tích Phần bù ABC",
         "objectives": [
-            "Hiểu khái niệm Thời gian Hòa tan Trung bình (MDT_vitro) là đại lượng tóm tắt tốc độ giải phóng không phụ thuộc mô hình.",
-            "Nhận diện được vùng diện tích phần bù ABC trên đồ thị % Hòa tan – Thời gian.",
-            "Kiểm chứng được đẳng thức giữa tổng mô-men t_tb·ΔF_diss và tổng phần bù ΔABC trên bảng Hộp trắng MDT.",
+            "Giải thích được ý nghĩa của Thời gian Hòa tan Trung bình (MDT_vitro) như một thông số tóm tắt tốc độ giải phóng không phụ thuộc mô hình.",
+            "Diễn giải được ý nghĩa hình học của Diện tích Phần bù ABC trên đồ thị % Hòa tan – Thời gian và mối quan hệ nghịch với tốc độ giải phóng.",
+            "Tính toán được MDT_vitro từ ABC và độ hòa tan cuối kỳ F_last theo công thức tích phân hình thang.",
+            "Kiểm chứng được sự tương đương giữa tổng mô-men t_tb·ΔF_diss và tổng diện tích phần bù ΔABC trên bảng Hộp trắng MDT tại Phân hệ 3.",
         ],
         "prerequisites": "Kiến thức cơ bản về tích phân hình thang (đã học ở Phân hệ 2 với AUC/MRT).",
         "theory": r"""
@@ -832,9 +833,10 @@ $$ABC = \int_0^{t_{last}} \left[F_{last} - F_{diss}(t)\right] dt = \sum_{i} \lef
         "level": "1. Cơ bản (Basic)",
         "title": "Bài B2: Ba Mô hình Tiệm cận Toàn miền — Weibull, Hill (Sigmoid) & Wagner Bậc 1",
         "objectives": [
-            "Hiểu cấu trúc chung của nhóm mô hình có tiệm cận ngang F_max và thời gian tiềm tàng T_lag.",
-            "Phân biệt được vai trò các tham số α, β của Weibull so với t50, γ của Hill và kd của Wagner.",
-            "Biết vì sao Weibull thường là lựa chọn toàn diện nhất cho đường cong hòa tan giải phóng kéo dài.",
+            "Xác định được cấu trúc chung gồm tiệm cận ngang F_max và thời gian tiềm tàng T_lag của 3 mô hình toàn miền: Weibull, Hill và Wagner Bậc 1.",
+            "Phân biệt được vai trò toán học và hình thái đường cong của các cặp tham số (α, β) ở Weibull, (t50, γ) ở Hill và k_d ở Wagner Bậc 1.",
+            "Chứng minh được sự suy biến của phương trình Weibull về động học bậc 1 Wagner khi tham số hình dạng β = 1.",
+            "Đánh giá được độ phù hợp của các mô hình tiệm cận trên Bảng Xếp hạng Phân hệ 3 thông qua chỉ số AIC và dấu hiệu chạm biên tham số (như F_max = 105%).",
         ],
         "prerequisites": "Bài B1 và kiến thức hàm mũ – hàm Sigmoid cơ bản.",
         "theory": r"""
@@ -880,9 +882,10 @@ $$\text{Weibull: } F_{max}\left[1 - e^{-(t-T_{lag})^\beta / \alpha}\right] \quad
         "level": "1. Cơ bản (Basic)",
         "title": "Bài B3: Ma trận Hệ số f1, f2, Quy tắc Cắt 85% & Hai Ngữ cảnh Pháp quy Trái ngược",
         "objectives": [
-            "Nắm vững công thức và ý nghĩa định lượng của hệ số khác biệt f1 và hệ số tương đồng f2.",
-            "Hiểu quy tắc cắt mốc 85% của US FDA / EMA Q&A 3.11 đang triển khai trong compute_f1_f2().",
-            "Phân biệt rạch ròi khi nào cần f2 ≥ 50 (tương đồng sản phẩm) và khi nào cần f2 < 50 (phân biệt công thức cho IVIVC).",
+            "Giải thích được ý nghĩa định lượng của hệ số khác biệt f1 và hệ số tương đồng f2 trong so sánh hai đường cong hòa tan.",
+            "Áp dụng được quy tắc loại mốc t = 0 và cắt tại tối đa 1 điểm vượt ngưỡng 85% khi tính f1, f2 nhằm tránh tăng f2 giả tạo ở vùng bão hòa.",
+            "Phân biệt được hai mục tiêu pháp quy đối nghịch của chỉ số f2: chứng minh tương đồng lô/generic (f2 ≥ 50) với chứng minh khả năng phân biệt công thức để lập IVIVC (f2 < 50).",
+            "Đánh giá được trạng thái đạt chuẩn phân biệt công thức trên Ma trận f1/f2 tại Phân hệ 3 cho bộ 3 công thức mẫu.",
         ],
         "prerequisites": "Bài B1.",
         "theory": r"""
@@ -927,9 +930,10 @@ $$f_1 = \frac{\sum_{t=1}^n |R_t - T_t|}{\sum_{t=1}^n R_t} \times 100 \quad ; \qu
         "level": "2. Trung cấp (Intermediate)",
         "title": "Bài I1: Chẩn đoán Cơ chế Giải phóng Dược chất — Higuchi, Korsmeyer-Peppas & Ý nghĩa Số mũ n",
         "objectives": [
-            "Phân biệt 3 cơ chế giải phóng vật lý chính: Khuếch tán Fickian (Case I), Non-Fickian (Anomalous) và Giãn mạch polyme (Case-II).",
-            "Hiểu lý do mô hình Korsmeyer-Peppas và Higuchi chỉ hợp lệ ở phần đầu đường cong (F_diss ≤ 60%).",
-            "Biết cách mã nguồn core/dissolution.py tách tập điểm ≤ 65% khi khớp nhưng vẫn chấm điểm trên toàn miền.",
+            "Phân loại được 3 cơ chế giải phóng vật lý (khuếch tán Fickian, vận chuyển bất thường Non-Fickian và Case-II bậc 0) dựa trên giá trị số mũ n của mô hình Korsmeyer–Peppas.",
+            "Giải thích được cơ sở vật lý giới hạn phạm vi nghiệm đúng của mô hình Higuchi và Korsmeyer–Peppas trong vùng F_diss ≤ 60%.",
+            "Diễn giải được cách Phân hệ 3 tách tập điểm ≤ 65% để ước lượng tham số nhưng vẫn chấm điểm WSS/AIC trên toàn miền nhằm tránh chọn nhầm mô hình không có tiệm cận.",
+            "Sử dụng được kết quả số mũ n trên Bảng Xếp hạng Phân hệ 3 để giải thích cơ chế giải phóng của Công thức B mà không dùng hàm lũy thừa để khóa toàn miền.",
         ],
         "prerequisites": "Bài B2 và kiến thức bào chế viên nén giải phóng kéo dài (cốt trơ, cốt thân nước).",
         "theory": r"""
@@ -974,9 +978,10 @@ $$\text{Viên nén trụ: } n \le 0.45\ \text{(Fickian)} \quad ; \quad 0.45 < n 
         "level": "2. Trung cấp (Intermediate)",
         "title": "Bài I2: Phân tích Rủi ro Mô hình Makoid-Banakar & Tiêu chuẩn Lựa chọn AIC / BIC / AICc",
         "objectives": [
-            "Hiểu điểm mạnh và bẫy toán học 'suy giảm pha cuối sau đỉnh t_peak = n/c' của mô hình Makoid-Banakar.",
-            "Nắm chắc các chỉ số thực thi trong Phân hệ 3 (WSS, R², R² hiệu chỉnh, AIC, BIC) và công thức mở rộng AIC_c.",
-            "Biết cách phát hiện hiện tượng chạm biên tham số của curve_fit khi đọc bảng xếp hạng.",
+            "Tính toán được thời điểm cực đại t_peak = n/c của mô hình Makoid–Banakar để phát hiện nguy cơ đường cong võng xuống ở pha cuối.",
+            "So sánh được mức phạt độ phức tạp tham số giữa các tiêu chuẩn AIC, BIC và AICc để lý giải vì sao không chọn mô hình chỉ dựa trên R².",
+            "Đánh giá được chất lượng khớp mô hình trên Bảng Xếp hạng Phân hệ 3 thông qua AIC/BIC và kiểm tra hiện tượng tham số chạm giới hạn biên.",
+            "Quyết định được việc loại bỏ mô hình Makoid–Banakar khỏi lựa chọn khóa sang Phân hệ 4 khi t_peak < t_last.",
         ],
         "prerequisites": "Bài B2 và Bài I1.",
         "theory": r"""
@@ -1022,9 +1027,10 @@ $$AIC = N \ln(WSS) + 2p \quad ; \quad BIC = N \ln(WSS) + p \ln(N) \quad ; \quad 
         "level": "2. Trung cấp (Intermediate)",
         "title": "Bài I3: Nội suy Đơn điệu Từng khúc PCHIP — Khi nào Cần Khóa PCHIP Thay Mô hình Tham số?",
         "objectives": [
-            "Hiểu ưu thế bảo toàn đơn điệu của PCHIP so với đa thức bậc cao hay Cubic Spline.",
-            "Biết cách xử lý thực tế trong code khi dữ liệu có dao động sụt lún nhẹ trước khi đưa vào PCHIP.",
-            "Phân biệt tình huống nên chọn PCHIP với tình huống nên giữ Weibull/Hill/Wagner.",
+            "Giải thích được ưu thế bảo toàn tính đơn điệu và không vọt lố của nội suy PCHIP so với Cubic Spline giữa các mốc thời gian thưa.",
+            "Diễn giải được bước chiếu đơn điệu `cummax` và cắt ngưỡng `[0, f_mono,last]` khi dữ liệu hòa tan thực nghiệm có dao động sụt lún nhẹ.",
+            "Phân biệt được trường hợp nên chuyển sang khóa Nội suy đơn điệu PCHIP (đường cong đa pha có R²_adj của 6 mô hình tham số kém) với trường hợp nên giữ mô hình tham số trơn.",
+            "Thực hiện được thao tác chuyển đổi Mô hình cho công thức sang Nội suy đơn điệu PCHIP tại Phân hệ 3 để bảo toàn tính đơn điệu cho Đồ thị Levy.",
         ],
         "prerequisites": "Bài B2 và Bài I2.",
         "theory": r"""
@@ -1066,9 +1072,10 @@ $$f_{mono,i} = \max_{0 \le j \le i} F_{obs}(t_j) \quad ; \quad F_{PCHIP}(t) = \o
         "level": "3. Nâng cao (Advanced)",
         "title": "Bài A1: Phương pháp Hòa tan Phân biệt Sinh học (Biorelevant/Discriminative) & Cạm bẫy Điều kiện Thử",
         "objectives": [
-            "Hiểu sự khác biệt giữa môi trường hòa tan kiểm tra chất lượng thường quy (QC) và môi trường có ý nghĩa sinh học phục vụ IVIVC.",
-            "Phân tích ảnh hưởng của chất diện hoạt (SLS, Tween), độ pH, thiết bị USP 1/2/4 đến hệ số tương đồng f2 và mối liên hệ với hấp thu in vivo.",
-            "Nhận diện những giả định ẩn sau dữ liệu hòa tan Phân hệ 3 trước khi xây dựng IVIVC.",
+            "Phân biệt được mục tiêu thiết kế của phương pháp hòa tan kiểm soát chất lượng thường quy (QC) và phương pháp hòa tan có tính phân biệt phục vụ IVIVC.",
+            "Phân tích được tác động của 3 cạm bẫy thực nghiệm (lạm dụng chất diện hoạt hoặc khuấy quá mạnh, vi phạm điều kiện điểm chìm, hiệu ứng hình nón) lên hệ số f2 và kết quả giải ngược Levy.",
+            "Kiểm chứng được điều kiện điểm chìm (C_max,cốc ≤ 1/3 C_s,bão hòa) và tính phân biệt (f2 < 50) trước khi đưa dữ liệu hòa tan vào Phân hệ 3.",
+            "Đề xuất được hướng điều chỉnh môi trường hòa tan (như bổ sung FaSSIF hoặc SLS ở nồng độ phù hợp) cho dược chất BCS II bị bão hòa sớm.",
         ],
         "prerequisites": "Các bài cơ bản và trung cấp Phân hệ 3.",
         "theory": r"""
@@ -1112,9 +1119,9 @@ $$\text{Điểm chìm: } C_{max,\text{cốc}} = \frac{\text{Liều}}{V_{\text{m�
         "level": "3. Nâng cao (Advanced)",
         "title": "Bài A2: Lan truyền Sai số Từ Hàm Khóa Phân hệ 3 sang Đồ thị Levy (Phân hệ 4) & Tích chập (Phân hệ 5–7)",
         "objectives": [
-            "Hiểu rõ cơ chế kết nối kỹ thuật từ `locked_diss_models` sang Phân hệ 4 (`invert_dissolution_model`) và Phân hệ 5–7 (`evaluate_dissolution_model`).",
-            "Phân tích hậu quả khi khóa mô hình có F_max quá thấp, không đơn điệu hoặc có bậc thang gấp khúc.",
-            "Biết cách kiểm tra chéo tổng thể trước khi rời Phân hệ 3 để sang Phân hệ 4.",
+            "Giải thích được cơ chế truyền hàm liên tục `locked_diss_models` từ Phân hệ 3 sang phép giải ngược t_vitro(p%) ở Phân hệ 4 và phép lấy đạo hàm tích chập ở Phân hệ 5–7.",
+            "Phân tích được hậu quả lan truyền sai số lên Đồ thị Levy và %PE(Cmax) khi khóa nhầm mô hình có F_max < 90%, đuôi võng xuống hoặc đụng trần 100% sớm.",
+            "Đánh giá được tính hợp lệ tổng thể của kết quả Phân hệ 3 trước khi chuyển sang Phân hệ 4 dựa trên 3 tiêu chí: f2 < 50, thứ tự MDT_vitro hợp lý và hàm khóa trơn đơn điệu.",
         ],
         "prerequisites": "Bài I2, I3 và A1.",
         "theory": r"""
@@ -1851,6 +1858,7 @@ def render_tab3_section_questions_and_self_learning() -> None:
         st.markdown(f"#### {format_help_markdown(sl['title'])}")
         st.caption(f"Cấp độ: `{sl['level']}` | Kiến thức nền tảng cần có: *{format_help_markdown(sl['prerequisites'])}*")
         st.markdown("**🎯 Mục tiêu học tập:**")
+        st.markdown("Sau khi hoàn thành bài học này, người học có thể:")
         for obj in sl["objectives"]:
             st.markdown(f"- {format_help_markdown(obj)}")
         st.markdown("**📖 Nội dung Lý thuyết:**")

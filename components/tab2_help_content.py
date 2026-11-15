@@ -855,9 +855,10 @@ TAB2_SELF_LEARNING_TOPICS: List[Dict[str, Any]] = [
         "level": "1. Cơ bản (Basic)",
         "title": "Bài B1: Từ Đường cong Nồng độ Đường uống C_oral(t) đến NCA (AUC, AUMC, MRT_oral & F)",
         "objectives": [
-            "Hiểu cách ứng dụng tính AUC, AUMC bằng Quy tắc Hình thang Tuyến tính và xử lý ngưỡng LLOQ.",
-            "Diễn giải ý nghĩa của %AUC_extrap ≤ 20%, thời gian lưu trung bình MRT_oral và Sinh khả dụng tuyệt đối F.",
-            "Biết cách dùng thuật toán Smart λz và đọc bảng Hộp trắng NCA tại Phân hệ 2.",
+            "Giải thích được quy trình tiền xử lý ngưỡng LLOQ, chèn điểm gốc (0, 0) và thuật toán chọn pha cuối Smart λz trong tính toán NCA tại Phân hệ 2.",
+            "Tính toán được các thông số AUC_0-t, AUC_0-∞, %AUC_extrap, MRT_oral, MAT và sinh khả dụng tuyệt đối F theo quy tắc hình thang tuyến tính.",
+            "Đánh giá được độ tin cậy của kết quả AUC_0-∞ và F dựa trên tiêu chí %AUC_extrap ≤ 20% trên Bảng Diện tích Hình thang NCA.",
+            "Sử dụng được bảng Hộp trắng NCA tại Phân hệ 2 để đối chiếu từng phân đoạn diện tích của các công thức thử nghiệm.",
         ],
         "prerequisites": "Đã hoàn thành Phân hệ 1 (khóa mô hình UIR và có AUC_0-∞,IV, MRT_IV).",
         "theory": r"""
@@ -904,9 +905,10 @@ $$MRT_{oral} = \frac{AUMC_{0-\infty}}{AUC_{0-\infty}} \quad ; \quad MAT = MRT_{o
         "level": "1. Cơ bản (Basic)",
         "title": "Bài B2: Bản chất Phép Giải chập (Deconvolution) & Sự Khác biệt giữa %F(t), %F_abs(t) và R_in(t)",
         "objectives": [
-            "Hiểu khái niệm bài toán ngược giải chập: bóc tách đặc tính hấp thu in vivo ra khỏi đặc tính phân bố – thải trừ của cơ thể.",
-            "Phân biệt rạch ròi 3 đồ thị đầu ra tại Phần 2.2: %F(t), %F_abs(t) và R_in(t).",
-            "Biết tại sao Phân hệ 4 dùng %F_abs(t) để lập tương quan IVIVC Mức A, trong khi Phân hệ 5–7 cần nhân lại hệ số F.",
+            "Giải thích được bản chất bài toán ngược giải chập trong việc bóc tách quá trình hấp thu in vivo khỏi hàm đáp ứng xung đơn vị c_δ(t) của cơ thể.",
+            "Phân biệt được định nghĩa, thứ nguyên và giá trị tiệm cận cuối kỳ của 3 đại lượng đầu ra tại Phần 2.2: %F(t), %F_abs(t) và R_in(t).",
+            "Giải thích được cơ sở chuẩn hóa %F_abs(t) về thang [0%, 100%] để lập tương quan Level A tại Phân hệ 4 và lý do phải nhân lại hệ số F khi tích chập tại Phân hệ 5–7.",
+            "Đối chiếu được hai đường cong %F(t) và %F_abs(t) trên bộ dữ liệu mẫu có F = 0.85 tại giao diện Phần 2.2 của Phân hệ 2.",
         ],
         "prerequisites": "Bài B1 và kiến thức về Hàm đáp ứng xung đơn vị UIR c_δ(t) từ Phân hệ 1.",
         "theory": r"""
@@ -954,9 +956,10 @@ $$\%F_{abs}(t) = \frac{A_{abs}(t)}{A_{abs,\infty}} \times 100\% = \frac{\%F(t)}{
         "level": "1. Cơ bản (Basic)",
         "title": "Bài B3: Động học Đảo pha (Flip-Flop Kinetics) trên Viên Giải phóng Kéo dài & Vai trò của Phân hệ 1",
         "objectives": [
-            "Phân biệt Động học Thuận chiều (ka > k10) và Động học Đảo pha (ka < k10) trên đồ thị Bán lôgarit.",
-            "Hiểu cách dùng công cụ Khớp Mô hình Ngăn Đường uống tại Phần 2.1 để nhận diện Flip-Flop.",
-            "Giải thích tại sao Phân hệ 2 không thể tự ý dùng λz đường uống thay cho k10 từ Phân hệ 1.",
+            "Giải thích được cơ chế toán học từ phương trình Bateman khiến độ dốc pha cuối trên đồ thị Bán lôgarit bị chi phối bởi hằng số tốc độ nhỏ hơn giữa k_a và k10.",
+            "Phân biệt được động học thuận chiều (k_a > k10) và động học đảo pha Flip-Flop (k_a < k10) trên dữ liệu viên giải phóng kéo dài.",
+            "Giải thích được nguyên nhân không thể tự ý dùng λz của đường uống thay thế cho k10 từ Phân hệ 1 trong phép giải chập.",
+            "Sử dụng được công cụ Khớp Mô hình Ngăn Đường uống tại Phần 2.1 để nhận diện hiện tượng đảo pha trên Công thức A (Chậm).",
         ],
         "prerequisites": "Bài B1 và kiến thức về phương trình Bateman / hằng số vi mô tại Phân hệ 1.",
         "theory": r"""
@@ -1003,9 +1006,10 @@ $$\text{Pha cuối } (t \gg T_{max}): \quad \text{slope}\left[\ln C(t)\right] = 
         "level": "2. Trung cấp (Intermediate)",
         "title": "Bài I1: So sánh Wagner-Nelson (1 Ngăn) vs Loo-Riegelman / Proost 1985 (2 Ngăn)",
         "objectives": [
-            "Viết và giải thích phương trình cân bằng khối lượng 1 ngăn (W-N) và 2 ngăn (L-R).",
-            "Hiểu cơ chế tích phân giải tích chính xác của Proost (1985) để tính X_p(t)/V_c.",
-            "Giải thích quy luật sai lệch hệ thống khi áp dụng nhầm Wagner-Nelson lên thuốc 2 ngăn.",
+            "Diễn giải được phương trình cân bằng khối lượng của phương pháp Wagner-Nelson (1 ngăn) và Loo-Riegelman (2 ngăn).",
+            "Giải thích được ưu điểm của tích phân giải tích tuyến tính từng đoạn Proost (1985) so với công thức xấp xỉ Taylor gốc khi khoảng lấy mẫu Δt lớn.",
+            "Phân tích được quy luật sai lệch vọt cao pha đầu khi áp dụng nhầm phương pháp Wagner-Nelson lên dược chất có động học 2 ngăn.",
+            "Đối chiếu được sự sai khác giữa Wagner-Nelson, Loo-Riegelman và Volterra tại mục So sánh trực tiếp các Phương pháp Giải chập ở Phần 2.2.",
         ],
         "prerequisites": "Bài B2 và bộ tham số vi mô (Vc, k10, k12, k21) từ Phân hệ 1.",
         "theory": r"""
@@ -1050,9 +1054,10 @@ $$\left(\frac{X_p}{V_c}\right)_i = \left(\frac{X_p}{V_c}\right)_{i-1} e^{-k_{21}
         "level": "2. Trung cấp (Intermediate)",
         "title": "Bài I2: Ba Cơ chế Wagner-Nelson Hiệu chỉnh (F.A.T., 2 Ngăn Wagner 1974 & Michaelis-Menten)",
         "objectives": [
-            "Hiểu khái niệm Thời gian hấp thu hữu hạn (F.A.T.) và cơ chế khóa bình nguyên chống trôi dạt ở pha cuối.",
-            "Phân biệt 3 chế độ trong modified_wagner_nelson_deconvolution() và điều kiện áp dụng từng chế độ.",
-            "Biết cách hiệu chỉnh thải trừ bão hòa (V_max, K_m) khi dược chất không tuân theo thải trừ bậc 1.",
+            "Giải thích được khái niệm thời gian hấp thu hữu hạn (F.A.T.) và cơ chế khóa bình nguyên chống trôi dạt ở pha cuối của chế độ `plateau_fat`.",
+            "Phân biệt được 3 chế độ trong `modified_wagner_nelson_deconvolution()` (`plateau_fat`, `two_compartment_feathering`, `michaelis_menten`) về giả định và tính tương thích LTI sang Phân hệ 5–7.",
+            "Áp dụng được phương trình hiệu chỉnh thải trừ bão hòa (V_max, K_m) khi dược chất không tuân theo động học thải trừ bậc 1.",
+            "Thực hiện được thao tác chuyển đổi chế độ trong khung Cấu hình Tham số cho Phương pháp Wagner-Nelson Hiệu chỉnh trên giao diện Phân hệ 2.",
         ],
         "prerequisites": "Bài I1.",
         "theory": r"""
@@ -1098,9 +1103,10 @@ $$\text{Michaelis-Menten: } v_{elim}(t) = \frac{V_{max}\cdot C(t)}{K_m + C(t)} \
         "level": "2. Trung cấp (Intermediate)",
         "title": "Bài I3: Giải chập Số học Volterra Bậc thang, Điều chuẩn Sai phân Tikhonov & Ràng buộc NNLS",
         "objectives": [
-            "Hiểu cách xây dựng ma trận nhân chập tam giác dưới K từ hàm đáp ứng xung đơn vị c_δ(t) cho mọi số ngăn (1, 2, 3 ngăn).",
-            "Hiểu toán tử điều chuẩn sai phân bậc nhất D·r và thuật toán NNLS thực tế trong numerical_deconvolution().",
-            "Biết cách kiểm tra chất lượng nghiệm qua cột C_tái tạo(t) trong Bảng Hộp trắng Volterra.",
+            "Giải thích được cách xây dựng ma trận nhân chập tam giác dưới K từ hàm đáp ứng xung đơn vị c_δ(t) cho cả mô hình 1, 2 và 3 ngăn.",
+            "Diễn giải được vai trò của toán tử điều chuẩn sai phân bậc nhất D·r và ràng buộc không âm NNLS trong giải thuật giải chập số học.",
+            "Sử dụng được thanh trượt hệ số λ trên Phân hệ 2 để điều chỉnh độ trơn của đường tốc độ hấp thu R_in(t).",
+            "Kiểm chứng được độ khớp tái tạo nghiệm bằng cách đối chiếu cột C_obs(t) và C_tái tạo(t) trong Bảng Giải chập Số học Volterra.",
         ],
         "prerequisites": "Kiến thức về hàm c_δ(t) tại Phân hệ 1 và phép tích phân chập LTI.",
         "theory": r"""
@@ -1146,9 +1152,10 @@ $$\min_{\mathbf{r} \ge 0} \left\| \begin{bmatrix} \mathbf{K} \\ \text{scale}\cdo
         "level": "3. Nâng cao (Advanced)",
         "title": "Bài A1: Bản chất Đặt Không chỉnh (Hadamard Ill-Posedness) & Đánh đổi Bias–Variance khi Chọn λ",
         "objectives": [
-            "Phân tích 3 tiêu chuẩn đặt chỉnh Hadamard và giải thích tại sao tích phân chập là toán tử làm mượt nén phổ.",
-            "Hiểu sự đánh đổi giữa Phương sai (dao động nhiễu khi λ nhỏ) và Độ lệch hệ thống (bẹt đỉnh khi λ lớn).",
-            "Biết cách phát hiện Over-smoothing thông qua phần dư tái tạo (C_obs − C_tái tạo).",
+            "Giải thích được 3 tiêu chuẩn đặt chỉnh Hadamard và nguyên nhân tích phân chập tạo ra bài toán ngược đặt không chỉnh do suy giảm phổ giá trị suy biến.",
+            "Phân tích được sự đánh đổi giữa phương sai nhiễu (Variance khi λ nhỏ) và độ chệch làm phẳng đỉnh (Bias khi λ lớn) trong lựa chọn tham số điều chuẩn λ.",
+            "Áp dụng được nguyên lý cân bằng sai số tái tạo theo mức CV phân tích (1%–5%) để định hướng chọn vùng λ hợp lý trên Phân hệ 2.",
+            "Nhận diện được hiện tượng làm mượt quá mức (Over-smoothing) qua dấu hiệu bẹt đỉnh và phình đuôi trên bảng so sánh C_tái tạo(t) với C_obs(t).",
         ],
         "prerequisites": "Bài I3 và kiến thức đại số tuyến tính về chuẩn ma trận / giá trị suy biến.",
         "theory": r"""
@@ -1196,9 +1203,10 @@ $$\text{Tiêu chuẩn cân bằng: } \frac{\|\mathbf{C}_{obs} - \mathbf{C}_{\tex
         "level": "3. Nâng cao (Advanced)",
         "title": "Bài A2: Lan truyền Sai số từ LLOQ, Ngoại suy Đuôi & Phương pháp Giải chập sang Phân hệ 4–7",
         "objectives": [
-            "Theo dấu chuỗi truyền tham số từ Phân hệ 2 sang Phân hệ 4 (Mức A, B, C) và Phân hệ 5, 6, 7.",
-            "Phân tích ảnh hưởng của sai số chọn phương pháp giải chập (1 ngăn vs 2 ngăn) hoặc sai lệch F lên %PE ở Phân hệ 5.",
-            "Thiết lập bộ tiêu chí nghiệm thu dữ liệu Phân hệ 2 trước khi sang Phân hệ 4.",
+            "Xác định được các biến đầu ra cốt lõi từ Phân hệ 2 (%F_abs(t), F, MRT_oral, Cmax, AUC) truyền sang Phân hệ 4 và Phân hệ 5–7.",
+            "Phân tích được nguyên nhân sai số %PE(Cmax) gia tăng ở Phân hệ 5 khi bất tương xứng cấu trúc ngăn giữa phép giải chập (Phân hệ 2) và phép tích chập (Phân hệ 5).",
+            "Đánh giá được tác động của việc cắt LLOQ quá cao hoặc ngoại suy %AUC_extrap > 20% đến sinh khả dụng F và mẫu số chuẩn hóa A_abs,∞.",
+            "Thực hiện được quy trình kiểm tra nghiệm thu Phân hệ 2 (%AUC_extrap ≤ 20%, R²_λz ≥ 0.85, thứ hạng %F_abs và phương pháp giải chập đồng nhất) trước khi chuyển sang Phân hệ 4.",
         ],
         "prerequisites": "Hoàn thành các bài B1–B3 và I1–I3.",
         "theory": r"""
@@ -1997,6 +2005,7 @@ def render_tab2_section_questions_and_self_learning() -> None:
             st.markdown(f"### 📖 {format_help_markdown(chosen_topic['title'])}")
             st.caption(f"**Cấp độ:** `{chosen_topic['level']}` &nbsp;|&nbsp; **Mã chủ đề:** `{chosen_topic['id']}`")
             st.markdown("**1 & 2. Mục tiêu học tập (Learning Objectives):**")
+            st.markdown("Sau khi hoàn thành bài học này, người học có thể:")
             for obj in chosen_topic["objectives"]:
                 st.markdown(f"- 🎯 {format_help_markdown(obj)}")
             st.markdown(f"**3. Kiến thức cần có trước khi học (Prerequisites):** {format_help_markdown(chosen_topic['prerequisites'])}")
