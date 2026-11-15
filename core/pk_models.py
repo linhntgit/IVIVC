@@ -182,6 +182,7 @@ def convert_macro_to_micro(
         "AUC_0_inf": auc_inf,
         "AUMC_0_inf": aumc_inf,
         "MRT": mrt_iv,
+        "MRT_iv": mrt_iv,
         "lambda_z": lambda_z,
         "t_half_z": t_half_z,
         "k10": k10,
@@ -395,10 +396,12 @@ def _compute_parameter_uncertainty(
         off_diag = np.abs(corr_mat - np.eye(n_params))
         max_abs_corr = float(np.max(off_diag))
         eigvals = np.linalg.eigvalsh(corr_mat)
-        cond_num = float(np.sqrt(max(float(np.max(eigvals)), 1e-12) / max(float(np.min(eigvals)), 1e-12)))
+        cond_num = float(max(float(np.max(eigvals)), 1e-12) / max(float(np.min(eigvals)), 1e-12))
+        sv_ratio = float(np.sqrt(cond_num))
     else:
         max_abs_corr = 0.0
         cond_num = 1.0
+        sv_ratio = 1.0
 
     # 3. Phương pháp Delta Đa biến (Multivariate Delta Method) cho tham số vi mô & sơ cấp
     theta_m = popt_sorted[: 2 * n_comp].copy()
@@ -514,6 +517,7 @@ def _compute_parameter_uncertainty(
             "max_cv_pct": max_cv_pct,
             "max_abs_corr": max_abs_corr,
             "condition_number": cond_num,
+            "singular_value_ratio": sv_ratio,
             "status": ident_status,
         },
     }
@@ -613,6 +617,7 @@ def fit_single_reference_model(
     macro_pairs = [(float(popt[2 * i]), float(popt[2 * i + 1])) for i in range(n_comp)]
     macro_pairs_sorted = sorted(macro_pairs, key=lambda x: x[1], reverse=True)
     pk_params = convert_macro_to_micro(macro_pairs_sorted, dose=dose)
+    pk_params["is_relative_f"] = bool(is_oral_sol)
     if is_oral_sol:
         if use_tlag:
             pk_params["ka_ref"] = float(popt[-2])
@@ -643,6 +648,7 @@ def fit_single_reference_model(
         "dose": dose,
         "t_inf": t_inf,
         "use_tlag": bool(use_tlag) if is_oral_sol else False,
+        "is_relative_f": bool(is_oral_sol),
         "weighting": w_code,
         "popt": [float(x) for x in popt],
         "macro_pairs": macro_pairs_sorted,
@@ -791,13 +797,28 @@ def fit_oral_compartmental_model(
     lower = [1e-5] * (2 * n_comp + 1) + ([0.0] if use_tlag else [])
     upper = [c_max * 30.0, 20.0] * n_comp + [25.0] + ([5.0] if use_tlag else [])
 
+    eps = 1e-6
+    w_str = str(weighting or "1")
+    if "1/Y^2" in w_str or "1/Y2" in w_str or "1/Y_obs^2" in w_str or "^2" in w_str or "²" in w_str:
+        sigma = np.maximum(c_f, eps)
+        w_code = "1/Y^2"
+    elif "1/Y" in w_str:
+        sigma = np.sqrt(np.maximum(c_f, eps))
+        w_code = "1/Y"
+    else:
+        sigma = None
+        w_code = "1"
+
     try:
-        popt, _ = curve_fit(_oral_fn, t_f, c_f, p0=p0, bounds=(lower, upper), maxfev=25000)
+        if sigma is not None:
+            popt, _ = curve_fit(_oral_fn, t_f, c_f, p0=p0, sigma=sigma, absolute_sigma=False, bounds=(lower, upper), maxfev=25000)
+        else:
+            popt, _ = curve_fit(_oral_fn, t_f, c_f, p0=p0, bounds=(lower, upper), maxfev=25000)
     except Exception:
         popt = np.array(p0, dtype=float)
 
     c_pred = _oral_fn(t_f, *popt)
-    gof = compute_gof_metrics(c_f, c_pred, n_params=len(popt), weighting=weighting)
+    gof = compute_gof_metrics(c_f, c_pred, n_params=len(popt), weighting=w_code)
 
     if use_tlag:
         tlag_fit = float(popt[-1])

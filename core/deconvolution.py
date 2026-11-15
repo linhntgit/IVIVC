@@ -60,6 +60,8 @@ def wagner_nelson_deconvolution(
     # Lượng thuốc hấp thu tích lũy A_abs(t) [mg]
     a_abs = vc * c_plus_k10_auc
     a_abs_mono = np.maximum.accumulate(a_abs)
+    a_abs_max = max(float(np.max(a_abs)), 1e-9)
+    incomplete_absorption_warning = bool(len(a_abs) >= 3 and (a_abs[-1] - a_abs[-3]) > 0.02 * a_abs_max)
     a_abs_inf = max(float(a_abs_mono[-1]), vc * denom_inf, 1e-6)
 
     pct_f_bio = (a_abs_mono / max(dose_oral, 1e-6)) * 100.0
@@ -95,6 +97,7 @@ def wagner_nelson_deconvolution(
         "pct_F": pct_f_bio,
         "pct_F_abs": pct_f_abs,
         "F_estimated": float(a_abs_inf / dose_oral),
+        "incomplete_absorption_warning": incomplete_absorption_warning,
         "step_df": step_df,
     }
 
@@ -199,12 +202,15 @@ def modified_wagner_nelson_deconvolution(
             "pct_F": pct_f_bio,
             "pct_F_abs": pct_f_abs,
             "F_estimated": float(a_abs_inf / dose_oral),
+            "incomplete_absorption_warning": bool(len(a_abs_raw) >= 3 and (a_abs_raw[-1] - a_abs_raw[-3]) > 0.02 * max(float(np.max(a_abs_raw)), 1e-9)),
+            "km_is_heuristic_default": False,
             "step_df": step_df,
         }
 
     elif mode == "michaelis_menten":
         # Chế độ C: Thải trừ bão hòa phi tuyến Michaelis-Menten (Hayashi et al. 2001)
         c_max = float(np.max(c))
+        km_is_heuristic_default = bool(km is None or km <= 0 or vmax is None or vmax <= 0)
         if km is None or km <= 0:
             km = max(c_max * 0.5, 0.1)
         if vmax is None or vmax <= 0:
@@ -255,6 +261,8 @@ def modified_wagner_nelson_deconvolution(
             "step_df": step_df,
             "vmax": vmax,
             "km": km,
+            "km_is_heuristic_default": km_is_heuristic_default,
+            "incomplete_absorption_warning": bool(len(a_abs_raw) >= 3 and (a_abs_raw[-1] - a_abs_raw[-3]) > 0.02 * max(float(np.max(a_abs_raw)), 1e-9)),
         }
 
     else:
@@ -325,6 +333,8 @@ def modified_wagner_nelson_deconvolution(
             "F_estimated": float(a_inf / dose_oral),
             "step_df": step_df,
             "t_cutoff": float(t[k_cutoff]),
+            "km_is_heuristic_default": False,
+            "incomplete_absorption_warning": bool(len(a_raw) >= 3 and (a_raw[-1] - a_raw[-3]) > 0.02 * max(float(np.max(a_raw)), 1e-9)),
         }
 
 
@@ -548,13 +558,27 @@ def run_all_deconvolutions_for_formulation(
     c = df_oral.iloc[:, 1].to_numpy(dtype=float)
 
     pk_iv = locked_uir_model.get("pk_params", {})
+    macro_pairs_iv = locked_uir_model.get("macro_pairs", [(7.6923, 0.80), (2.3077, 0.15)])
+    n_comp_ref = int(locked_uir_model.get("n_comp", pk_iv.get("n_comp", len(macro_pairs_iv))))
     k10 = float(pk_iv.get("k10", nca_res.get("lambda_z", 0.25)))
     k12 = float(pk_iv.get("k12", 0.0))
     k21 = float(pk_iv.get("k21", 0.30))
     vc = float(pk_iv.get("Vc", 10.0))
     dose_iv = float(locked_uir_model.get("dose", 100.0))
 
-    macro_pairs_iv = locked_uir_model.get("macro_pairs", [(7.6923, 0.80), (2.3077, 0.15)])
+    if n_comp_ref >= 2:
+        lz_ref = float(pk_iv.get("lambda_z", np.nan))
+        if not np.isfinite(lz_ref) or lz_ref <= 0:
+            lz_ref = min((float(l_i) for _, l_i in macro_pairs_iv), default=k10)
+        cl_ref = float(pk_iv.get("CL", vc * k10))
+        ke_wn = lz_ref if (np.isfinite(lz_ref) and lz_ref > 0) else k10
+        vc_wn = (cl_ref / ke_wn) if ke_wn > 0 else vc
+        wn_multicomp_warning = True
+    else:
+        ke_wn = k10
+        vc_wn = vc
+        wn_multicomp_warning = False
+
     macro_pairs_unit = [(float(a_i) / dose_iv, float(l_i)) for a_i, l_i in macro_pairs_iv]
 
     auc_inf_oral = float(nca_res.get("AUC_0_inf", 0.0))
@@ -562,11 +586,14 @@ def run_all_deconvolutions_for_formulation(
     wn_res = wagner_nelson_deconvolution(
         t=t,
         c=c,
-        k10=k10,
-        vc=vc,
+        k10=ke_wn,
+        vc=vc_wn,
         dose_oral=dose_oral,
         auc_0_inf=auc_inf_oral,
     )
+    wn_res["wn_multicomp_warning"] = wn_multicomp_warning
+    wn_res["ke_used"] = float(ke_wn)
+    wn_res["v_used"] = float(vc_wn)
     mod_wn_res = modified_wagner_nelson_deconvolution(
         t=t,
         c=c,

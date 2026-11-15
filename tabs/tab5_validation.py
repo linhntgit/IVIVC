@@ -21,6 +21,7 @@ from components.tab5_help_content import (
 )
 from components.table_glossary import get_column_config, render_table_glossary_popover
 from core.convolution import run_internal_validation, run_external_validation
+from core.ivivc import describe_effective_level_a_mapping
 from core.state_manager import bump_editor_version
 from data.sample_datasets import get_demo_external_validation_data
 from tabs.tab4_ivivc_levels import ensure_tab4_calculated
@@ -105,11 +106,20 @@ def render_tab5() -> None:
         bio_summary = f"$F_{{tb}} = {locked_ivivc['mean_F_bioavail']:.3f}$"
         la_txt_disp = la_txt
 
+    eff_map5 = describe_effective_level_a_mapping(
+        level_a_model_info=locked_ivivc.get("level_a_reg"),
+        slope=float(locked_ivivc.get("level_a_slope", 1.0)),
+        intercept=float(locked_ivivc.get("level_a_intercept", 0.0)),
+        is_dose_mode=(resp_mode == "dose_fraction_tcutoff"),
+    )
     st.info(
         f"**Mô hình IVIVC Level A đang thẩm định ({la_name}):** "
         f"{format_katex_math_symbols(levy_txt)} | {format_katex_math_symbols(la_txt_disp)} | "
         f"{bio_summary} | Hàm đáp ứng xung: **{locked_uir['model_name']}**."
     )
+    if eff_map5["boundary_correction_applied"]:
+        st.caption("Ánh xạ hiệu dụng thực thi khi tích chập (sau điều kiện biên $F_{\\text{abs}}(0)=0$):")
+        st.latex(eff_map5["effective_equation_latex"])
     st.caption(
         "Điều kiện biên vật lý: phần hấp thu phụ thuộc hòa tan bắt đầu từ 0; "
         "hệ số chặn của hồi quy Level A được loại khỏi lượng hấp thu ban đầu. "

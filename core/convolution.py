@@ -640,9 +640,11 @@ def simulate_multiple_dose_superposition(
         slope, _ = np.polyfit(t_s[tail], np.log(c_s[tail]), 1)
         if slope < 0 and np.all(np.diff(c_s[tail]) < 0):
             lz = -float(slope)
-    if c_s[-1] == 0:
+    if c_s[-1] <= 0:
         lz = np.nan
-    needs_tail = n_doses * tau > t_s[-1]
+    needs_tail = (n_doses * tau > t_s[-1]) and (c_s[-1] > 0)
+    if needs_tail and not np.isfinite(lz):
+        pass
     steps = max(2, int(np.ceil(tau / 0.05)))
     times = np.linspace(0, tau, steps + 1)
     t_multi = np.linspace(0, n_doses * tau, n_doses * steps + 1)
@@ -653,7 +655,10 @@ def simulate_multiple_dose_superposition(
         over_range = t_query > t_s[-1]
         res[in_range] = np.interp(t_query[in_range], t_s, c_s)
         if np.any(over_range):
-            res[over_range] = c_s[-1] * np.exp(-lz * (t_query[over_range] - t_s[-1]))
+            if c_s[-1] <= 0.0:
+                res[over_range] = 0.0
+            else:
+                res[over_range] = c_s[-1] * np.exp(-lz * (t_query[over_range] - t_s[-1]))
         return res
 
     c_multi = np.zeros_like(t_multi, dtype=float)

@@ -334,8 +334,29 @@ def render_tab2() -> None:
     with nca_hdr3:
         render_tab2_nca_contextual_popover()
 
+    locked_uir_cur = st.session_state.get("locked_uir_model", {})
+    is_rel_ref = bool(
+        locked_uir_cur.get("is_relative_f", False)
+        or locked_uir_cur.get("pk_params", {}).get("is_relative_f", False)
+        or "Oral" in str(locked_uir_cur.get("route", ""))
+        or "Dung dịch" in str(locked_uir_cur.get("route", ""))
+    )
+    disp_nca_df = nca_summary_df.rename(
+        columns=(
+            {
+                "Sinh khả dụng tuyệt đối F": "Sinh khả dụng tương đối F_rel",
+                "F (%)": "F_rel (%)",
+            }
+            if is_rel_ref
+            else {}
+        )
+    )
+    f_col_disp = "Sinh khả dụng tương đối F_rel" if is_rel_ref else "Sinh khả dụng tuyệt đối F"
+    f_pct_col_disp = "F_rel (%)" if is_rel_ref else "F (%)"
+    if is_rel_ref:
+        st.info("ℹ️ Dữ liệu tham chiếu ở Phân hệ 1 là **Dung dịch uống**: các giá trị sinh khả dụng bên dưới là **Sinh khả dụng tương đối ($F_{\\text{rel}}$)** so với dung dịch tham chiếu.")
     st.dataframe(
-        nca_summary_df.style.format(
+        disp_nca_df.style.format(
             {
                 "Liều D_oral (mg)": "{:.1f}",
                 "Cmax (mg/L)": "{:.4f}",
@@ -347,11 +368,11 @@ def render_tab2() -> None:
                 "%AUC ngoại suy (%)": "{:.2f}%",
                 "AUMC_0-∞ (mg·h²/L)": "{:.2f}",
                 "MRT_oral (h)": "{:.2f}",
-                "Sinh khả dụng tuyệt đối F": "{:.4f}",
-                "F (%)": "{:.2f}%",
+                f_col_disp: "{:.4f}",
+                f_pct_col_disp: "{:.2f}%",
             }
         ),
-        column_config=get_column_config(nca_summary_df.columns),
+        column_config=get_column_config(disp_nca_df.columns),
         width="stretch",
         hide_index=True,
     )
@@ -513,6 +534,28 @@ def render_tab2() -> None:
                 st.caption("🛡️ **Bộ lọc F.A.T.:** Tự động xác định thời điểm kết thúc hấp thu trong ống tiêu hóa và khóa bình nguyên tiệm cận 100%, khử hoàn toàn sai số ngoại suy đuôi.")
             elif sel_mode == "two_compartment_feathering":
                 st.caption("📐 **Bổ sung Mô sâu $X_p$:** Khôi phục lượng thuốc phân bố sang mô ngoại vi, loại bỏ hiện tượng đánh giá thấp hấp thu giai đoạn đầu.")
+
+    sel_deconv_results = [
+        deconv_stage[f][sel_dm]
+        for f in active_deconv_forms
+        if f in deconv_stage and sel_dm in deconv_stage[f]
+    ]
+    if sel_dm == "Wagner-Nelson (1 ngăn)" and any(r.get("wn_multicomp_warning") for r in sel_deconv_results):
+        st.warning(
+            r"⚠️ **Lưu ý giả định 1 ngăn (Wagner-Nelson):** Mô hình tham chiếu là đa ngăn; "
+            r"Wagner-Nelson đang dùng $k_e = \lambda_z$ và $V_z = CL/\lambda_z$ (xấp xỉ 1 ngăn). "
+            r"Khuyến nghị ưu tiên **Loo-Riegelman (2 ngăn)** hoặc **Giải chập Số học** để mô tả chính xác pha phân bố."
+        )
+    if any(r.get("incomplete_absorption_warning") for r in sel_deconv_results):
+        st.warning(
+            "⚠️ **Cảnh báo hấp thu chưa đạt bình nguyên:** Lượng thuốc hấp thu tích lũy ở 2 khoảng lấy mẫu cuối vẫn tăng >2%; "
+            "`%F_abs` chuẩn hóa và `F_estimated` có thể chưa hội tụ hoàn toàn."
+        )
+    if sel_dm == "Wagner-Nelson hiệu chỉnh (Modified W-N)" and any(r.get("km_is_heuristic_default") for r in sel_deconv_results):
+        st.info(
+            r"ℹ️ **Tham số Michaelis-Menten mặc định:** Giá trị $V_{\max}$ và $K_m$ đang ước lượng heuristic từ dữ liệu; "
+            r"hãy nhập giá trị thực nghiệm nếu có."
+        )
 
     fig_dec_all = make_subplots(
         rows=1,

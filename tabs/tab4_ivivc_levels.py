@@ -35,6 +35,7 @@ from core.ivivc import (
     build_level_b_correlation,
     build_level_c_correlations,
     build_level_d_correlation,
+    describe_effective_level_a_mapping,
     normalize_ivivc_response_mode,
 )
 from tabs.tab2_oral_deconv import ensure_tab2_calculated, DECONV_METHODS
@@ -68,7 +69,8 @@ def compute_all_ivivc_levels() -> None:
         return
     diss_stage_by_form = st.session_state["calibration_dissolution_stage"]["by_formulation"]
     oral_nca_by_form = st.session_state["oral_nca_stage"]["by_formulation"]
-    mrt_iv = float(st.session_state["locked_uir_model"]["pk_params"].get("MRT_iv", 6.0))
+    pk_iv_cur = st.session_state["locked_uir_model"]["pk_params"]
+    mrt_iv = float(pk_iv_cur.get("MRT", pk_iv_cur.get("MRT_iv", 6.0)))
     use_levy = bool(st.session_state.get("ivivc_use_levy_scaling", True))
 
     sel_la_model = st.session_state.get("level_a_corr_model", LEVEL_A_MODEL_NAMES[0])
@@ -115,6 +117,7 @@ def compute_all_ivivc_levels() -> None:
         diss_stage_by_form=diss_stage_by_form,
         diss_models_by_form=diss_models_by_form,
         oral_nca_by_form=oral_nca_by_form,
+        eval_time_h=float(st.session_state.get("level_d_eval_time_h", 4.0)),
     )
 
     st.session_state["ivivc_stage"] = {
@@ -476,6 +479,15 @@ def render_tab4() -> None:
             if is_dose_mode:
                 la_latex = la_latex.replace(r"\%F_{abs}", r"\%F")
             st.latex(la_latex + rf" \quad (R^2 = {reg_a['R2']:.4f})")
+            eff_map = describe_effective_level_a_mapping(
+                level_a_model_info=reg_a,
+                slope=la["level_a_slope"],
+                intercept=la["level_a_intercept"],
+                is_dose_mode=is_dose_mode,
+            )
+            if eff_map["boundary_correction_applied"]:
+                st.caption("Ánh xạ hiệu dụng sau điều kiện biên $F_{\\text{abs}}(0)=0$ khi tích chập:")
+                st.latex(eff_map["effective_equation_latex"])
 
         # Đồ thị đôi: Levy Plot + Level A Correlation + Residual Plot
         fig_a = make_subplots(
@@ -734,6 +746,13 @@ def render_tab4() -> None:
                 width="stretch",
                 hide_index=True,
             )
+            if lb.get("has_nonpositive_mat", False):
+                bad_forms = ", ".join(lb.get("nonpositive_mat_forms", []))
+                st.warning(
+                    f"⚠️ **Cảnh báo $MAT_{{\\text{{vivo}}}} \\le 0$ ở [{bad_forms}]:** "
+                    r"$MRT_{\text{oral}} \le MRT_{\text{IV}}$ (thường do `%AUC_extrap > 20%` hoặc sai lệch ước lượng $MRT_{\text{IV}}$). "
+                    r"Bảng hiển thị giá trị thực tế không kẹp ngưỡng giả tạo."
+                )
             st.markdown(f"**Phương trình Mức B đang chọn ({lb['selected_level_b_model'].split('(')[0].strip()}):**")
             st.latex(reg_mrt.get("formula_latex", "") + rf" \quad (R^2 = {reg_mrt['R2']:.4f})")
             st.latex(reg_mat.get("formula_latex", "") + rf" \quad (R^2 = {reg_mat['R2']:.4f})")
@@ -1000,6 +1019,24 @@ def render_tab4() -> None:
         with ld_top2:
             render_tab4_level_bcd_contextual_popover("D")
 
+        ld_eval_t = st.number_input(
+            "Mốc thời gian đánh giá hòa tan In Vitro cho Mức D (h):",
+            min_value=0.1,
+            value=float(st.session_state.get("level_d_eval_time_h", 4.0)),
+            step=0.5,
+            key="ui_tab4_ld_eval_time",
+            help="Thời điểm t (giờ) trích xuất % hòa tan In Vitro để xếp hạng tương quan thứ bậc với Cmax In Vivo (mặc định 4.0 h).",
+        )
+        if abs(float(ld_eval_t) - float(st.session_state.get("level_d_eval_time_h", 4.0))) > 1e-6:
+            st.session_state["level_d_eval_time_h"] = float(ld_eval_t)
+            compute_all_ivivc_levels()
+            ivivc_stage = st.session_state["ivivc_stage"]
+            ld = ivivc_stage["level_d"]
+            df_d = ld["df_level_d"]
+
+        diss_col_d = ld.get("diss_col_name", "% Hòa tan tại 4h (%)")
+        t_eval_lbl = f"{float(ld.get('eval_time_h', 4.0)):g}h"
+
         d1, d2 = st.columns([0.52, 0.48], gap="medium")
         with d1:
             d1_h1, d1_h2 = st.columns([0.65, 0.35], vertical_alignment="center")
@@ -1023,12 +1060,12 @@ def render_tab4() -> None:
             m_s2.metric(r"Tương quan hạng Kendall ($\tau_k$)", f"{ld['kendall_tau']:.4f}", f"p-value = {ld['kendall_p']:.4f}")
 
         with d2:
-            fig_d = make_subplots(specs=[[{"secondary_y": True}]], subplot_titles=("So sánh Thứ bậc % Hòa tan (4h) & C<sub>max</sub> In Vivo",))
+            fig_d = make_subplots(specs=[[{"secondary_y": True}]], subplot_titles=(f"So sánh Thứ bậc % Hòa tan ({t_eval_lbl}) & C<sub>max</sub> In Vivo",))
             fig_d.add_trace(
                 go.Bar(
                     x=df_d["Công thức"],
-                    y=df_d["% Hòa tan tại 4h (%)"],
-                    name="% Hòa tan tại 4h (In Vitro)",
+                    y=df_d[diss_col_d],
+                    name=f"% Hòa tan tại {t_eval_lbl} (In Vitro)",
                     marker_color="#3b82f6",
                     offsetgroup=1,
                 ),
@@ -1045,7 +1082,7 @@ def render_tab4() -> None:
                 secondary_y=True,
             )
             fig_d.update_layout(barmode="group")
-            fig_d.update_yaxes(title_text="% Hòa tan tại 4h (%)", secondary_y=False)
+            fig_d.update_yaxes(title_text=f"{diss_col_d}", secondary_y=False)
             fig_d.update_yaxes(title_text="C<sub>max</sub> In Vivo (mg/L)", secondary_y=True)
             style_plotly_figure(fig_d, height=360, legend_y=-0.22, bottom_margin=72)
             st.plotly_chart(fig_d, width="stretch")

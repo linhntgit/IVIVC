@@ -348,10 +348,15 @@ def render_tab7() -> None:
             f"N = {vbe['step4_design']['n_subjects']} ({vbe['step4_design']['study_design'].split('(')[0].strip()})",
             app_chk["validation_status"],
         )
+        itt_suffix = (
+            f" | ITT: {be_st.get('P_BE_itt_pct', be_st['P_BE_pct']):.1f}%"
+            if be_st.get("n_non_evaluable", 0) > 0
+            else ""
+        )
         top_m4.metric(
             f"4–5. Xác suất $P(\\mathrm{{BE}})$ [Chạy nhiều Trial: {be_st['n_completed']} Trials]",
             f"P(BE) = {be_st['P_BE_pct']:.1f}%",
-            f"Đạt {be_st['n_passing']}/{be_st['n_evaluable']} Trials (95% CI: {be_st['P_BE_ci95_low']:.1f}–{be_st['P_BE_ci95_high']:.1f}%)",
+            f"Đạt {be_st['n_passing']}/{be_st['n_evaluable']} Trials (95% CI: {be_st['P_BE_ci95_low']:.1f}–{be_st['P_BE_ci95_high']:.1f}%){itt_suffix}",
         )
         if not vbe.get("regulatory_ready", False):
             st.warning("Exploratory VBE only: internal IVIVC validation is not established. "
@@ -602,21 +607,26 @@ def render_tab7() -> None:
                 args=('ui_vbe_reg_mode_s2', 'ui_vbe_reg_mode_s7'),
                 help="Chọn cơ quan quản lý dược phẩm (US FDA hoặc EMA) để áp dụng quy tắc tính $f_1/f_2$ và tiêu chuẩn đánh giá BE.",
             )
-            if sel_reg != st.session_state.get("vbe_regulatory_mode"):
+            if sel_reg != cur_reg:
                 st.session_state["vbe_regulatory_mode"] = sel_reg
                 run_full_vbe_pipeline(show_progress=False)
                 vbe = st.session_state["vbe_stage"]
+            else:
+                st.session_state.setdefault("vbe_regulatory_mode", sel_reg)
         with f_c2:
+            cur_85 = bool(st.session_state.get("vbe_f2_apply_85_rule", True))
             chk_85 = st.checkbox(
                 "Áp dụng quy tắc lấy tối đa 1 mốc sau khi cả R & T > 85%",
-                value=bool(st.session_state.get("vbe_f2_apply_85_rule", True)),
+                value=cur_85,
                 key="ui_vbe_85_rule",
                 help="Quy tắc FDA/EMA: Chỉ lấy tối đa 1 mốc thời gian sau khi cả thuốc thử và đối chứng đều đạt mức hòa tan trên 85%.",
             )
-            if chk_85 != st.session_state.get("vbe_f2_apply_85_rule"):
+            if chk_85 != cur_85:
                 st.session_state["vbe_f2_apply_85_rule"] = chk_85
                 run_full_vbe_pipeline(show_progress=False)
                 vbe = st.session_state["vbe_stage"]
+            else:
+                st.session_state.setdefault("vbe_f2_apply_85_rule", chk_85)
         with f_c3:
             st.latex(r"f_2 = 50 \cdot \log_{10}\left\{\frac{100}{\sqrt{1 + \frac{1}{n}\sum (R_t - T_t)^2}}\right\}")
 
@@ -727,18 +737,19 @@ def render_tab7() -> None:
                 help="Phương pháp trọng số khi tối ưu phi tuyến: Uniform OLS (trọng số đều = 1) hoặc Weighted SE (nghịch đảo bình phương sai số chuẩn).",
             )
         with s3_c4:
+            cur_lag = bool(st.session_state.get("vbe_fit_allow_lag", False))
             chk_lag = st.checkbox(
                 r"Cho phép Thời gian trễ hòa tan ($T_{\text{lag}} \ge 0$)",
-                value=bool(st.session_state.get("vbe_fit_allow_lag", False)),
+                value=cur_lag,
                 key="ui_vbe_fit_lag",
                 help=r"Ước lượng thêm tham số thời gian trễ $T_{\text{lag}}$ (h) trước khi bắt đầu giải phóng hoạt chất.",
             )
 
         if (
-            sel_mr != st.session_state.get("vbe_selected_model_R")
-            or sel_mt != st.session_state.get("vbe_selected_model_T")
-            or sel_wm != st.session_state.get("vbe_fit_weighting")
-            or chk_lag != st.session_state.get("vbe_fit_allow_lag")
+            sel_mr != cur_mr
+            or sel_mt != cur_mt
+            or sel_wm != cur_wm
+            or chk_lag != cur_lag
         ):
             st.session_state["vbe_selected_model_R"] = sel_mr
             st.session_state["vbe_selected_model_T"] = sel_mt
@@ -746,6 +757,11 @@ def render_tab7() -> None:
             st.session_state["vbe_fit_allow_lag"] = chk_lag
             run_full_vbe_pipeline(show_progress=False)
             vbe = st.session_state["vbe_stage"]
+        else:
+            st.session_state.setdefault("vbe_selected_model_R", sel_mr)
+            st.session_state.setdefault("vbe_selected_model_T", sel_mt)
+            st.session_state.setdefault("vbe_fit_weighting", sel_wm)
+            st.session_state.setdefault("vbe_fit_allow_lag", chk_lag)
 
         if vbe.get("is_ready", False):
             fit_res = vbe["step3_fitting"]
@@ -1774,25 +1790,27 @@ def render_tab7() -> None:
                 help="Dạng bào chế: Giải phóng biến đổi (MR) hoặc Giải phóng ngay (IR) theo ICH M13A.",
             )
         with b7_c3:
+            cur_hvd = bool(st.session_state.get("vbe_enable_rsabe_hvd", False))
             chk_hvd = st.checkbox(
                 "Cho phép Mở rộng Giới hạn / RSABE cho Thuốc Biến thiên Cao (HVD, Thiết kế Replicate)",
-                value=bool(st.session_state.get("vbe_enable_rsabe_hvd", False)),
+                value=cur_hvd,
                 key="ui_vbe_hvd",
                 help="Áp dụng phương pháp RSABE (FDA) hoặc ABEL (EMA) để nới rộng giới hạn BE cho thuốc có biến thiên cao (ISCV > 30%).",
             )
         with b7_c4:
+            cur_nti = bool(st.session_state.get("vbe_is_nti_drug", False))
             chk_nti = st.checkbox(
                 "Thuốc Khoảng trị liệu Hẹp (NTI: 90.00% – 111.11%)",
-                value=bool(st.session_state.get("vbe_is_nti_drug", False)),
+                value=cur_nti,
                 key="ui_vbe_nti",
                 help="Áp dụng tiêu chuẩn thuốc khoảng trị liệu hẹp (NTI): thắt chặt khoảng tin cậy 90% về [90.00% – 111.11%].",
             )
 
         if (
-            sel_reg7 != st.session_state.get("vbe_regulatory_mode")
-            or sel_dft != st.session_state.get("vbe_dosage_form_type")
-            or chk_hvd != st.session_state.get("vbe_enable_rsabe_hvd")
-            or chk_nti != st.session_state.get("vbe_is_nti_drug")
+            sel_reg7 != cur_reg7
+            or sel_dft != cur_dft
+            or chk_hvd != cur_hvd
+            or chk_nti != cur_nti
         ):
             st.session_state["vbe_regulatory_mode"] = sel_reg7
             st.session_state["vbe_dosage_form_type"] = sel_dft
@@ -1808,6 +1826,11 @@ def render_tab7() -> None:
                 st.session_state["vbe_theta_high"] = 125.0
             run_full_vbe_pipeline(show_progress=False)
             vbe = st.session_state["vbe_stage"]
+        else:
+            st.session_state.setdefault("vbe_regulatory_mode", sel_reg7)
+            st.session_state.setdefault("vbe_dosage_form_type", sel_dft)
+            st.session_state.setdefault("vbe_enable_rsabe_hvd", chk_hvd)
+            st.session_state.setdefault("vbe_is_nti_drug", chk_nti)
 
         if vbe.get("is_ready", False):
             be_st = vbe["step7_be_stats"]
@@ -1837,7 +1860,19 @@ def render_tab7() -> None:
             st.markdown(
                 f"**I.1. [KẾT QUẢ CHẠY NHIỀU TRIAL] Các Chỉ số Tổng hợp Đa thử nghiệm & Xác suất Tương đương Sinh học $P(\\text{{BE}})$ ({n_comp_trials} Trials):**"
             )
-            st.caption(f"Sai số chuẩn Monte Carlo của $P(\\text{{BE}})$ qua {be_st['n_evaluable']} Trials hợp lệ: {be_st.get('P_BE_mcse_pct', np.nan):.2f} điểm phần trăm.")
+            itt_p = float(be_st.get("P_BE_itt_pct", p_be))
+            itt_lo = float(be_st.get("P_BE_itt_ci95_low", be_st["P_BE_ci95_low"]))
+            itt_hi = float(be_st.get("P_BE_itt_ci95_high", be_st["P_BE_ci95_high"]))
+            cv_real_cmax = float(be_st.get("realized_cv_intra_cmax_pct", np.nan))
+            cv_real_auc = float(be_st.get("realized_cv_intra_auc_pct", np.nan))
+            mcse_val = float(be_st.get("P_BE_mcse_pct", np.nan))
+            st.caption(
+                f"Sai số chuẩn Monte Carlo của $P(\\text{{BE}})$ qua {be_st['n_evaluable']} Trials hợp lệ: {mcse_val:.2f} điểm phần trăm. "
+                + rf"$P(\text{{BE}})_{{\text{{ITT}}}}$ (trên {be_st['n_requested']} Trials yêu cầu): **{itt_p:.1f}%** "
+                + f"(95% CI: [{itt_lo:.1f}%, {itt_hi:.1f}%]) | "
+                + rf"CV thực chứng trung vị: $C_{{\max}} = {cv_real_cmax:.1f}\%$, "
+                + rf"$\mathrm{{AUC}}_{{0-t}} = {cv_real_auc:.1f}\%$."
+            )
 
             sm1, sm2, sm3, sm4, sm5 = st.columns(5)
             sm1.metric("Số Trial Hoàn thành / Yêu cầu [Nhiều Trial]", f"{be_st['n_completed']} / {be_st['n_requested']}")

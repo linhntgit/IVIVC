@@ -16,7 +16,7 @@ from scipy.interpolate import PchipInterpolator
 from core.metrics import compute_gof_metrics, compute_f1_f2
 
 
-def compute_mdt_vitro(t: np.ndarray, f_diss: np.ndarray) -> Dict[str, Any]:
+def compute_mdt_vitro(t: np.ndarray, f_diss: np.ndarray, monotone_tol: float = 1.5) -> Dict[str, Any]:
     """
     Tính Thời gian Hòa tan Trung bình (MDT_vitro) bằng phương pháp Diện tích ABC (Area Between Curves):
     ABC = int_0^{t_last} (F_last - F_diss(t)) dt
@@ -32,25 +32,30 @@ def compute_mdt_vitro(t: np.ndarray, f_diss: np.ndarray) -> Dict[str, Any]:
         t = np.insert(t, 0, 0.0)
         f_diss = np.insert(f_diss, 0, 0.0)
 
-    f_inf = float(f_diss[-1])
     dt = np.diff(t)
-    df = np.diff(f_diss)
+    df_raw = np.diff(f_diss)
     t_mid = 0.5 * (t[:-1] + t[1:])
 
+    is_monotone_within_tol = bool(np.all(df_raw >= -float(monotone_tol)))
+    monotonicity_adjusted = bool(is_monotone_within_tol and np.any(df_raw < 0.0))
+    f_calc = np.maximum.accumulate(f_diss) if monotonicity_adjusted else f_diss
+    df_calc = np.diff(f_calc)
+    f_inf = float(f_calc[-1])
+
     # Diện tích dưới đường cong hòa tan AUC_diss và diện tích phần bù ABC
-    d_auc_diss = 0.5 * (f_diss[:-1] + f_diss[1:]) * dt
-    d_abc = (f_inf - 0.5 * (f_diss[:-1] + f_diss[1:])) * dt
-    d_moment = t_mid * df
+    d_auc_diss = 0.5 * (f_calc[:-1] + f_calc[1:]) * dt
+    d_abc = (f_inf - 0.5 * (f_calc[:-1] + f_calc[1:])) * dt
+    d_moment = t_mid * df_calc
 
     abc_total = float(np.sum(d_abc))
-    mdt_abc = float(abc_total / f_inf) if f_inf > 0 and np.all(df >= 0) else np.nan
+    mdt_abc = float(abc_total / f_inf) if f_inf > 0 and is_monotone_within_tol else np.nan
 
     step_df = pd.DataFrame(
         {
             "Khoảng thời gian (h)": [f"{t[i]:.2f} → {t[i+1]:.2f}" for i in range(len(dt))],
             "t_tb (h)": np.round(t_mid, 3),
             "Δt (h)": np.round(dt, 3),
-            "ΔF_diss (%)": np.round(df, 3),
+            "ΔF_diss (%)": np.round(df_calc, 3),
             "t_tb · ΔF_diss": np.round(d_moment, 3),
             "ΔABC (%·h)": np.round(d_abc, 3),
         }
@@ -60,6 +65,7 @@ def compute_mdt_vitro(t: np.ndarray, f_diss: np.ndarray) -> Dict[str, Any]:
         "MDT_vitro": mdt_abc,
         "ABC": abc_total,
         "F_inf": f_inf,
+        "monotonicity_adjusted": monotonicity_adjusted,
         "step_df": step_df,
     }
 
@@ -288,8 +294,21 @@ def fit_all_dissolution_models(df_diss: pd.DataFrame) -> Dict[str, Any]:
         )
     except Exception:
         popt_kp = np.array([25.0, 0.55])
+    f_pred_kp_sub = fn_korsmeyer_peppas(t_kp, *popt_kp)
+    gof_kp_sub = compute_gof_metrics(f_kp, f_pred_kp_sub, n_params=2)
     f_pred_kp = fn_korsmeyer_peppas(t, *popt_kp)
-    gof_kp = compute_gof_metrics(f, f_pred_kp, n_params=2)
+    gof_kp_full = compute_gof_metrics(f, f_pred_kp, n_params=2)
+    gof_kp = dict(gof_kp_sub)
+    gof_kp.update(
+        {
+            "AIC_full_curve": float(gof_kp_full["AIC"]),
+            "BIC_full_curve": float(gof_kp_full["BIC"]),
+            "R2_full_curve": float(gof_kp_full["R2"]),
+            "R2_adj_full_curve": float(gof_kp_full["R2_adj"]),
+            "WSS_full_curve": float(gof_kp_full["WSS"]),
+            "n_fit_points": int(len(t_kp)),
+        }
+    )
     models_out["Korsmeyer-Peppas"] = {
         "model_name": "Korsmeyer-Peppas",
         "params": {"k_KP": float(popt_kp[0]), "n": float(popt_kp[1])},
@@ -380,7 +399,14 @@ def fit_all_dissolution_models(df_diss: pd.DataFrame) -> Dict[str, Any]:
         )
 
     ranking_df = pd.DataFrame(ranking_rows)
-    best_idx = int(ranking_df["AIC"].idxmin())
+    comparable_aics = np.array(
+        [
+            float(models_out[m_name]["gof"].get("AIC_full_curve", models_out[m_name]["gof"]["AIC"]))
+            for m_name in ranking_df["Mô hình Hòa tan"]
+        ],
+        dtype=float,
+    )
+    best_idx = int(np.nanargmin(comparable_aics)) if np.any(np.isfinite(comparable_aics)) else 0
     best_model_name = str(ranking_df.loc[best_idx, "Mô hình Hòa tan"])
 
     # Nội suy PCHIP đơn điệu từng khúc dự phòng

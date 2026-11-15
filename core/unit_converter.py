@@ -29,6 +29,7 @@ CONC_TO_MG_PER_L: Dict[str, float] = {
 TIME_TO_HOURS: Dict[str, float] = {
     "h": 1.0,
     "min (phút)": 1.0 / 60.0,
+    "day": 24.0,
 }
 
 

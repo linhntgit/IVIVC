@@ -1334,14 +1334,43 @@ def _evaluate_subject_uir_grid(
         c2_u = (l2 - k21) / (-denom) / vc_i
         return np.maximum(c1_u * np.exp(-l1 * t_grid) + c2_u * np.exp(-l2 * t_grid), 0.0)
 
-    # 3 ngăn: co giãn tỷ lệ các hệ số tốc độ thải trừ và biên độ theo cl_factor và vc_factor
-    c_params = locked_uir_model.get("params", {})
+    if n_comp == 3:
+        k12 = max(float(pk_p.get("k12", 0.0)), 0.0)
+        k21 = max(float(pk_p.get("k21", 0.0)), 0.0)
+        k13 = max(float(pk_p.get("k13", 0.0)), 0.0)
+        k31 = max(float(pk_p.get("k31", 0.0)), 0.0)
+        if k21 > 0.0 and k31 > 0.0 and (k12 > 0.0 or k13 > 0.0):
+            a2 = k10_i + k12 + k13 + k21 + k31
+            a1 = k10_i * (k21 + k31) + k12 * k31 + k13 * k21 + k21 * k31
+            a0 = k10_i * k21 * k31
+            roots = np.roots([1.0, -a2, a1, -a0])
+            if np.max(np.abs(np.imag(roots))) < 1e-6:
+                lambdas = np.sort(np.real(roots))[::-1]
+                if np.all(lambdas > 1e-6) and (lambdas[0] - lambdas[1] > 1e-6) and (lambdas[1] - lambdas[2] > 1e-6):
+                    val = np.zeros_like(t_grid, dtype=float)
+                    for m_idx in range(3):
+                        lm = float(lambdas[m_idx])
+                        num = (k21 - lm) * (k31 - lm)
+                        den = vc_i * float(np.prod([lambdas[j] - lm for j in range(3) if j != m_idx]))
+                        cm = num / den if abs(den) > 1e-18 else 0.0
+                        val += cm * np.exp(-lm * t_grid)
+                    return np.maximum(val, 0.0)
+
+    # Dự phòng nếu thiếu vi hằng số 3 ngăn hoặc số ngăn > 3: đọc macro_pairs / pk_params chuẩn
     rate_scale = float(cl_factor) / max(float(vc_factor), 1e-4)
     val = np.zeros_like(t_grid, dtype=float)
-    for idx in range(1, n_comp + 1):
-        ci = float(c_params.get(f"C{idx}_unit", 0.0)) / max(float(vc_factor), 1e-4)
-        li = max(float(c_params.get(f"lambda{idx}", 0.1)) * rate_scale, 1e-5)
-        val += ci * np.exp(-li * t_grid)
+    macro_pairs = locked_uir_model.get("macro_pairs", [])
+    dose_ref = max(float(locked_uir_model.get("dose", 1.0)), 1e-9)
+    if macro_pairs:
+        for a_i, l_i in macro_pairs:
+            ci = (float(a_i) / dose_ref) / max(float(vc_factor), 1e-4)
+            li = max(float(l_i) * rate_scale, 1e-5)
+            val += ci * np.exp(-li * t_grid)
+    else:
+        for idx in range(1, n_comp + 1):
+            ci = float(pk_p.get(f"c{idx}_unit", 0.0)) / max(float(vc_factor), 1e-4)
+            li = max(float(pk_p.get(f"lambda{idx}", 0.1)) * rate_scale, 1e-5)
+            val += ci * np.exp(-li * t_grid)
     return np.maximum(val, 0.0)
 
 
@@ -1462,7 +1491,7 @@ def simulate_vbe_trials_with_ivivc(
                 subj_effects[s_id] = {"dropped": True}
                 continue
             eta_cl = float(rng.normal(0.0, sigma_bsv))
-            eta_vc = float(0.55 * eta_cl + np.sqrt(1.0 - 0.55 ** 2) * rng.normal(0.0, sigma_bsv * 0.85))
+            eta_vc = float(0.55 * eta_cl + np.sqrt(1.0 - 0.55 ** 2) * rng.normal(0.0, sigma_bsv))
             eta_f = float(rng.normal(0.0, sigma_bsv * 0.40))
             subj_effects[s_id] = {
                 "dropped": False,
@@ -1504,8 +1533,9 @@ def simulate_vbe_trials_with_ivivc(
 
             # 2. Sinh hiệu ứng ngẫu nhiên nội cá thể theo từng giai đoạn (Within-Subject Variability - WSV / IOV)
             sig_w = sigma_wsv_r_sys if trt_code == "R" else sigma_wsv_t_sys
-            kappa_f = float(rng.normal(0.0, sig_w * 0.72))
-            kappa_cl = float(rng.normal(0.0, sig_w * 0.65))
+            _w_sys_norm = float(np.hypot(0.72, 0.65))
+            kappa_f = float(rng.normal(0.0, sig_w * (0.72 / _w_sys_norm)))
+            kappa_cl = float(rng.normal(0.0, sig_w * (0.65 / _w_sys_norm)))
             kappa_b = float(rng.normal(0.0, sig_w * 0.45))
 
             # 3. Chuyển đổi qua mô hình Level A IVIVC sang %F_abs,i(t) và tốc độ hấp thu R_in,i(t)
@@ -1711,7 +1741,7 @@ def compute_single_profile_nca(
             is_better = False
             if r2_adj > r2_adj_best + 0.0001:
                 is_better = True
-            elif abs(r2_adj - r2_adj_best) <= 0.0001 and aic < aic_best:
+            elif abs(r2_adj - r2_adj_best) <= 0.0001 and k_pts > points_best:
                 is_better = True
 
             if is_better:
@@ -1828,16 +1858,24 @@ def compute_power_tost(
     Tính toán Lực Thống kê (Statistical Power) cho Hai Kiểm định Một Phía (TOST) theo Schuirmann (1987) & Phillips (1990).
     Áp dụng tích phân số chính xác trên phân phối t và hàm mật độ chi-bình phương (Owen's Q / Phillips 1990).
     """
-    nu = max(int(n_subjects) - 2, 1)
     s2 = np.log(1.0 + (max(float(cv_intra_pct), 0.1) / 100.0) ** 2)
     s = np.sqrt(s2)
     des_str = str(study_design)
+    n_sub_int = max(int(n_subjects), 2)
     if "Parallel" in des_str:
-        se_factor = np.sqrt(4.0 / max(int(n_subjects), 2))
+        se_factor = np.sqrt(4.0 / n_sub_int)
+        nu = max(int(n_subjects) - 2, 1)
     elif "Replicate" in des_str:
-        se_factor = np.sqrt(1.0 / max(int(n_subjects), 2))
+        is_partial_3p = any(tok in des_str for tok in ("3-Period", "3-period", "Partial", "TRR", "RTR")) and "Full" not in des_str
+        if is_partial_3p:
+            se_factor = np.sqrt(1.5 / n_sub_int)
+            nu = max(2 * int(n_subjects) - 3, 1)
+        else:
+            se_factor = np.sqrt(1.0 / n_sub_int)
+            nu = max(3 * int(n_subjects) - 4, 1)
     else:
-        se_factor = np.sqrt(2.0 / max(int(n_subjects), 2))
+        se_factor = np.sqrt(2.0 / n_sub_int)
+        nu = max(int(n_subjects) - 2, 1)
 
     se = s * se_factor
     delta = np.log(max(float(gmr_pct), 0.1) / 100.0)
@@ -2447,6 +2485,7 @@ def _analyze_endpoint_single_trial(
     skip_outlier_recurse: bool = False,
     theta_low: Optional[float] = None,
     theta_high: Optional[float] = None,
+    include_trial_diagnostics: bool = True,
 ) -> Dict[str, Any]:
     """
     Phân tích thống kê BE cho 1 thông số PK (Cmax, AUC0-t, hoặc AUC0-inf) trong 1 thử nghiệm ảo:
@@ -2596,13 +2635,15 @@ def _analyze_endpoint_single_trial(
             sub, require_test_repeats=(is_nti_drug and not is_ema)
         )
         if replicate_stats:
-            # The contrast estimator and reference variance follow the FDA
-            # sequence-adjusted I/D analysis (Appendix F/G).
-            diff_log = replicate_stats["diff_log"]
-            se_diff = replicate_stats["se_diff"]
-            dof = replicate_stats["dof"]
             s_wr = float(np.sqrt(max(replicate_stats["s_wr2"], 0.0)))
             cv_wr_pct = lognormal_sigma_to_cv(s_wr)
+            if not is_ema:
+                # US FDA: contrast estimator and reference variance follow sequence-adjusted I/D analysis (Appendix F/G).
+                diff_log = replicate_stats["diff_log"]
+                se_diff = replicate_stats["se_diff"]
+                dof = replicate_stats["dof"]
+            # EMA Method A: retain fixed-effects ANOVA OLS (Subject + Period + Treatment) diff_log, se_diff, dof
+            # computed above while keeping s_wr from repeated R replicates for ABEL limit expansion.
 
     t_crit = float(stats.t.ppf(0.95, dof))
     ci_low_log = diff_log - t_crit * se_diff
@@ -2700,29 +2741,34 @@ def _analyze_endpoint_single_trial(
     else:
         pass_be = (ci_low_pct >= lower_lim) and (ci_up_pct <= upper_lim)
 
-    # Phân tích ANOVA, Power TOST và Nhận diện Ngoại lai
-    anova_res = compute_crossover_anova(df_trial_nca=sub, endpoint_col=endpoint_col, study_design=study_design)
-    n_subjs_count = len(sub["Subject"].unique()) if "Subject" in sub.columns else len(sub)
-    cv_for_power = cv_intra_est if np.isfinite(cv_intra_est) else (cv_inter_est if np.isfinite(cv_inter_est) else 15.0)
-    gmr_for_power = gmr_pct if (np.isfinite(gmr_pct) and gmr_pct > 0.0) else 95.0
-    power_res = compute_power_tost(
-        n_subjects=n_subjs_count,
-        cv_intra_pct=cv_for_power,
-        gmr_pct=gmr_for_power,
-        theta_low=lower_lim,
-        theta_high=upper_lim,
-        alpha=0.05,
-        study_design=study_design,
-    )
-    if not skip_outlier_recurse:
-        outlier_res = detect_pk_outliers(
-            df_trial_nca=sub,
-            endpoint_col=endpoint_col,
-            studentized_threshold=3.0,
+    # Phân tích ANOVA, Power TOST và Nhận diện Ngoại lai (chỉ cần cho Trial #1 trong đánh giá đa thử nghiệm)
+    if include_trial_diagnostics:
+        anova_res = compute_crossover_anova(df_trial_nca=sub, endpoint_col=endpoint_col, study_design=study_design)
+        n_subjs_count = len(sub["Subject"].unique()) if "Subject" in sub.columns else len(sub)
+        cv_for_power = cv_intra_est if np.isfinite(cv_intra_est) else (cv_inter_est if np.isfinite(cv_inter_est) else 15.0)
+        gmr_for_power = gmr_pct if (np.isfinite(gmr_pct) and gmr_pct > 0.0) else 95.0
+        power_res = compute_power_tost(
+            n_subjects=n_subjs_count,
+            cv_intra_pct=cv_for_power,
+            gmr_pct=gmr_for_power,
+            theta_low=lower_lim,
+            theta_high=upper_lim,
+            alpha=0.05,
             study_design=study_design,
-            regulatory_mode=regulatory_mode,
         )
+        if not skip_outlier_recurse:
+            outlier_res = detect_pk_outliers(
+                df_trial_nca=sub,
+                endpoint_col=endpoint_col,
+                studentized_threshold=3.0,
+                study_design=study_design,
+                regulatory_mode=regulatory_mode,
+            )
+        else:
+            outlier_res = {}
     else:
+        anova_res = {}
+        power_res = {}
         outlier_res = {}
 
     return {
@@ -2786,6 +2832,11 @@ def evaluate_regulatory_be_statistics(
             "P_BE_pct": 0.0,
             "P_BE_ci95_low": 0.0,
             "P_BE_ci95_high": 0.0,
+            "P_BE_itt_pct": 0.0,
+            "P_BE_itt_ci95_low": 0.0,
+            "P_BE_itt_ci95_high": 0.0,
+            "realized_cv_intra_cmax_pct": np.nan,
+            "realized_cv_intra_auc_pct": np.nan,
             "trial_summary_df": pd.DataFrame(),
             "endpoint_details_df": pd.DataFrame(),
             "trial1_endpoint_df": pd.DataFrame(),
@@ -2814,6 +2865,7 @@ def evaluate_regulatory_be_statistics(
                 is_nti_drug=is_nti_drug,
                 theta_low=theta_low,
                 theta_high=theta_high,
+                include_trial_diagnostics=(tr_id == completed_trials[0]),
             )
             ep_res_map[ep] = res_ep
             endpoint_rows.append(
@@ -2874,21 +2926,40 @@ def evaluate_regulatory_be_statistics(
             }
         )
 
+    n_req = max(int(n_trials_requested), 1)
     n_non_eval = max(int(n_trials_requested) - n_evaluable, 0)
+    z = 1.95996
+
+    def _wilson_ci(k_pass: int, n_tot: int) -> Tuple[float, float]:
+        if n_tot <= 0:
+            return 0.0, 0.0
+        p_hat_loc = k_pass / n_tot
+        denom_loc = 1.0 + (z ** 2) / n_tot
+        center_loc = (p_hat_loc + (z ** 2) / (2.0 * n_tot)) / denom_loc
+        half_loc = (z * np.sqrt((p_hat_loc * (1.0 - p_hat_loc) + (z ** 2) / (4.0 * n_tot)) / n_tot)) / denom_loc
+        return float(max(0.0, (center_loc - half_loc) * 100.0)), float(min(100.0, (center_loc + half_loc) * 100.0))
+
     if n_evaluable > 0:
         p_be = float((n_passing / n_evaluable) * 100.0)
-        # Khoảng tin cậy 95% Wilson cho xác suất nhị thức P(BE)
         p_hat = n_passing / n_evaluable
-        z = 1.95996
-        denom = 1.0 + (z ** 2) / n_evaluable
-        center = (p_hat + (z ** 2) / (2.0 * n_evaluable)) / denom
-        half = (z * np.sqrt((p_hat * (1.0 - p_hat) + (z ** 2) / (4.0 * n_evaluable)) / n_evaluable)) / denom
-        ci_low = float(max(0.0, (center - half) * 100.0))
-        ci_high = float(min(100.0, (center + half) * 100.0))
+        ci_low, ci_high = _wilson_ci(n_passing, n_evaluable)
     else:
         p_be, ci_low, ci_high = 0.0, 0.0, 0.0
+        p_hat = 0.0
+
+    p_be_itt = float((n_passing / n_req) * 100.0) if n_trials_requested > 0 else 0.0
+    ci_itt_low, ci_itt_high = _wilson_ci(n_passing, n_req) if n_trials_requested > 0 else (0.0, 0.0)
 
     ep_df = pd.DataFrame(endpoint_rows)
+    realized_cv_cmax = np.nan
+    realized_cv_auc = np.nan
+    if not ep_df.empty and "CV_intra (%)" in ep_df.columns:
+        c_cv = pd.to_numeric(ep_df.loc[ep_df["Thông số PK"] == "Cmax", "CV_intra (%)"], errors="coerce").dropna()
+        a_cv = pd.to_numeric(ep_df.loc[ep_df["Thông số PK"] == "AUC0-t", "CV_intra (%)"], errors="coerce").dropna()
+        if not c_cv.empty:
+            realized_cv_cmax = round(float(c_cv.median()), 2)
+        if not a_cv.empty:
+            realized_cv_auc = round(float(a_cv.median()), 2)
     tr1_df = ep_df[ep_df["Trial"] == completed_trials[0]].copy() if completed_trials else pd.DataFrame()
 
     # Phân tích phi tham số Tmax cho Thử nghiệm #1
@@ -2922,6 +2993,11 @@ def evaluate_regulatory_be_statistics(
                           if n_evaluable else np.nan),
         "P_BE_ci95_low": round(ci_low, 2),
         "P_BE_ci95_high": round(ci_high, 2),
+        "P_BE_itt_pct": round(p_be_itt, 2),
+        "P_BE_itt_ci95_low": round(ci_itt_low, 2),
+        "P_BE_itt_ci95_high": round(ci_itt_high, 2),
+        "realized_cv_intra_cmax_pct": realized_cv_cmax,
+        "realized_cv_intra_auc_pct": realized_cv_auc,
         "trial_summary_df": pd.DataFrame(trial_rows),
         "endpoint_details_df": ep_df,
         "trial1_endpoint_df": tr1_df,

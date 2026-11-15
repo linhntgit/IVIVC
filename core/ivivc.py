@@ -294,6 +294,54 @@ def physical_absorption_fraction(
     return result
 
 
+def describe_effective_level_a_mapping(
+    level_a_model_info: Optional[Dict[str, Any]] = None,
+    slope: float = 1.0,
+    intercept: float = 0.0,
+    is_dose_mode: bool = False,
+) -> Dict[str, Any]:
+    """Describe the effective boundary-adjusted Level A mapping equation after F_abs(0)=0 enforcement."""
+    if isinstance(level_a_model_info, dict) and "model_code" in level_a_model_info:
+        origin = float(evaluate_ivivc_correlation(level_a_model_info, np.array([0.0]))[0])
+        terminal_raw = float(evaluate_ivivc_correlation(level_a_model_info, np.array([100.0]))[0])
+        raw_latex = str(level_a_model_info.get("formula_latex", ""))
+        raw_text = str(level_a_model_info.get("formula_text", ""))
+    else:
+        origin = float(intercept)
+        terminal_raw = 100.0 * float(slope) + float(intercept)
+        raw_latex = rf"\%F_{{abs}} = {float(slope):.4f}\cdot \%F_{{diss}} + {float(intercept):.3f}"
+        raw_text = f"%F_abs = {float(slope):.4f}*%F_diss + {float(intercept):.3f}"
+
+    baseline = float(origin)
+    terminal = float(np.clip(terminal_raw, 0.0, 100.0))
+    dynamic_range = float(terminal_raw - baseline)
+    boundary_applied = bool(abs(origin) > 1e-4 or terminal_raw > 100.0 + 1e-4 or terminal_raw < -1e-4)
+
+    y_sym = r"\%F" if is_dose_mode else r"\%F_{abs}"
+    if boundary_applied and dynamic_range > 1e-10 and terminal > 0.0:
+        eff_latex = (
+            rf"{y_sym}^{{\text{{eff}}}}(\%F_{{diss}}) = "
+            rf"{terminal:.2f} \cdot \frac{{\max\left(f_{{\text{{raw}}}}(\%F_{{diss}}) - ({baseline:.3f}),\, 0\right)}}{{{dynamic_range:.3f}}}"
+        )
+        eff_text = (
+            f"{'%F' if is_dose_mode else '%F_abs'}_eff = "
+            f"{terminal:.2f} * max(f_raw - ({baseline:.3f}), 0) / {dynamic_range:.3f}"
+        )
+    else:
+        eff_latex = raw_latex.replace(r"\%F_{abs}", y_sym) if is_dose_mode else raw_latex
+        eff_text = raw_text
+
+    return {
+        "boundary_correction_applied": boundary_applied,
+        "origin": origin,
+        "terminal_raw": terminal_raw,
+        "terminal_capped": terminal,
+        "raw_equation_latex": raw_latex,
+        "effective_equation_latex": eff_latex,
+        "effective_equation_text": eff_text,
+    }
+
+
 def _build_nonlinear_model_result(
     model_name: str,
     model_code: str,
@@ -347,6 +395,10 @@ def _build_nonlinear_model_result(
     lin_fallback = stats.linregress(x, y) if n >= 2 and not np.allclose(x, x[0]) else None
     slope_equiv = float(lin_fallback.slope) if lin_fallback is not None else 1.0
     intercept_equiv = float(lin_fallback.intercept) if lin_fallback is not None else 0.0
+    if n >= 2 and np.std(x) > 1e-12 and np.std(y) > 1e-12:
+        r_sign = -1.0 if float(np.corrcoef(x, y)[0, 1]) < 0.0 else 1.0
+    else:
+        r_sign = 1.0
 
     return {
         "model_name": model_name,
@@ -355,7 +407,7 @@ def _build_nonlinear_model_result(
         "params": params,
         "slope": slope_equiv,
         "intercept": intercept_equiv,
-        "r_value": float(np.sqrt(max(r2, 0.0))),
+        "r_value": float(r_sign * np.sqrt(max(r2, 0.0))),
         "R2": r2,
         "R2_adj": r2_adj,
         "WSS": wss,
@@ -472,13 +524,17 @@ def fit_level_a_models(x: np.ndarray, y: np.ndarray) -> Dict[str, Any]:
     except Exception:
         models[LEVEL_A_MODEL_NAMES[3]] = dict(lin_res, model_name=LEVEL_A_MODEL_NAMES[3])
 
+    y_max_obs = max(float(np.max(y)) if len(y) else 100.0, 10.0)
+    fmax_low = max(0.5 * y_max_obs, 5.0)
+    fmax_init = max(1.2 * y_max_obs, 20.0)
+
     # 5. Bão hòa Michaelis-Menten: Y = Vmax * X / (Km + X)
     try:
         x_pos = np.maximum(x, 0.0)
         res_mm = least_squares(
             lambda p: (p[0] * x_pos / (p[1] + x_pos)) - y,
-            x0=[200.0, 100.0],
-            bounds=([50.0, 5.0], [5000.0, 5000.0]),
+            x0=[max(fmax_init, fmax_low + 1.0), 100.0],
+            bounds=([fmax_low, 5.0], [5000.0, 5000.0]),
             max_nfev=2000,
         )
         vmax_m, km_m = float(res_mm.x[0]), float(res_mm.x[1])
@@ -502,8 +558,8 @@ def fit_level_a_models(x: np.ndarray, y: np.ndarray) -> Dict[str, Any]:
         x_pos = np.maximum(x, 0.0)
         res_es = least_squares(
             lambda p: (p[0] * (1.0 - np.exp(-p[1] * x_pos)) + p[2]) - y,
-            x0=[150.0, 0.01, 0.0],
-            bounds=([50.0, 1e-4, -25.0], [5000.0, 0.5, 40.0]),
+            x0=[max(fmax_init, fmax_low + 1.0), 0.01, 0.0],
+            bounds=([fmax_low, 1e-4, -25.0], [5000.0, 0.5, 40.0]),
             max_nfev=2000,
         )
         ymax_e, k_e, y0_e = float(res_es.x[0]), float(res_es.x[1]), float(res_es.x[2])
@@ -528,8 +584,8 @@ def fit_level_a_models(x: np.ndarray, y: np.ndarray) -> Dict[str, Any]:
         x_pos = np.maximum(x, 0.0)
         res_hill = least_squares(
             lambda p: (p[0] * (x_pos ** p[2]) / np.maximum((p[1] ** p[2]) + (x_pos ** p[2]), 1e-12)) - y,
-            x0=[130.0, 55.0, 1.3],
-            bounds=([70.0, 5.0, 0.3], [2500.0, 1500.0, 5.0]),
+            x0=[min(max(fmax_init, fmax_low + 1.0), 2400.0), 55.0, 1.3],
+            bounds=([fmax_low, 5.0, 0.3], [2500.0, 1500.0, 5.0]),
             max_nfev=2500,
         )
         ymax_h, x50_h, gam_h = float(res_hill.x[0]), float(res_hill.x[1]), float(res_hill.x[2])
@@ -928,19 +984,24 @@ def estimate_optimal_tcutoff(
     """
     mode_code = normalize_ivivc_response_mode(response_mode)
     form_profiles: List[tuple[np.ndarray, np.ndarray, Dict[str, Any]]] = []
+    t_vivo_max_list: List[float] = []
     for form_name in selected_formulations:
         if form_name not in deconv_by_form or form_name not in diss_models_by_form:
             continue
         t_vivo_arr, f_target_arr, _, _, _ = _extract_deconv_profile_arrays(deconv_by_form[form_name], mode_code)
-        mask = (t_vivo_arr > 0.0) & (t_vivo_arr <= 24.0) & np.isfinite(t_vivo_arr) & np.isfinite(f_target_arr)
+        mask = (t_vivo_arr > 0.0) & np.isfinite(t_vivo_arr) & np.isfinite(f_target_arr)
         if np.any(mask):
-            form_profiles.append((t_vivo_arr[mask], f_target_arr[mask], diss_models_by_form[form_name]))
+            t_vivo_valid = t_vivo_arr[mask]
+            t_vivo_max_list.append(float(np.max(t_vivo_valid)))
+            form_profiles.append((t_vivo_valid, f_target_arr[mask], diss_models_by_form[form_name]))
 
     if len(form_profiles) < 2:
         return 12.0
 
+    t_vivo_max_obs = max(t_vivo_max_list) if t_vivo_max_list else 24.0
+    t_search_low = 3.0 if t_vivo_max_obs >= 6.0 else max(0.5, 0.15 * t_vivo_max_obs)
     use_quad = "Đa thức Bậc 2" in str(selected_level_a_model)
-    candidates = np.linspace(3.0, 24.0, 85)
+    candidates = np.linspace(t_search_low, max(t_vivo_max_obs, t_search_low + 1.0), 85)
     scores: List[tuple[float, float]] = []
 
     for t_cut in candidates:
@@ -1027,6 +1088,8 @@ def build_levy_plot_and_level_a(
         max_quantile_limit = 0.92 * float(np.max(f_abs_mono)) if mode_code == "dose_fraction_tcutoff" else 100.0
 
         observed_times = np.asarray(diss_m.get("t_obs", []), dtype=float)
+        t_vitro_lim = max(float(np.max(observed_times)) if observed_times.size else 24.0, 24.0) * 1.5
+        t_vivo_lim = max(float(np.max(t_vivo_arr)) if len(t_vivo_arr) else 24.0, 24.0) * 2.0
         for pct in percent_Targets:
             if np.max(f_abs_mono) < pct or pct > max_quantile_limit:
                 continue
@@ -1038,7 +1101,7 @@ def build_levy_plot_and_level_a(
             t_vivo_pct = float(max(0.0, pchip_inv_vivo(pct)))
             t_vitro_pct = invert_dissolution_model(diss_m, float(pct))
 
-            if np.isfinite(t_vitro_pct) and np.isfinite(t_vivo_pct) and t_vitro_pct <= 36.0 and t_vivo_pct <= 48.0:
+            if np.isfinite(t_vitro_pct) and np.isfinite(t_vivo_pct) and t_vitro_pct <= t_vitro_lim and t_vivo_pct <= t_vivo_lim:
                 levy_rows.append(
                     {
                         "Công thức": form_name,
@@ -1116,7 +1179,7 @@ def build_levy_plot_and_level_a(
         )
 
         for t_vivo, f_abs, t_vitro_scaled in zip(t_vivo_arr, f_target_arr, t_vitro_scaled_arr):
-            if t_vivo <= 0.0 or t_vivo > 24.0:
+            if t_vivo <= 0.0:
                 continue
             f_diss_scaled = float(evaluate_dissolution_model(diss_m, np.array([t_vitro_scaled]))[0])
             point_rows.append(
@@ -1197,11 +1260,14 @@ def build_level_b_correlation(
     theo Thời gian Hòa tan Trung bình In Vitro (MDT_vitro) với đầy đủ các dạng phương trình Tuyến tính & Phi tuyến.
     """
     rows = []
+    nonpositive_mat_forms: List[str] = []
     for form_name in selected_formulations:
         mdt_vitro = diss_stage_by_form.get(form_name, {}).get("mdt_info", {}).get("MDT_vitro", np.nan)
         mrt_oral = oral_nca_by_form.get(form_name, {}).get("MRT", np.nan)
-        mat_vivo = max(float(mrt_oral) - float(mrt_iv), 0.1) if np.isfinite(mrt_oral) else np.nan
+        mat_vivo = (float(mrt_oral) - float(mrt_iv)) if np.isfinite(mrt_oral) else np.nan
         if np.isfinite(mdt_vitro) and np.isfinite(mrt_oral):
+            if np.isfinite(mat_vivo) and mat_vivo <= 0.0:
+                nonpositive_mat_forms.append(form_name)
             rows.append(
                 {
                     "Công thức": form_name,
@@ -1241,6 +1307,8 @@ def build_level_b_correlation(
         "models_mrt_df": models_mrt_df,
         "models_mat_df": models_mat_df,
         "selected_level_b_model": active_b,
+        "has_nonpositive_mat": bool(len(nonpositive_mat_forms) > 0),
+        "nonpositive_mat_forms": nonpositive_mat_forms,
     }
 
 
@@ -1388,51 +1456,55 @@ def build_level_d_correlation(
     diss_stage_by_form: Dict[str, Dict[str, Any]],
     diss_models_by_form: Dict[str, Dict[str, Any]],
     oral_nca_by_form: Dict[str, Dict[str, Any]],
+    eval_time_h: float = 4.0,
 ) -> Dict[str, Any]:
     """
     Thiết lập Tương quan Mức D (Level D Correlation - Tương quan Thứ bậc / Bán định lượng):
     Xếp hạng tốc độ hòa tan In Vitro và tốc độ hấp thu In Vivo, tính hệ số tương quan hạng Spearman & Kendall.
     """
+    t_eval = max(float(eval_time_h), 1e-4)
+    diss_col = "% Hòa tan tại 4h (%)" if abs(t_eval - 4.0) < 1e-6 else f"% Hòa tan tại {t_eval:g}h (%)"
     rows = []
     for form_name in selected_formulations:
         mdt_vitro = diss_stage_by_form.get(form_name, {}).get("mdt_info", {}).get("MDT_vitro", np.nan)
         diss_m = diss_models_by_form.get(form_name, {})
-        f_diss_4h = float(evaluate_dissolution_model(diss_m, np.array([4.0]))[0])
+        f_diss_eval = float(evaluate_dissolution_model(diss_m, np.array([t_eval]))[0])
         t50_vitro = invert_dissolution_model(diss_m, 50.0)
         nca = oral_nca_by_form.get(form_name, {})
         cmax = float(nca.get("Cmax", np.nan))
         tmax = float(nca.get("Tmax", np.nan))
         mrt_oral = float(nca.get("MRT", np.nan))
 
-        rows.append(
-            {
-                "Công thức": form_name,
-                "% Hòa tan tại 4h (%)": round(f_diss_4h, 2),
-                "t_50% In Vitro (h)": round(t50_vitro, 2) if np.isfinite(t50_vitro) else np.nan,
-                "MDT_vitro (h)": round(mdt_vitro, 2) if np.isfinite(mdt_vitro) else np.nan,
-                "Cmax In Vivo (mg/L)": round(cmax, 4),
-                "Tmax In Vivo (h)": round(tmax, 2),
-                "MRT_oral In Vivo (h)": round(mrt_oral, 2),
-            }
-        )
+        row_item = {
+            "Công thức": form_name,
+            diss_col: round(f_diss_eval, 2),
+            "t_50% In Vitro (h)": round(t50_vitro, 2) if np.isfinite(t50_vitro) else np.nan,
+            "MDT_vitro (h)": round(mdt_vitro, 2) if np.isfinite(mdt_vitro) else np.nan,
+            "Cmax In Vivo (mg/L)": round(cmax, 4),
+            "Tmax In Vivo (h)": round(tmax, 2),
+            "MRT_oral In Vivo (h)": round(mrt_oral, 2),
+        }
+        rows.append(row_item)
 
     df_d = pd.DataFrame(rows)
     if not df_d.empty and len(df_d) >= 2:
-        # Xếp hạng tốc độ giải phóng In Vitro (1 = Chậm nhất -> N = Nhanh nhất theo % Hòa tan tại 4h)
-        df_d["Hạng Tốc độ In Vitro"] = df_d["% Hòa tan tại 4h (%)"].rank(ascending=True, method="min").astype(int)
+        # Xếp hạng tốc độ giải phóng In Vitro (1 = Chậm nhất -> N = Nhanh nhất theo % Hòa tan tại t_eval)
+        df_d["Hạng Tốc độ In Vitro"] = df_d[diss_col].rank(ascending=True, method="min").astype(int)
         df_d["Hạng Tốc độ In Vivo (Cmax)"] = df_d["Cmax In Vivo (mg/L)"].rank(ascending=True, method="min").astype(int)
         df_d["Khớp Thứ bậc (Rank Match)"] = np.where(
             df_d["Hạng Tốc độ In Vitro"] == df_d["Hạng Tốc độ In Vivo (Cmax)"],
             "Đúng thứ tự (✓)",
             "Lệch thứ tự (✗)",
         )
-        rho_s, p_spearman = stats.spearmanr(df_d["% Hòa tan tại 4h (%)"], df_d["Cmax In Vivo (mg/L)"])
-        tau_k, p_kendall = stats.kendalltau(df_d["% Hòa tan tại 4h (%)"], df_d["Cmax In Vivo (mg/L)"])
+        rho_s, p_spearman = stats.spearmanr(df_d[diss_col], df_d["Cmax In Vivo (mg/L)"])
+        tau_k, p_kendall = stats.kendalltau(df_d[diss_col], df_d["Cmax In Vivo (mg/L)"])
     else:
         rho_s, p_spearman, tau_k, p_kendall = np.nan, np.nan, np.nan, np.nan
 
     return {
         "df_level_d": df_d,
+        "eval_time_h": t_eval,
+        "diss_col_name": diss_col,
         "spearman_rho": float(rho_s) if np.isfinite(rho_s) else np.nan,
         "spearman_p": float(p_spearman) if np.isfinite(p_spearman) else np.nan,
         "kendall_tau": float(tau_k) if np.isfinite(tau_k) else np.nan,

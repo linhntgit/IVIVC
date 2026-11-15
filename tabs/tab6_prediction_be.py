@@ -160,6 +160,7 @@ def _compute_tab6_single_dose() -> None:
     st.session_state["tab6_single_dose_stage"] = {
         "pred_test": pred_test,
         "pred_ref": pred_ref,
+        "dose_ref": float(dose_ref),
         "ref_name": ref_name,
         "test_diss_curve": test_diss_curve,
         "pk_summary_df": pk_summary_df,
@@ -195,7 +196,7 @@ def _compute_tab6_multi_dose() -> None:
         md_ref = simulate_multiple_dose_superposition(
             t_single=pred_ref["t_grid"],
             c_single=pred_ref["c_pred_grid"],
-            dose_single=d_single,
+            dose_single=float(sd.get("dose_ref", d_single)),
             dose_maint=d_maint,
             dose_load=d_load,
             tau=tau,

@@ -373,7 +373,22 @@ def render_tab1() -> None:
             return ["background-color: #dcfce7; font-weight: 600; color: #14532d"] * len(row)
         return [""] * len(row)
 
-    styled_summary = summary_df.rename(columns={"R²_adj": "R² hiệu chỉnh"}).style.apply(_highlight_best_aic, axis=1).format(
+    is_oral_ref = bool(
+        models.get(best_n_comp, {}).get("is_relative_f", False)
+        or "Oral" in str(sel_route)
+        or "Dung dịch" in str(sel_route)
+    )
+    disp_rename_map = {"R²_adj": "R² hiệu chỉnh"}
+    if is_oral_ref:
+        disp_rename_map.update(
+            {
+                "Vc (L)": "Vc/F_sol (L)",
+                "Vdss (L)": "Vdss/F_sol (L)",
+                "CL (L/h)": "CL/F_sol (L/h)",
+            }
+        )
+    disp_summary_df = summary_df.rename(columns=disp_rename_map)
+    styled_summary = disp_summary_df.style.apply(_highlight_best_aic, axis=1).format(
         {
             "WSS": "{:.5f}",
             "R²": "{:.5f}",
@@ -381,9 +396,9 @@ def render_tab1() -> None:
             "AIC": "{:.2f}",
             "BIC": "{:.2f}",
             "Max %CV tham số": "{:.2f}%",
-            "Vc (L)": "{:.2f}",
-            "Vdss (L)": "{:.2f}",
-            "CL (L/h)": "{:.3f}",
+            "Vc/F_sol (L)" if is_oral_ref else "Vc (L)": "{:.2f}",
+            "Vdss/F_sol (L)" if is_oral_ref else "Vdss (L)": "{:.2f}",
+            "CL/F_sol (L/h)" if is_oral_ref else "CL (L/h)": "{:.3f}",
             "k10 (h⁻¹)": "{:.4f}",
             "k12 (h⁻¹)": "{:.4f}",
             "k21 (h⁻¹)": "{:.4f}",
@@ -394,7 +409,7 @@ def render_tab1() -> None:
     )
     st.dataframe(
         styled_summary,
-        column_config=get_column_config(summary_df.columns),
+        column_config=get_column_config(disp_summary_df.columns),
         width="stretch",
         hide_index=True,
     )
@@ -432,12 +447,15 @@ def render_tab1() -> None:
             extra_oral_info = f", $k_a = {pk_l['ka_ref']:.4f}\\text{{ h}}^{{-1}}$"
             if tlag_ref_val > 0:
                 extra_oral_info += f", $T_{{lag}} = {tlag_ref_val:.3f}\\text{{ h}}$"
+        vc_sym = r"V_c/F_{\text{sol}}" if locked_m.get("is_relative_f") or pk_l.get("is_relative_f") else r"V_c"
         st.success(
             f"**Mô hình UIR đang khóa:** {locked_m['model_name']} | "
-            f"$V_c = {pk_l['Vc']:.2f}\\text{{ L}}$, $k_{{10}} = {pk_l['k10']:.4f}\\text{{ h}}^{{-1}}$, "
+            f"${vc_sym} = {pk_l['Vc']:.2f}\\text{{ L}}$, $k_{{10}} = {pk_l['k10']:.4f}\\text{{ h}}^{{-1}}$, "
             f"$k_{{12}} = {pk_l['k12']:.4f}\\text{{ h}}^{{-1}}$, $k_{{21}} = {pk_l['k21']:.4f}\\text{{ h}}^{{-1}}$"
             f"{extra_oral_info}"
         )
+        if locked_m.get("is_relative_f") or pk_l.get("is_relative_f"):
+            st.info("ℹ️ Đường dùng tham chiếu là **Dung dịch uống (Oral Solution)**: $V_c/F_{\\text{sol}}, V_{\\text{dss}}/F_{\\text{sol}}, CL/F_{\\text{sol}}$ là các thông số biểu kiến; $F$ ở Phân hệ 2 là sinh khả dụng tương đối ($F_{\\text{rel}}$) so với dung dịch tham chiếu.")
         st.latex(rf"c_{{\delta}}(t) = {terms_latex}\ \left(\text{{L}}^{{-1}}\right)")
 
     # Khuyến nghị 2: Bảng Sai số chuẩn tiệm cận (SE, %CV, 95% CI) & Chẩn đoán Đa cộng tuyến / Khả định danh

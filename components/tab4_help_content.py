@@ -379,7 +379,7 @@ TAB4_SCIENTIFIC_METHODS: List[Dict[str, str]] = [
         "theory": (
             "- **Nguyên lý mô-men tuyến tính:** Với một hệ dược động học tuyến tính nối tiếp (giải phóng + hấp thu nối tiếp với phân bố/thải trừ toàn thân $IV$), tính chất cộng của kỳ vọng (thời gian lưu trung bình) bảo toàn hoàn toàn:\n"
             "  $$MRT_{oral} = MAT_{vivo} + MRT_{IV}$$\n"
-            "- Trong đó $MRT_{IV}$ lấy trực tiếp từ `locked_uir_model['pk_params']['MRT_iv']` (Phân hệ 1) và $MRT_{oral} = \\frac{AUMC_{0-\\infty}}{AUC_{0-\\infty}}$ từ NCA Phân hệ 2."
+            "- Trong đó $MRT_{IV}$ lấy trực tiếp từ `locked_uir_model['pk_params']['MRT']` (cũng có khóa dự phòng `'MRT_iv'`) ở Phân hệ 1 và $MRT_{oral} = \\frac{AUMC_{0-\\infty}}{AUC_{0-\\infty}}$ từ NCA Phân hệ 2."
         ),
         "equations": (
             r"- **Thời gian Hòa tan Trung bình ($MDT_{vitro}$, h):**" + "\n"

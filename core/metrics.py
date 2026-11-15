@@ -56,8 +56,8 @@ def compute_gof_metrics(
     sst = float(np.sum((y_o - np.mean(y_o)) ** 2))
 
     r2 = 1.0 - (ssr / sst) if sst > 1e-15 else 1.0
-    if n > n_params + 1:
-        r2_adj = 1.0 - ((1.0 - r2) * (n - 1.0) / (n - n_params - 1.0))
+    if n > n_params:
+        r2_adj = 1.0 - ((1.0 - r2) * (n - 1.0) / (n - n_params))
     else:
         r2_adj = r2
 
@@ -105,6 +105,8 @@ def compute_nca_parameters(
     auto_lambda_z: bool = True,
     is_iv: bool = False,
     lloq: float = 0.0,
+    auc_method: str = "linear",
+    extrapolate_iv_c0: bool = False,
 ) -> Dict[str, Any]:
     """
     Tính toán đầy đủ các thông số Phân tích Không ngăn (Non-Compartmental Analysis - NCA)
@@ -131,9 +133,23 @@ def compute_nca_parameters(
         t, c = t[:last], c[:last]
 
     # Only assume a zero predose concentration for oral data, never an IV bolus.
+    c0_back_extrap = np.nan
+    if is_iv and len(t) > 0:
+        if t[0] > 0:
+            if len(t) >= 2 and c[0] > 0 and c[1] > 0 and c[0] > c[1] and (t[1] - t[0]) > 0:
+                slope_0 = np.log(c[1] / c[0]) / (t[1] - t[0])
+                c0_back_extrap = float(c[0] * np.exp(-slope_0 * t[0]))
+            else:
+                c0_back_extrap = float(c[0])
+        else:
+            c0_back_extrap = float(c[0])
+
     if len(t) > 0 and t[0] > 0 and not is_iv:
         t_calc = np.insert(t, 0, 0.0)
         c_calc = np.insert(c, 0, 0.0)
+    elif len(t) > 0 and t[0] > 0 and is_iv and extrapolate_iv_c0:
+        t_calc = np.insert(t, 0, 0.0)
+        c_calc = np.insert(c, 0, c0_back_extrap)
     else:
         t_calc = t.copy()
         c_calc = c.copy()
@@ -142,11 +158,30 @@ def compute_nca_parameters(
     c_max = float(c_calc[idx_max])
     t_max = float(t_calc[idx_max])
 
-    # Tính diện tích hình thang tuyến tính từng phân đoạn (AUC và AUMC)
+    # Tính diện tích hình thang (linear hoặc linear-up / log-down) từng phân đoạn (AUC và AUMC)
     dt = np.diff(t_calc)
-    d_auc = 0.5 * (c_calc[:-1] + c_calc[1:]) * dt
     tc = t_calc * c_calc
-    d_aumc = 0.5 * (tc[:-1] + tc[1:]) * dt
+    use_log_down = "log" in str(auc_method).lower()
+    if use_log_down:
+        d_auc = np.zeros_like(dt, dtype=float)
+        d_aumc = np.zeros_like(dt, dtype=float)
+        for idx_seg in range(len(dt)):
+            dt_i = float(dt[idx_seg])
+            if dt_i <= 0.0:
+                continue
+            c1, c2 = float(c_calc[idx_seg]), float(c_calc[idx_seg + 1])
+            t1, t2 = float(t_calc[idx_seg]), float(t_calc[idx_seg + 1])
+            if c2 < c1 and c1 > 0.0 and c2 > 0.0:
+                ln_ratio = np.log(c1 / c2)
+                k_seg = ln_ratio / dt_i
+                d_auc[idx_seg] = (c1 - c2) / k_seg
+                d_aumc[idx_seg] = ((t1 * c1 - t2 * c2) / k_seg) + ((c1 - c2) / (k_seg ** 2))
+            else:
+                d_auc[idx_seg] = 0.5 * (c1 + c2) * dt_i
+                d_aumc[idx_seg] = 0.5 * (t1 * c1 + t2 * c2) * dt_i
+    else:
+        d_auc = 0.5 * (c_calc[:-1] + c_calc[1:]) * dt
+        d_aumc = 0.5 * (tc[:-1] + tc[1:]) * dt
 
     cum_auc = np.concatenate([[0.0], np.cumsum(d_auc)])
     cum_aumc = np.concatenate([[0.0], np.cumsum(d_aumc)])
@@ -196,7 +231,7 @@ def compute_nca_parameters(
             else:
                 if cand_dict["R2_adj"] > best_cand["R2_adj"] + 1e-4:
                     best_cand = cand_dict
-                elif abs(cand_dict["R2_adj"] - best_cand["R2_adj"]) <= 1e-4 and cand_dict["AIC"] < best_cand["AIC"]:
+                elif abs(cand_dict["R2_adj"] - best_cand["R2_adj"]) <= 1e-4 and cand_dict["k"] > best_cand["k"]:
                     best_cand = cand_dict
 
         if best_cand is not None:
@@ -281,6 +316,7 @@ def compute_nca_parameters(
         "t_calc": t_calc,
         "c_calc": c_calc,
         "cum_auc": cum_auc,
+        "C0_back_extrap": c0_back_extrap,
     }
 
 
@@ -301,6 +337,8 @@ def compute_f1_f2(
     df_t = pd.DataFrame({"t": np.round(t_test, 4), "T": diss_test}).query("t > 0")
     merged = pd.merge(df_r, df_t, on="t", how="inner").sort_values("t")
 
+    was_interpolated = False
+    interpolated_timepoints: List[float] = []
     if merged.empty:
         # Nếu khác mốc thời gian, nội suy trên các mốc dương của ref
         t_pos = np.asarray(t_ref, dtype=float)
@@ -308,6 +346,8 @@ def compute_f1_f2(
         r_vals = np.interp(t_pos, t_ref, diss_ref)
         t_vals = np.interp(t_pos, t_test, diss_test)
         merged = pd.DataFrame({"t": t_pos, "R": r_vals, "T": t_vals})
+        was_interpolated = len(t_pos) > 0
+        interpolated_timepoints = [float(val) for val in t_pos]
 
     if apply_fda_85_cutoff:
         # Include the first time either product exceeds 85% (EMA Q&A 3.11).
@@ -324,7 +364,18 @@ def compute_f1_f2(
     t_v = merged_used["T"].values
     n = len(r)
     if n == 0:
-        return {"f1": np.nan, "f2": np.nan, "n_points": 0, "mean_diff": np.nan, "detail_df": pd.DataFrame()}
+        return {
+            "f1": np.nan,
+            "f2": np.nan,
+            "n_points": 0,
+            "n_points_used": 0,
+            "regulatory_valid_points": False,
+            "interpolated": was_interpolated,
+            "interpolated_timepoints": interpolated_timepoints,
+            "warning": "Không có mốc thời gian hợp lệ để tính f1/f2.",
+            "mean_diff": np.nan,
+            "detail_df": pd.DataFrame(),
+        }
 
     diff = r - t_v
     abs_diff = np.abs(diff)
@@ -337,10 +388,22 @@ def compute_f1_f2(
     merged_used["|R_t - T_t|"] = abs_diff
     merged_used["(R_t - T_t)^2"] = diff ** 2
 
+    regulatory_valid_points = bool(n >= 3)
+    warnings_list = []
+    if was_interpolated:
+        warnings_list.append("Lưới thời gian R và T không trùng khớp nên đã nội suy tuyến tính trên T theo R.")
+    if not regulatory_valid_points:
+        warnings_list.append(f"Số mốc đánh giá trước/tại ngưỡng 85% chỉ có n={n} (< 3 mốc chuẩn pháp quy FDA/EMA).")
+
     return {
         "f1": f1,
         "f2": f2,
         "n_points": int(n),
+        "n_points_used": int(n),
+        "regulatory_valid_points": regulatory_valid_points,
+        "interpolated": was_interpolated,
+        "interpolated_timepoints": interpolated_timepoints,
+        "warning": " ".join(warnings_list),
         "mean_diff": mean_diff,
         "detail_df": merged_used,
     }
