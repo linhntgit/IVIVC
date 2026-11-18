@@ -927,7 +927,7 @@ def _format_model_key_param_str(m_name: str, p: Dict[str, float], se: Dict[str, 
     if m_name == "Korsmeyer-Peppas":
         return f"k_kp = {p['k_kp']:.3f} ± {se.get('k_kp', np.nan):.3f}, n = {p['n_exp']:.3f} ± {se.get('n_exp', np.nan):.3f}"
     if m_name == "Higuchi":
-        return f"k_h = {p['k_h']:.3f} ± {se.get('k_h', np.nan):.3f} %·h⁻⁰·⁵"
+        return f"k_h = {p['k_h']:.3f} ± {se.get('k_h', np.nan):.3f} %·h^(-0.5)"
     if m_name == "Makoid-Banakar":
         return f"k_mb = {p['k_mb']:.3f}, n = {p['n_exp']:.3f}, c = {p['c_decay']:.4f} h⁻¹"
     return ", ".join(f"{k}={v:.3f}" for k, v in p.items() if k not in ["Dmax", "tlag"])

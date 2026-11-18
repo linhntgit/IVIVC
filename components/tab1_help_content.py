@@ -1110,18 +1110,19 @@ $$\text{Quy đổi Viète 2 ngăn: } k_{21} = \frac{A_1 \lambda_2 + A_2 \lambda_
             "Định lý Viète cho phép khôi phục duy nhất bộ hằng số vi mô (k10, k12, k21) đối với mô hình 2 ngăn hình sao.",
         ],
         "quiz": {
-            "question": "Khi thực hiện tách phần dư (Feathering) cho dữ liệu Truyền tĩnh mạch (IV Infusion) hoặc Dung dịch uống (Oral Solution), tại các thời điểm rất sớm (khi thuốc đang truyền hoặc đang hấp thu tăng dần), giá trị phần dư bậc 1 R1(t) = C_obs(t) - A_z·e^(-λ_z·t) sẽ có đặc điểm gì?",
+            "question": "Trong thuật toán Tách phần dư (Feathering) cho mô hình 2 ngăn tiêm tĩnh mạch nhanh (IV Bolus), vì sao bước đầu tiên bắt buộc phải hồi quy pha thải trừ cuối (λ_z) từ các điểm thời gian muộn rồi mới lấy phần dư R1(t) = C_obs(t) - A_z·e^(-λ_z·t) ở đầu kỳ?",
             "options": [
-                "A. Luôn dương và lớn hơn C_obs(t).",
-                "B. Có thể âm (R1 < 0) vì ở giai đoạn đầu nồng độ thực tế C_obs đang tăng từ 0 nên thấp hơn đường ngoại suy ngược từ pha thải trừ cuối.",
-                "C. Luôn bằng 0 tại mọi thời điểm.",
-                "D. Luôn không đổi theo thời gian.",
+                "A. Vì ở các thời điểm muộn, pha phân bố nhanh (α) đã tắt hẳn nên nồng độ chỉ còn phản ánh pha thải trừ cuối (λ_z), giúp cô lập chính xác phần đóng góp của pha phân bố nhanh ở đầu kỳ.",
+                "B. Vì pha phân bố nhanh (α) luôn có giá trị nhỏ hơn pha thải trừ cuối (λ_z).",
+                "C. Vì không thể tính độ thanh thải CL nếu chưa tính phần dư ở đầu kỳ trước.",
+                "D. Vì ở đầu kỳ thuốc chưa phân bố vào máu nên nồng độ bằng 0.",
             ],
-            "correct_idx": 1,
+            "correct_idx": 0,
             "explanation": (
-                r"**Đáp án đúng là B.** Đường ngoại suy pha cuối $A_z e^{-\lambda_z t}$ đi ngược về $t \to 0$ sẽ tiến tới giá trị dương $A_z$, "
-                r"trong khi nồng độ truyền tĩnh mạch hoặc dung dịch uống xuất phát từ $C(0) = 0$. Do đó tại các điểm rất sớm, $C_{obs}(t) < A_z e^{-\lambda_z t}$ "
-                r"làm $R_1(t) < 0$. Trong `feathering_initial_guess`, mã nguồn lọc điều kiện `res_1 > 1e-4` trước khi lấy `np.log(res_1)`."
+                r"**Đáp án đúng là A.** Do $\alpha \gg \lambda_z$, số hạng $A_1 e^{-\alpha t}$ suy giảm rất nhanh về $0$ ở giai đoạn muộn, "
+                r"chỉ còn lại pha thải trừ cuối $A_z e^{-\lambda_z t}$ tạo thành đường thẳng trên đồ thị bán lôgarit. "
+                r"Khi đã xác định được $(A_z, \lambda_z)$ và trừ phần ngoại suy này khỏi $C_{obs}(t)$ ở đầu kỳ, "
+                r"ta bóc tách được pha phân bố nhanh để khởi tạo bộ tham số $(A_i, \lambda_i)$ và quy đổi Viète sang $(k_{10}, k_{12}, k_{21})$."
             ),
         },
         "references_and_next": {
@@ -1224,18 +1225,18 @@ $$\text{Mô hình } (n+1) \text{ ngăn chỉ tốt hơn } n \text{ ngăn khi: } 
             "Khi dùng Dung dịch uống làm tham chiếu, hàm UIR thu được phản ánh F_sol · c_δ,IV(t).",
         ],
         "quiz": {
-            "question": "Trên một bộ dữ liệu gồm N = 10 điểm nồng độ IV Bolus, Mô hình 2 ngăn (p = 4) có AIC = -45.2, trong khi Mô hình 3 ngăn (p = 6) có WSS bằng hệt Mô hình 2 ngăn. Hỏi giá trị AIC của Mô hình 3 ngăn trên ứng dụng sẽ bằng bao nhiêu và nên chọn mô hình nào?",
+            "question": "Khi sử dụng dữ liệu Truyền tĩnh mạch (IV Infusion, trong thời gian T_inf) hoặc Dung dịch uống (Oral Solution, tốc độ hấp thu k_a) tại Phân hệ 1, vì sao thuật toán phải 'khử động học đầu vào' khi khớp mô hình thay vì dùng thẳng đường cong C(t) đo được làm hàm UIR c_δ(t)?",
             "options": [
-                "A. AIC = -49.2; chọn Mô hình 3 ngăn.",
-                "B. AIC = -45.2; chọn mô hình nào cũng được.",
-                "C. AIC = -41.2 (tăng thêm +4.0 do hình phạt 2·Δp = 2×2 = 4); chọn Mô hình 2 ngăn.",
-                "D. AIC = -35.2; chọn Mô hình 1 ngăn.",
+                "A. Để loại bỏ ảnh hưởng của thời gian truyền T_inf hoặc tốc độ hấp thu k_a ra khỏi C(t), khôi phục đúng đáp ứng xung tức thời c_δ(t) của cơ thể, đồng thời chọn số ngăn tối ưu có AIC nhỏ nhất tránh quá khớp.",
+                "B. Để làm tăng giá trị AUC và giảm độ thanh thải CL đi một nửa.",
+                "C. Vì đường truyền tĩnh mạch không thể vẽ trên thang bán lôgarit.",
+                "D. Để bắt buộc mô hình luôn chọn 3 ngăn bất kể chỉ số AIC.",
             ],
-            "correct_idx": 2,
+            "correct_idx": 0,
             "explanation": (
-                r"**Đáp án đúng là C.** Theo công thức $AIC = N\ln(WSS) + 2p$, khi $WSS$ không đổi thì $N\ln(WSS)$ giữ nguyên, "
-                r"nhưng số tham số tăng từ $p=4$ lên $p=6$ làm phần phạt $2p$ tăng từ $8$ lên $12$ ($+4.0$ đơn vị). "
-                r"Do đó $AIC_{3\text{ ngăn}} = -45.2 + 4.0 = -41.2 > -45.2$. Mô hình 2 ngăn có $AIC$ nhỏ hơn nên được chọn."
+                r"**Đáp án đúng là A.** Hàm $c_{\delta}(t)$ là đáp ứng của cơ thể với $1\text{ mg}$ thuốc đưa **tức thời** vào tuần hoàn. "
+                r"Nếu không khử $T_{\text{inf}}$ (ở IV Infusion) hoặc $k_a$ (ở Oral Solution), hàm UIR sẽ bị kéo dẹt và trễ pha, gây sai lệch toàn bộ phép giải chập (Phân hệ 2) "
+                r"và tích chập (Phân hệ 5–7). Đồng thời, chỉ số $AIC = N\ln(WSS) + 2p$ giúp chọn số ngăn nhỏ nhất mô tả đủ cấu trúc phân bố – thải trừ mà không khớp vào nhiễu."
             ),
         },
         "references_and_next": {
@@ -1282,18 +1283,18 @@ $$\text{Khi } \lambda_2 \to \lambda_3: \quad \frac{\partial C(t)}{\partial A_2} 
             "Thiết kế lịch lấy mẫu máu (Sampling Schedule) theo cấp số nhân (dày ở 0–2 h đầu, thưa dần về cuối) là yếu tố quyết định để định danh chính xác cả pha α và pha β.",
         ],
         "quiz": {
-            "question": "Khi bạn chọn khóa Mô hình 3 ngăn trên một bộ dữ liệu thực chất chỉ có 2 pha động học, dấu hiệu toán học nào sau đây trong công thức c_δ(t) cảnh báo rõ nhất hiện tượng đa cộng tuyến (Collinearity / Over-parameterization)?",
+            "question": "Trong thiết kế nghiên cứu PK và chọn số ngăn cho hàm UIR tại Phân hệ 1, dấu hiệu nào cảnh báo mô hình 3 ngăn đang bị quá khớp (Overfitting) trên dữ liệu thực chất chỉ có 2 ngăn, và lịch lấy mẫu máu cần đáp ứng nguyên tắc gì để định danh đúng các pha?",
             "options": [
-                "A. Giá trị CL bằng 0.",
-                "B. Hai trong ba hằng số tốc độ λ_i có giá trị xấp xỉ bằng nhau (λ1 ≈ λ2 hoặc λ2 ≈ λ3) hoặc một biên độ c_i tiến sát về 0, đồng thời chỉ số AIC cao hơn Mô hình 2 ngăn.",
-                "C. Đồ thị nồng độ chuyển sang đường thẳng tăng dần.",
-                "D. R² giảm xuống bằng 0.",
+                "A. Giá trị R² giảm về 0 và CL bằng 0; lịch lấy mẫu chỉ cần 3 điểm đầu.",
+                "B. Hai hằng số tốc độ λ_i xấp xỉ nhau (tách pha giả) hoặc một biên độ tiến gần 0 kèm AIC tăng so với 2 ngăn; lịch lấy mẫu cần đủ dày ở pha phân bố sớm và kéo dài tối thiểu 3–5 lần t1/2 ở pha cuối.",
+                "C. Thời gian bán thải t1/2 luôn bằng đúng thời gian lấy mẫu cuối cùng.",
+                "D. Luôn ưu tiên chọn mô hình 3 ngăn vì càng nhiều ngăn thì WSS càng nhỏ.",
             ],
             "correct_idx": 1,
             "explanation": (
-                r"**Đáp án đúng là B.** Khi khớp 3 số hạng mũ vào dữ liệu chỉ có 2 số hạng mũ thực, thuật toán tối ưu sẽ tách một số hạng mũ "
-                r"thành hai số hạng có cùng tốc độ phân rã ($\lambda_2 \approx \lambda_3$) hoặc gán biên độ gần bằng $0$ cho số hạng thứ ba. "
-                r"Lúc này $WSS$ không giảm thêm nhưng $AIC$ tăng lên $+4$ đơn vị."
+                r"**Đáp án đúng là B.** Khi ép mô hình 3 ngăn vào dữ liệu 2 ngăn, thuật toán dễ tạo pha tách đôi ($\lambda_2 \approx \lambda_3$) "
+                r"hoặc pha ma ($c_i \to 0$), không làm giảm sai số thực chất nhưng làm $AIC$ tăng lên vì dư tham số. "
+                r"Về thiết kế thí nghiệm PK, cần lấy mẫu dày theo cấp số nhân ở $0\text{–}2\text{ h}$ đầu (định danh pha phân bố $\alpha$) và kéo dài tối thiểu $3\text{–}5\,t_{1/2,\lambda_z}$ để xác định chính xác pha cuối $\lambda_z$ và $V_{dss}$."
             ),
         },
         "references_and_next": {
@@ -1442,7 +1443,7 @@ TAB1_GUIDING_QUESTIONS: List[Dict[str, Any]] = [
             "D. Để tính độ hòa tan in vitro của dung dịch tiêm truyền.",
         ],
         "correct_idx": 1,
-        "hint": "Xem phương trình eval_polyexp_iv_infusion() trong mục 3.3.",
+        "hint": "Xem phương trình nồng độ truyền tĩnh mạch với yếu tố hiệu chỉnh thời gian truyền T_inf trong Mục 3.",
         "explanation": (
             "**Đáp án đúng là B.** Trong suốt thời gian truyền $T_{inf}$, thuốc vừa đi vào máu với tốc độ $R_0 = D_{ref}/T_{inf}$ vừa đồng thời "
             "phân bố và thải trừ. Nồng độ tại đỉnh kết thúc truyền thấp hơn nồng độ tiêm Bolus tức thời một thừa số $\\frac{1 - e^{-\\lambda_i T_{inf}}}{\\lambda_i T_{inf}}$. "
@@ -1521,10 +1522,10 @@ TAB1_GUIDING_QUESTIONS: List[Dict[str, Any]] = [
         "level": "3. Nâng cao",
         "context_target": "feathering_table",
         "format": "Trắc nghiệm 4 lựa chọn",
-        "question": "Vì sao trong Phân hệ 1, thuật toán Tách phần dư (Feathering) không được dùng làm kết quả cuối cùng mà chỉ dùng để cung cấp vector khởi tạo p_0 cho thuật toán tối ưu hóa phi tuyến Trust-Region Reflective (curve_fit)?",
+        "question": "Vì sao trong mô hình hóa PK tại Phân hệ 1, phương pháp Tách phần dư (Feathering) chỉ nên dùng làm bước khởi tạo tham số ban đầu trước khi tối ưu hóa phi tuyến có trọng số (WNLS) toàn bộ đường cong?",
         "options": [
             "A. Vì Feathering không tính được cho mô hình 2 ngăn.",
-            "B. Vì Feathering thực hiện hồi quy tuần tự từng pha trên thang log (nặng về các điểm cuối), làm sai số của pha cuối truyền cộng dồn sang các pha trước và chưa tối ưu đồng thời toàn bộ tham số theo trọng số w_i đã chọn.",
+            "B. Vì Feathering hồi quy tuần tự từng pha trên thang log nên sai số từ pha cuối dễ truyền cộng dồn sang các pha trước và chưa tối ưu đồng thời toàn bộ tham số theo trọng số w_i đã chọn.",
             "C. Vì Feathering luôn cho giá trị âm.",
             "D. Vì Feathering chỉ áp dụng được khi nồng độ đo bằng đơn vị µg/L.",
         ],
@@ -1532,9 +1533,9 @@ TAB1_GUIDING_QUESTIONS: List[Dict[str, Any]] = [
         "hint": "Xem mục 3.2 và 3.3 của Phương pháp M3 (Feathering).",
         "explanation": (
             r"**Đáp án đúng là B.** Feathering tách tuần tự từ pha chậm đến pha nhanh nên chịu hiệu ứng tích lũy sai số (*error propagation*) "
-            r"và giả định các pha tách biệt hoàn toàn ($\lambda_1 \gg \lambda_2$). Ngược lại, nếu dùng `curve_fit` mà khởi tạo mù ($p_0 = [1, 1, \dots]$) "
-            r"thì rất dễ kẹt ở cực tiểu địa phương. Sự kết hợp **Feathering (tìm $p_0$) + WNLS Trust-Region Reflective (tối ưu toàn cục)** "
-            r"mang lại cả tốc độ hội tụ lẫn độ chính xác thống kê tối ưu."
+            r"và đòi hỏi các pha tách biệt rất xa ($\lambda_1 \gg \lambda_2$). Ngược lại, nếu tối ưu hóa phi tuyến mà khởi tạo mù "
+            r"thì dễ kẹt ở cực tiểu địa phương. Sự kết hợp **Feathering (tạo nghiệm khởi tạo hợp lý) + WNLS (tối ưu đồng thời toàn bộ tham số theo trọng số)** "
+            r"mang lại cả độ hội tụ ổn định lẫn ước lượng thông số PK ($V_c, V_{dss}, CL, \lambda_i$) chính xác nhất."
         ),
     },
 

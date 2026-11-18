@@ -682,7 +682,7 @@ def render_tab2() -> None:
                     "Bảng Giải chập Số học Volterra (C_tái tạo, R_in bậc thang, ΔA)",
                     "Bảng Diện tích Hình thang NCA (ΔAUC, ΔAUMC từng phân đoạn)",
                 ],
-                format_func=lambda s: s.replace("k10", "k₁₀").replace("R_in", "Rᵢₙ"),
+                format_func=lambda s: s.replace("k10", "k₁₀"),
                 key="ui_tab2_wb_type",
                 help="Chọn bảng thuật toán giải chập hoặc bảng tích phân hình thang NCA cần tra cứu đối chiếu.",
             )

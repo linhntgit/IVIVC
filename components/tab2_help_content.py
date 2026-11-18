@@ -1033,15 +1033,15 @@ $$\left(\frac{X_p}{V_c}\right)_i = \left(\frac{X_p}{V_c}\right)_{i-1} e^{-k_{21}
             "Nếu Phân hệ 1 khóa mô hình 3 ngăn, Loo-Riegelman 2 ngăn vẫn thiếu ngăn ngoại vi sâu; khi đó Volterra-Tikhonov chính xác hơn.",
         ],
         "quiz": {
-            "question": "Khi kiểm tra dữ liệu một dược chất có mô hình 2 ngăn rõ rệt (k12 = 0.40 h⁻¹, k21 = 0.30 h⁻¹), nhận định nào sau đây ĐÚNG về phương pháp giải chập Loo-Riegelman (Proost 1985) triển khai trong ứng dụng?",
+            "question": "Đối với một dược chất có động học 2 ngăn rõ rệt (phân bố vào mô ngoại vi với k12, k21 > 0), vì sao phương pháp giải chập Wagner-Nelson (1 ngăn) thường ước lượng quá cao %F_abs(t) ở giai đoạn đầu kỳ so với phương pháp Loo-Riegelman (2 ngăn)?",
             "options": [
-                "A. Không cần bất kỳ dữ liệu nào từ Phân hệ 1.",
-                "B. Chỉ áp dụng cho dữ liệu 1 ngăn.",
-                "C. Sử dụng k10, k12, k21 từ Phân hệ 1 và tính Xp(t)/Vc bằng tích phân giải tích tuyến tính từng đoạn chính xác của Proost (1985) nên không bị sai số bước Δt lớn.",
-                "D. Luôn cho kết quả trùng với Wagner-Nelson ngay cả khi k12 > 0.",
+                "A. Vì Wagner-Nelson bỏ qua lượng thuốc đang tạm thời phân bố sang ngăn ngoại vi X_p(t)/V_c ở pha đầu, làm tỷ số hấp thu tích lũy bị đẩy lên cao giả tạo; Loo-Riegelman khắc phục bằng cách cộng thêm thành phần X_p(t)/V_c từ k12, k21.",
+                "B. Vì Wagner-Nelson không dùng giá trị AUC của đường cong nồng độ đường uống.",
+                "C. Vì Loo-Riegelman không cần thông số thải trừ k10 và dữ liệu IV tham chiếu.",
+                "D. Vì Wagner-Nelson luôn tính sinh khả dụng F lớn hơn 100%.",
             ],
-            "correct_idx": 2,
-            "explanation": "Chính xác! Hàm loo_riegelman_deconvolution() lấy k10, k12, k21, Vc từ Phân hệ 1 và dùng phương trình giải tích Proost (1985) để tính X_p(t)/V_c.",
+            "correct_idx": 0,
+            "explanation": r"Chính xác! Ở giai đoạn đầu sau khi uống, thuốc vào máu vừa bị thải trừ vừa khuếch tán mạnh sang mô ngoại vi ($X_p(t)$). Phương trình Wagner-Nelson bỏ qua số hạng $+X_p(t)/V_c$ nhưng vẫn chia cho tổng lượng hấp thu cuối kỳ (khi $X_p \to 0$), nên $\%F_{abs}(t)$ đầu kỳ bị vọt cao. Loo-Riegelman (hiệu chỉnh Proost 1985) dùng $k_{10}, k_{12}, k_{21}$ từ Phân hệ 1 để tính chính xác phần phân bố mô này.",
         },
         "references_and_next": {
             "refs": "Wagner & Nelson (1963); Loo & Riegelman (1968); Proost (1985).",
@@ -1131,15 +1131,15 @@ $$\min_{\mathbf{r} \ge 0} \left\| \begin{bmatrix} \mathbf{K} \\ \text{scale}\cdo
             "Luôn đối chiếu cột C_tái tạo(t) với C_obs(t) trong Hộp trắng để đảm bảo điều chuẩn không làm bóp méo nồng độ dự đoán.",
         ],
         "quiz": {
-            "question": "Tại sao giải thuật Giải chập Số học trong core/deconvolution.py sử dụng scipy.optimize.nnls() thay vì nghịch đảo ma trận trực tiếp K⁻¹·C_obs?",
+            "question": "Ưu điểm mô hình hóa cốt lõi của phương pháp Giải chập Số học (Volterra - Tikhonov) khi xây dựng IVIVC Level A so với Wagner-Nelson hay Loo-Riegelman là gì, và vì sao thuật toán luôn ràng buộc tốc độ hấp thu R_in(t) ≥ 0 kèm làm mượt vừa phải?",
             "options": [
-                "A. Để bắt buộc R_in(t) luôn không âm (R_in ≥ 0) và kết hợp tự nhiên với ma trận phạt Tikhonov nhằm tránh bùng nổ nhiễu đo lường.",
-                "B. Vì Python không có hàm tính ma trận nghịch đảo.",
-                "C. Để ép %F_abs(t) phải bằng đúng %F_diss(t).",
-                "D. Để tự động tính LLOQ.",
+                "A. Áp dụng tổng quát cho cả mô hình 1, 2 và 3 ngăn trực tiếp từ hàm UIR c_δ(t); ràng buộc R_in(t) ≥ 0 bảo đảm tính hợp lý sinh lý (thuốc hấp thu một chiều vào máu) và làm mượt vừa phải giúp chống khuếch đại nhiễu đo nồng độ máu.",
+                "B. Không cần hàm đáp ứng xung đơn vị c_δ(t) từ Phân hệ 1.",
+                "C. Luôn ép %F_abs(t) phải trùng 1:1 với đường cong hòa tan in vitro.",
+                "D. Chỉ dùng để tính ngưỡng định lượng LLOQ của máy sắc ký.",
             ],
             "correct_idx": 0,
-            "explanation": "Chính xác! K⁻¹ rất nhạy cảm với nhiễu (số điều kiện lớn) và dễ tạo giá trị tốc độ âm phi vật lý; NNLS kết hợp ma trận mở rộng Tikhonov giải quyết đồng thời cả hai vấn đề.",
+            "explanation": r"Chính xác! Giải chập số học Volterra sử dụng trực tiếp hàm $c_{\delta}(t)$ cho bất kỳ số ngăn nào (1, 2 hay 3 ngăn). Ràng buộc không âm $R_{in}(t) \ge 0$ phản ánh bản chất vật lý hấp thu một chiều từ ống tiêu hóa vào tuần hoàn, còn điều chuẩn làm mượt $\lambda$ giúp tốc độ hấp thu không bị răng cưa do nhiễu phân tích máu.",
         },
         "references_and_next": {
             "refs": "Verotta (1996); Cutler (1978); Lawson & Hanson (NNLS); FDA Guidance (1997).",
@@ -1312,7 +1312,7 @@ TAB2_GUIDING_QUESTIONS: List[Dict[str, Any]] = [
         "q_type": "7.1. Câu hỏi hiểu khái niệm",
         "level": "2. Trung cấp",
         "format": "Trắc nghiệm 4 lựa chọn",
-        "question": "Tại sao hàm compute_nca_parameters() tự động chèn thêm mốc (t = 0, C = 0) khi dữ liệu đường uống bắt đầu từ t₀ > 0 (ví dụ t₀ = 0.5 h)?",
+        "question": "Trong phân tích phi ngăn (NCA) cho dữ liệu đường uống, vì sao cần tự động chèn thêm điểm gốc (t = 0, C = 0) khi mốc lấy mẫu đầu tiên bắt đầu ở t₀ > 0 (ví dụ t₀ = 0.5 h)?",
         "options": [
             "A. Để tăng giá trị Cmax.",
             "B. Vì ngay tại thời điểm vừa nuốt thuốc đường uống (t = 0), nồng độ thuốc trong máu chắc chắn bằng 0; việc chèn (0, 0) giúp hình thang đầu tiên [0, t₀] không bị bỏ sót.",
@@ -1369,7 +1369,7 @@ TAB2_GUIDING_QUESTIONS: List[Dict[str, Any]] = [
             "D. Tính được trực tiếp cho mô hình 5 ngăn.",
         ],
         "correct_idx": 1,
-        "hint": "Xem hàm loo_riegelman_deconvolution() trong core/deconvolution.py.",
+        "hint": "Xem phương trình Loo-Riegelman cải tiến theo Proost (1985) trong Mục 3.",
         "explanation": "Đúng! Ở pha thải trừ cuối, khoảng cách lấy mẫu máu thường dãn rộng ra 4–8 giờ; công thức Proost (1985) bảo toàn độ chính xác toán học trên các khoảng Δt rộng này.",
     },
     {
@@ -1380,8 +1380,8 @@ TAB2_GUIDING_QUESTIONS: List[Dict[str, Any]] = [
         "question": "Khi Phân hệ 1 khóa mô hình 3 ngăn, trong 4 lựa chọn giải chập của Phân hệ 2, lựa chọn nào là chính xác nhất về mặt lý thuyết? Giải thích vì sao.",
         "options": [],
         "correct_idx": None,
-        "hint": "So sánh số cặp tham số mà Loo-Riegelman sử dụng với ma trận hạt nhân K của Volterra-Tikhonov.",
-        "explanation": r"**Phân tích:** Phải chọn **Giải chập Số học (Volterra - Tikhonov)**. Lý do: `loo_riegelman_deconvolution()` chỉ đọc các tham số `k10, k12, k21` (2 ngăn, bỏ qua ngăn ngoại vi sâu thứ 3 với `k13, k31`). Trong khi đó, `numerical_deconvolution()` dùng toàn bộ danh sách `macro_pairs_unit` $[(c_1,\lambda_1), (c_2,\lambda_2), (c_3,\lambda_3)]$ để dựng ma trận nhân chập chính xác tuyệt đối cho cả 3 ngăn.",
+        "hint": "So sánh số pha phân bố mà Loo-Riegelman sử dụng với hàm đáp ứng xung đầy đủ của Volterra-Tikhonov.",
+        "explanation": r"**Phân tích:** Phải chọn **Giải chập Số học (Volterra - Tikhonov)**. Lý do: phương pháp Loo-Riegelman chỉ sử dụng các tham số vi mô của mô hình 2 ngăn ($k_{10}, k_{12}, k_{21}$), bỏ qua ngăn ngoại vi sâu thứ 3 ($k_{13}, k_{31}$). Trong khi đó, giải chập số học Volterra dùng trực tiếp toàn bộ các cặp số hạng mũ $[(c_1,\lambda_1), (c_2,\lambda_2), (c_3,\lambda_3)]$ của hàm $c_\delta(t)$ nên mô tả chính xác cả mô hình 3 ngăn.",
     },
     # --- 7.3. CÂU HỎI DIỄN GIẢI KẾT QUẢ ---
     {
@@ -1457,7 +1457,7 @@ TAB2_GUIDING_QUESTIONS: List[Dict[str, Any]] = [
             "D. Không có bất kỳ thay đổi nào trên AUC_0-t.",
         ],
         "correct_idx": 0,
-        "hint": "Xem cách compute_nca_parameters() cắt đuôi BLQ sau điểm định lượng cuối cùng đạt LLOQ.",
+        "hint": "Xem quy tắc cắt các điểm dưới ngưỡng định lượng (BLQ) sau điểm đo hợp lệ cuối cùng đạt LLOQ trong phân tích NCA.",
         "explanation": "Đúng! Cắt bỏ các điểm nồng độ thấp hợp lệ ở pha cuối sẽ rút ngắn khoảng quan sát, đẩy %AUC_extrap vượt 20% và làm sai lệch tốc độ pha cuối.",
     },
     {

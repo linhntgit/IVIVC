@@ -135,22 +135,22 @@ def _compute_tab6_single_dose() -> None:
     pk_summary_df = pd.DataFrame(
         [
             {
-                "Thông số Dược động học Dự đoán": "Nồng độ đỉnh dự đoán Cₘₐₓ (mg/L)",
+                "Thông số Dược động học Dự đoán": "Nồng độ đỉnh dự đoán Cmax (mg/L)",
                 "Công thức Mới (Dự đoán)": round(pred_test["Cmax_pred"], 4),
                 f"Công thức Cơ sở ({ref_name})": round(pred_ref["Cmax_pred"], 4),
             },
             {
-                "Thông số Dược động học Dự đoán": "Thời gian đạt đỉnh Tₘₐₓ (h)",
+                "Thông số Dược động học Dự đoán": "Thời gian đạt đỉnh Tmax (h)",
                 "Công thức Mới (Dự đoán)": round(pred_test["Tmax_pred"], 2),
                 f"Công thức Cơ sở ({ref_name})": round(pred_ref["Tmax_pred"], 2),
             },
             {
-                "Thông số Dược động học Dự đoán": "Diện tích dưới đường cong AUC₀₋ₜ (mg·h/L)",
+                "Thông số Dược động học Dự đoán": "Diện tích dưới đường cong AUC0-t (mg·h/L)",
                 "Công thức Mới (Dự đoán)": round(pred_test["AUC_0_t_pred"], 3),
                 f"Công thức Cơ sở ({ref_name})": round(pred_ref["AUC_0_t_pred"], 3),
             },
             {
-                "Thông số Dược động học Dự đoán": "Diện tích dưới đường cong ngoại suy AUC₀₋∞ (mg·h/L)",
+                "Thông số Dược động học Dự đoán": "Diện tích dưới đường cong ngoại suy AUC0-∞ (mg·h/L)",
                 "Công thức Mới (Dự đoán)": round(pred_test["AUC_0_inf_pred"], 3),
                 f"Công thức Cơ sở ({ref_name})": round(pred_ref["AUC_0_inf_pred"], 3),
             },

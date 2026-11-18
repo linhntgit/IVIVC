@@ -17,7 +17,11 @@ from plotly.subplots import make_subplots
 import streamlit as st
 from core.consistency import calculation
 
-from components.math_display import format_canvas_column_label, format_html_math_symbols
+from components.math_display import (
+    format_canvas_column_label,
+    format_html_math_symbols,
+    format_katex_math_symbols,
+)
 from components.plot_utils import style_plotly_figure
 from components.tab4_help_content import (
     render_tab4_config_contextual_popover,
@@ -988,7 +992,7 @@ def render_tab4() -> None:
             style_plotly_figure(fig_lc, height=390, legend_y=-0.24, bottom_margin=82)
             st.plotly_chart(fig_lc, width="stretch")
 
-        st.markdown(f"##### 🏆 Bảng So sánh các Dạng Phương trình Tương quan Mức C Đơn điểm ({format_canvas_column_label(sel_pk)} tại $t = {t_single:g}$ h)")
+        st.markdown(f"##### 🏆 Bảng So sánh các Dạng Phương trình Tương quan Mức C Đơn điểm ({format_katex_math_symbols(sel_pk)} tại $t = {t_single:g}$ h)")
         st.dataframe(
             lc["single_models_df"],
             column_config=get_column_config(lc["single_models_df"].columns),

@@ -165,6 +165,7 @@ _SYMBOL_SPEC: List[Tuple[str, str, str]] = [
     (r"τ_k\b", r"τ<sub>k</sub>", r"$\tau_k$"),
     (r"P\(BE\)", r"P(BE)", r"$P(\text{BE})$"),
     (r"AICc\b", r"AIC<sub>c</sub>", r"$AIC_c$"),
+    (r"h⁻⁰·⁵|h\^\(-0\.5\)", r"h<sup>-0.5</sup>", r"$\text{h}^{-0.5}$"),
     (r"h⁻¹|h\^-1", r"h<sup>-1</sup>", r"$\text{h}^{-1}$"),
     (r"L⁻¹|L\^-1", r"L<sup>-1</sup>", r"$\text{L}^{-1}$"),
     (r"h²", r"h<sup>2</sup>", r"$\text{h}^2$"),
@@ -271,10 +272,10 @@ _HTML_ENTITY_TO_UTF8 = (
 
 _SVG_EXTRA_SPEC: List[Tuple[str, str]] = [
     # Số mũ & bình phương chuyên biệt trong SVG
-    (r"e\^\(-k10·t\)", r'e<tspan baseline-shift="super" font-size="75%">-k₁₀·t</tspan>'),
-    (r"e\^\(-λ_i·t\)", r'e<tspan baseline-shift="super" font-size="75%">-λᵢ·t</tspan>'),
-    (r"e\^\(−α_i·t\)", r'e<tspan baseline-shift="super" font-size="75%">−αᵢ·t</tspan>'),
-    (r"e\^\(-k_a·t\)", r'e<tspan baseline-shift="super" font-size="75%">-kₐ·t</tspan>'),
+    (r"e\^\(-k10·t\)", r'e<tspan baseline-shift="super" font-size="75%">-k<tspan baseline-shift="sub" font-size="75%">10</tspan>·t</tspan>'),
+    (r"e\^\(-λ_i·t\)", r'e<tspan baseline-shift="super" font-size="75%">-λ<tspan baseline-shift="sub" font-size="75%">i</tspan>·t</tspan>'),
+    (r"e\^\(−α_i·t\)", r'e<tspan baseline-shift="super" font-size="75%">−α<tspan baseline-shift="sub" font-size="75%">i</tspan>·t</tspan>'),
+    (r"e\^\(-k_a·t\)", r'e<tspan baseline-shift="super" font-size="75%">-k<tspan baseline-shift="sub" font-size="75%">a</tspan>·t</tspan>'),
     (r"e\^\(-αt\)", r'e<tspan baseline-shift="super" font-size="75%">-αt</tspan>'),
     (r"e\^\(-βt\)", r'e<tspan baseline-shift="super" font-size="75%">-βt</tspan>'),
     (r"e\^\(-γt\)", r'e<tspan baseline-shift="super" font-size="75%">-γt</tspan>'),
@@ -290,6 +291,7 @@ _SVG_EXTRA_SPEC: List[Tuple[str, str]] = [
     (r"σ²_intra,tot\b", r'σ<tspan baseline-shift="sub" font-size="75%">intra,tot</tspan><tspan baseline-shift="super" font-size="75%">2</tspan>'),
     (r"σ²_PK,from_diss\b", r'σ<tspan baseline-shift="sub" font-size="75%">PK,from_diss</tspan><tspan baseline-shift="super" font-size="75%">2</tspan>'),
     (r"\)²", r')<tspan baseline-shift="super" font-size="75%">2</tspan>'),
+    (r"D·r\|\|²", r'D·r||<tspan baseline-shift="super" font-size="75%">2</tspan>'),
     (r"\|\|²", r'||<tspan baseline-shift="super" font-size="75%">2</tspan>'),
     (r"1/Y²", r'1/Y<tspan baseline-shift="super" font-size="75%">2</tspan>'),
     # Ký hiệu có dấu ngoặc nhọn, chỉ số kép & mở rộng SVG
@@ -540,40 +542,32 @@ def format_help_markdown(md_text: str) -> str:
     return format_katex_math_symbols(unwrapped)
 
 
-# Ánh xạ nhãn hiển thị Unicode sạch cho tiêu đề cột trên Canvas (st.dataframe / st.data_editor)
-# Tuyệt đối chỉ áp dụng cho chuỗi label hiển thị của column_config, KHÔNG sửa key DataFrame.columns.
+# Ánh xạ nhãn hiển thị sạch, thẳng hàng cho giao diện thuần văn bản (st.dataframe / st.data_editor / st.selectbox)
+# Chỉ dùng các ký tự chỉ số Unicode đồng nhất (chữ số ₀–₉, ² và ⁻¹) có cùng baseline trong Source Sans;
+# tránh dùng chỉ số chữ cái Unicode (ₘₐₓ, ᵢ, ₙ, ₒ, ᵣ, ᵥ, ₜ...) và chỉ số ghép với ∞ vốn bị lệch hàng giữa các font.
+# Tuyệt đối chỉ áp dụng cho chuỗi label hiển thị của column_config/widget, KHÔNG sửa key DataFrame.columns.
 _CANVAS_TOKEN_REPL: List[Tuple[re.Pattern, str]] = [
-    (re.compile(r"\bAUMC_0[-–]∞\b"), "AUMC₀₋∞"),
-    (re.compile(r"\bAUMC_0[-–]t\b"), "AUMC₀₋ₜ"),
-    (re.compile(r"\bAUC_?0[-–]∞/D\b"), "AUC₀₋∞/D"),
-    (re.compile(r"\bAUC_?0[-–](?:∞|inf)\b"), "AUC₀₋∞"),
-    (re.compile(r"\bAUC_?0[-–]t\b"), "AUC₀₋ₜ"),
-    (re.compile(r"\bt_?1/2,λz\b"), "t₁/₂,λz"),
-    (re.compile(r"\bt_?1/2\b"), "t₁/₂"),
+    (re.compile(r"\b(?:AUMC_?0[-–](?:∞|inf)|AUMC₀₋∞)(?![A-Za-z0-9_])"), "AUMC0-∞"),
+    (re.compile(r"\b(?:AUMC_?0[-–]t|AUMC₀₋ₜ)(?![A-Za-z0-9_])"), "AUMC0-t"),
+    (re.compile(r"\b(?:AUC_?0[-–](?:∞|inf)|AUC₀₋∞)/D\b"), "AUC0-∞/D"),
+    (re.compile(r"\b(?:AUC_?0[-–](?:∞|inf)|AUC₀₋∞)(?![A-Za-z0-9_])"), "AUC0-∞"),
+    (re.compile(r"\b(?:AUC_?0[-–]t|AUC₀₋ₜ)(?![A-Za-z0-9_])"), "AUC0-t"),
+    (re.compile(r"\b(?:t_?1/2,λz|t₁/₂,λz)(?![A-Za-z0-9_])"), "t1/2,λz"),
+    (re.compile(r"\b(?:t_?1/2|t₁/₂)(?![A-Za-z0-9_])"), "t1/2"),
     (re.compile(r"\bk10\b"), "k₁₀"),
     (re.compile(r"\bk12\b"), "k₁₂"),
     (re.compile(r"\bk21\b"), "k₂₁"),
     (re.compile(r"\bk13\b"), "k₁₃"),
     (re.compile(r"\bk31\b"), "k₃₁"),
-    (re.compile(r"\bk_a\b"), "kₐ"),
-    (re.compile(r"\bCmax\b"), "Cₘₐₓ"),
-    (re.compile(r"\bTmax\b"), "Tₘₐₓ"),
-    (re.compile(r"\bMRT_IV\b"), "MRTᵢᵥ"),
-    (re.compile(r"\bMRT_oral\b"), "MRTₒᵣₐₗ"),
-    (re.compile(r"\bMAT_vivo\b"), "MATᵥᵢᵥₒ"),
-    (re.compile(r"\bMDT_vitro\b"), "MDTᵥᵢₜᵣₒ"),
-    (re.compile(r"\bt_vitro\b"), "tᵥᵢₜᵣₒ"),
-    (re.compile(r"\bt_vivo\b"), "tᵥᵢᵥₒ"),
-    (re.compile(r"\bR_in\b"), "Rᵢₙ"),
+    (re.compile(r"\b(?:Cmax|Cₘₐₓ)(?![A-Za-z0-9_])"), "Cmax"),
+    (re.compile(r"\b(?:Tmax|Tₘₐₓ)(?![A-Za-z0-9_])"), "Tmax"),
     (re.compile(r"\bD_0\b"), "D₀"),
     (re.compile(r"\bf1\b"), "f₁"),
     (re.compile(r"\bf2\b"), "f₂"),
     (re.compile(r"\bR2_adj\b|R²_adj\b"), "R² hiệu chỉnh"),
     (re.compile(r"\bR2\b"), "R²"),
     (re.compile(r"\bAICc\b"), "AICc"),
-    (re.compile(r"\bt_i\b"), "tᵢ"),
-    (re.compile(r"\bC_i\b"), "Cᵢ"),
-    (re.compile(r"t_\{i-1\}→t_i"), "tᵢ₋₁→tᵢ"),
+    (re.compile(r"t_\{i-1\}→t_i"), "t_(i-1)→t_i"),
 ]
 
 

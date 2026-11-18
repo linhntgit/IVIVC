@@ -718,7 +718,7 @@ TAB5_SELF_LEARNING_TOPICS: List[Dict[str, Any]] = [
             "Tích chập là phép toán làm trơn (smoothing), ổn định hơn rất nhiều so với phép giải chập ngược ở Tab 2.",
         ],
         "quiz": {
-            "question": "Ba đầu vào tối thiểu để hàm `predict_plasma_from_dissolution` tạo ra đường cong $C_{pred}(t)$ là gì?",
+            "question": "Ba đầu vào tối thiểu cần thiết để phép tích chập (Convolution) dự đoán được đường cong nồng độ huyết tương $C_{pred}(t)$ của một công thức đường uống là gì?",
             "options": [
                 "A. Chỉ cần %F_diss(t) và chỉ số f2",
                 "B. Hồ sơ hòa tan %F_diss(t) + Liều dùng, Mô hình Level A/Levy đã khóa (Tab 4), và Hàm UIR đã khóa (Tab 1)",
@@ -788,15 +788,15 @@ TAB5_SELF_LEARNING_TOPICS: List[Dict[str, Any]] = [
             "Bias ≈ 0 nhưng Mean |%PE| lớn báo hiệu sai khác độ dốc giữa Slow và Fast (xem lại Levy/Nonlinear Level A).",
         ],
         "quiz": {
-            "question": "Khi nào độ lớn của `Bias (MPE)` xấp xỉ bằng đúng `Mean |%PE|` trên các công thức Slow, Medium, Fast?",
+            "question": "Trong chẩn đoán mô hình IVIVC tại Mục 5.1, khi thấy sai số dự đoán của Slow, Medium và Fast cùng lệch một chiều (cả 3 đều âm hoặc cả 3 đều dương, nên |Bias| ≈ Mean |%PE|), nguyên nhân khả dĩ nhất khác gì so với trường hợp Bias ≈ 0% nhưng Slow và Fast lệch ngược dấu nhau?",
             "options": [
-                "A. Khi cả 3 công thức đều có sai số cùng dấu (dự đoán đều cao hơn hoặc đều thấp hơn thực nghiệm)",
-                "B. Khi Slow dương và Fast âm đối xứng",
-                "C. Khi số công thức lớn hơn 10",
-                "D. Khi LLOQ bằng 0",
+                "A. Lệch cùng chiều thường do sai lệch thông số dùng chung (hệ số sinh khả dụng F, liều dùng hoặc Vc/CL của hàm UIR); lệch ngược dấu giữa Slow và Fast thường do sai lệch độ dốc Levy hoặc dạng hàm Level A.",
+                "B. Cả hai trường hợp đều do sai số làm tròn của đồ thị.",
+                "C. Lệch ngược dấu chứng tỏ mô hình đã đạt chuẩn FDA bất kể Mean |%PE| bằng bao nhiêu.",
+                "D. Lệch cùng chiều chỉ xảy ra khi phân tích công thức độc lập ở Mục 5.2.",
             ],
             "answer_idx": 0,
-            "explanation": "Khi mọi công thức có sai số cùng một dấu (+ hết hoặc - hết), |trung bình| = trung bình |trị tuyệt đối|, chỉ ra độ chệch hệ thống nhất quán (ví dụ sai lệch hiệu chuẩn chung từ UIR hoặc liều).",
+            "explanation": "Đúng! Đối chiếu Bias có dấu (MPE) và Mean |%PE| giúp định vị nhanh nguồn lỗi PK/IVIVC: lệch cùng một phía trên mọi công thức báo hiệu tham số tỷ lệ chung (F, Liều, UIR), còn lệch ngược chiều giữa Chậm và Nhanh báo hiệu sai lệch quan hệ thời gian (Levy) hoặc độ cong Level A.",
         },
         "references_and_next": "Tiếp theo (Trung cấp) → Bài I1: Tích chập Thể tích Hữu hạn Gốc 0.",
     },
@@ -828,7 +828,7 @@ TAB5_SELF_LEARNING_TOPICS: List[Dict[str, Any]] = [
             "Cảnh báo `initial_dissolution_pct > 1%` giúp phát hiện hàm Levy đang ngoại suy âm ở vùng đầu.",
         ],
         "quiz": {
-            "question": "Tại sao `core/convolution.py` loại bỏ phần hệ số chặn dương tại $t=0$ của hồi quy Level A trước khi tính tốc độ nhập $R_{in}[k]$?",
+            "question": "Tại sao khi thực hiện tích chập dự đoán nồng độ máu đường uống từ phương trình Level A, lượng thuốc hấp thu tại thời điểm $t=0$ phải được neo về gốc $0\\%$ thay vì giữ nguyên tung độ gốc dương?",
             "options": [
                 "A. Để tăng tốc độ vẽ biểu đồ Plotly",
                 "B. Vì hệ số chặn dương tại t=0 tương đương hấp thu tức thời như tiêm IV Bolus, gây sai lệch đỉnh Cmax giả tạo",
@@ -1035,9 +1035,9 @@ TAB5_GUIDING_QUESTIONS: List[Dict[str, Any]] = [
         "id": "GQ5_M2",
         "type": "7.2. Câu hỏi hiểu phương pháp",
         "level": "Trung cấp",
-        "question": "Ý nghĩa của sơ đồ `zero_origin_finite_volume_v1` khi neo điểm bắt đầu hấp thu `%F_abs(0) = 0` trong `core/convolution.py` là gì?",
+        "question": "Ý nghĩa dược động học và mô hình hóa của việc neo điểm bắt đầu hấp thu %F_abs(0) = 0 trước khi tính tốc độ nhập R_in(t) và tích chập là gì?",
         "hint": "Liên hệ với hệ số chặn khác 0 của phương trình Level A.",
-        "explanation": "Nếu giữ nguyên tung độ gốc β0 > 0 (như +5%) của phương trình Level A tại t = 0, phép tính xem như 5% liều đi thẳng vào máu ngay lập tức (như tiêm IV Bolus phụ), làm sai đỉnh Cmax. Cơ chế gốc 0 và thể tích hữu hạn loại bỏ xung giả này và bảo toàn tổng lượng giải phóng theo Δt.",
+        "explanation": "Nếu giữ nguyên tung độ gốc dương β0 > 0 (như +5%) của phương trình Level A tại t = 0, phép tích chập xem như 5% liều đi thẳng vào máu ngay lập tức (như tiêm IV Bolus phụ), làm sai đỉnh Cmax. Việc neo gốc 0 và tích phân từng đoạn theo Δt loại bỏ xung giả này và bảo toàn đúng tổng lượng thuốc hấp thu từ quá trình hòa tan.",
     },
     {
         "id": "GQ5_M3",

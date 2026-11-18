@@ -1,5 +1,12 @@
+import re
 import unittest
-from components.table_glossary import find_glossary_entry, _format_markdown_inline, get_column_config
+from components.math_display import format_canvas_column_label
+from components.table_glossary import (
+    GLOSSARY_REGISTRY,
+    find_glossary_entry,
+    _format_markdown_inline,
+    get_column_config,
+)
 
 
 def test_vbe_columns_resolved_in_glossary():
@@ -258,6 +265,81 @@ def test_tab5_tab6_validation_and_whitebox_columns():
     assert _col_help(cfg["%F_abs,pred(t_vivo) (%)"]) != f"Thông số: %F_abs,pred(t_vivo) (%)"
 
 
+def test_canvas_labels_no_misaligned_subscripts():
+    """Đảm bảo nhãn hiển thị thuần văn bản (selectbox / dataframe) không chứa ký tự subscript Unicode lệch hàng."""
+    forbidden_chars = set("ₐₑₕᵢⱼₖₗₘₙₒₚᵣₛₜᵤᵥₓ")
+    sample_inputs = [
+        "Cmax",
+        "Tmax",
+        "AUC_0-t",
+        "AUC_0-∞",
+        "AUC0-t",
+        "AUC0-inf",
+        "AUMC_0-t",
+        "AUMC_0-∞ (mg·h²/L)",
+        "AUC_0-∞/D",
+        "t1/2",
+        "t1/2,λz",
+        "MRT_IV (h)",
+        "MRT_oral (h)",
+        "MAT_vivo (h)",
+        "MDT_vitro (h)",
+        "t_vitro (h)",
+        "t_vivo (h)",
+        "R_in(t) (mg/h)",
+        "ΔAUC (t_{i-1}→t_i)",
+        "k10 (h⁻¹)",
+        "f1 (%)",
+        "f2",
+        "R2_adj",
+        "Cₘₐₓ",
+        "AUC₀₋ₜ",
+        "AUC₀₋∞",
+    ] + [entry.get("label", "") for entry in GLOSSARY_REGISTRY.values()]
+
+    for raw in sample_inputs:
+        out = format_canvas_column_label(raw)
+        assert not any(c in forbidden_chars for c in out), f"Còn subscript chữ cái lệch hàng trong '{raw}' -> '{out}'"
+        assert "₀₋" not in out, f"Còn subscript ghép '₀₋' lệch hàng trong '{raw}' -> '{out}'"
+        assert "₁/₂" not in out, f"Còn ký tự '₁/₂' lệch hàng trong '{raw}' -> '{out}'"
+        assert "_{" not in out, f"Còn cú pháp thô '_{{...}}' trong '{raw}' -> '{out}'"
+
+    assert [format_canvas_column_label(x) for x in ("Cmax", "AUC_0-t", "AUC_0-∞")] == ["Cmax", "AUC0-t", "AUC0-∞"]
+    assert [format_canvas_column_label(x) for x in ("Cmax", "AUC0-t", "AUC0-inf")] == ["Cmax", "AUC0-t", "AUC0-∞"]
+    assert format_canvas_column_label("k10 (h⁻¹)") == "k₁₀ (h⁻¹)"
+    assert format_canvas_column_label("f1 (%)") == "f₁ (%)"
+    assert format_canvas_column_label("f2") == "f₂"
+    assert format_canvas_column_label("ΔAUC (t_{i-1}→t_i)") == "ΔAUC (t_(i-1)→t_i)"
+
+
+def test_svg_diagrams_no_raw_unicode_subscripts():
+    """Đảm bảo mọi thẻ <text> trong SVG đã chuyển hoàn toàn chỉ số sang <tspan>, không sót ký tự Unicode lệch hàng."""
+    import inspect
+    from components import svg_diagrams as sd
+
+    sub_sup_re = re.compile(r"[\u2070-\u209F\u1D2C-\u1D6A\u00B2\u00B3\u00B9]")
+    svg_calls = [
+        ("pk_1_bolus", lambda: sd.get_pk_curve_svg("bolus", 1)),
+        ("pk_2_bolus", lambda: sd.get_pk_curve_svg("bolus", 2)),
+        ("pk_1_oral", lambda: sd.get_pk_curve_svg("oral", 1)),
+        ("pk_1_inf", lambda: sd.get_pk_curve_svg("infusion", 1)),
+        ("comp_1_bolus", lambda: sd.get_compartment_svg(1, False, "bolus")),
+        ("comp_2_oral", lambda: sd.get_compartment_svg(2, True, "oral")),
+    ]
+    for attr in dir(sd):
+        if attr.startswith("get_") and attr.endswith("_svg") and attr not in ("get_compartment_svg", "get_pk_curve_svg"):
+            fn = getattr(sd, attr)
+            sig = inspect.signature(fn)
+            if len(sig.parameters) == 0 or all(p.default is not inspect.Parameter.empty for p in sig.parameters.values()):
+                svg_calls.append((attr, fn))
+
+    for name, fn in svg_calls:
+        svg = fn()
+        for line in svg.splitlines():
+            if "<text" in line:
+                assert not sub_sup_re.search(line), f"SVG {name} còn sót ký tự sub/sup Unicode thô: {line.strip()}"
+
+
 class TestTableGlossary(unittest.TestCase):
     def test_vbe_columns(self):
         test_vbe_columns_resolved_in_glossary()
@@ -279,6 +361,12 @@ class TestTableGlossary(unittest.TestCase):
 
     def test_tab5_tab6_columns(self):
         test_tab5_tab6_validation_and_whitebox_columns()
+
+    def test_canvas_labels_no_misaligned_subscripts(self):
+        test_canvas_labels_no_misaligned_subscripts()
+
+    def test_svg_diagrams_no_raw_unicode_subscripts(self):
+        test_svg_diagrams_no_raw_unicode_subscripts()
 
 
 if __name__ == "__main__":
