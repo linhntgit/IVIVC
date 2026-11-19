@@ -638,7 +638,13 @@ def _validate_project_value(value, template):
             raise ValueError('phải là một nhóm giá trị có tên.')
         if template:
             item_template = next(iter(template.values()))
-            return {key: _validate_project_value(item, item_template) for key, item in value.items()}
+            restored = {}
+            for key, item in value.items():
+                try:
+                    restored[key] = _validate_project_value(item, item_template)
+                except ValueError as exc:
+                    raise ValueError(f'Mục "{key}" — {exc}') from exc
+            return restored
     elif isinstance(template, list):
         if not isinstance(value, list):
             raise ValueError('phải là một danh sách.')

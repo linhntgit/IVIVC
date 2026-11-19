@@ -24,6 +24,9 @@ st.set_page_config(
     initial_sidebar_state="expanded",
 )
 
+# Streamlit's native widgets can discard bad keystrokes before they reach Python.
+st.html(Path(__file__).with_name('components') / 'input_format_feedback.html', unsafe_allow_javascript=True)
+
 from core.state_manager import (
     init_session_state,
     reset_all_to_demo,
@@ -467,9 +470,6 @@ else:
 # Fill these containers after input widgets have committed their values.
 with consistency_slot:
     unsynced = render_consistency_status()
-
-# Streamlit's native widgets can discard bad keystrokes before they reach Python.
-st.html(Path(__file__).with_name('components') / 'input_format_feedback.html', unsafe_allow_javascript=True)
 
 
 def _render_export_controls(slot, formats, namespace, default_format=None):

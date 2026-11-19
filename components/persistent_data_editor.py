@@ -21,7 +21,8 @@ def read_uploaded_file_raw(file_obj: Any, filename: str) -> pd.DataFrame:
             try:
                 raw = pd.read_csv(file_obj, encoding="utf-8-sig", keep_default_na=False, skip_blank_lines=False)
             except UnicodeDecodeError:
-                file_obj.seek(0)
+                if hasattr(file_obj, 'seek'):
+                    file_obj.seek(0)
                 raw = pd.read_csv(file_obj, encoding="latin1", keep_default_na=False, skip_blank_lines=False)
         except pd.errors.EmptyDataError as exc:
             raise ValueError('Tệp CSV đang trống. Cần có hàng tiêu đề và dữ liệu.') from exc
