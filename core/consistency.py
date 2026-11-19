@@ -29,7 +29,7 @@ def input_signature(group):
     if group == 'vbe':
         from core.state_manager import EXPORTABLE_KEYS
         keys = [k for k in EXPORTABLE_KEYS if k.startswith('vbe_') and k != 'vbe_error_bar_mode'] + ['df_vbe_diss', 'df_vbe_indiv_units']
-    return fingerprint({'algorithm_version': 2, 'inputs': {k: st.session_state.get(k) for k in keys},
+    return fingerprint({'algorithm_version': 3 if group == 'vbe' else 2, 'inputs': {k: st.session_state.get(k) for k in keys},
                         'parents': {p: input_signature(p) for p in parents}})
 
 

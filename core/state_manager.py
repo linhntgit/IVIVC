@@ -12,6 +12,8 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 
+from core.input_validation import parse_number, validate_input_frame
+
 from data.sample_datasets import (
     get_demo_iv_dataframe,
     get_demo_oral_dict,
@@ -74,7 +76,14 @@ def init_session_state() -> None:
     if st.session_state.get('_state_initialized'):
         return
 
-    defaults: Dict[str, Any] = {
+    for k, v in _session_defaults().items():
+        if k not in st.session_state:
+            st.session_state[k] = v
+    st.session_state['_state_initialized'] = True
+
+
+def _session_defaults() -> Dict[str, Any]:
+    return {
         # Cấu hình giao diện & thông tin đào tạo, người thực hiện
         "show_help_pane": True,
         "active_tab": "Phân hệ 1: PK Tĩnh mạch / Tham chiếu (UIR)",
@@ -195,6 +204,9 @@ def init_session_state() -> None:
         "vbe_target_power_pct": 80.0,
         "vbe_expected_gmr_pct": 95.0,
         "vbe_planning_cv_pct": 20.0,
+        "vbe_planning_cv_t_pct": 20.0,
+        "vbe_planning_separate_cv": False,
+        "vbe_planning_scenarios": {},
         "vbe_planning_endpoint": "Cmax",
         "vbe_allocation_ratio": "1:1",
         "vbe_random_seed": 202607,
@@ -217,7 +229,8 @@ def init_session_state() -> None:
         "vbe_dosage_form_type": "Modified-Release (MR / ER)",
         "vbe_enable_rsabe_hvd": False,
         "vbe_is_nti_drug": False,
-        "vbe_be_criteria_mode": "Tiêu chuẩn Thông thường (Standard ABE: 80.00% – 125.00%)",
+        "vbe_be_criteria_mode": "ABE",
+        "vbe_ema_nti_cmax": False,
         "vbe_theta_low": 80.0,
         "vbe_theta_high": 125.0,
         "_ver_vbe_nsub": 0,
@@ -228,11 +241,6 @@ def init_session_state() -> None:
         "vbe_stage": None,
         "vbe_sensitivity_df": None,
     }
-
-    for k, v in defaults.items():
-        if k not in st.session_state:
-            st.session_state[k] = v
-    st.session_state['_state_initialized'] = True
 
 
 def bump_editor_version(editor_key: str) -> None:
@@ -517,6 +525,9 @@ EXPORTABLE_KEYS = [
     "vbe_target_power_pct",
     "vbe_expected_gmr_pct",
     "vbe_planning_cv_pct",
+    "vbe_planning_cv_t_pct",
+    "vbe_planning_separate_cv",
+    "vbe_planning_scenarios",
     "vbe_planning_endpoint",
     "vbe_allocation_ratio",
     "vbe_random_seed",
@@ -540,6 +551,7 @@ EXPORTABLE_KEYS = [
     "vbe_enable_rsabe_hvd",
     "vbe_is_nti_drug",
     "vbe_be_criteria_mode",
+    "vbe_ema_nti_cmax",
     "vbe_theta_low",
     "vbe_theta_high",
     "vbe_meta_medium",
@@ -605,36 +617,93 @@ def export_project_json() -> str:
     return json.dumps(payload, ensure_ascii=False, indent=2)
 
 
+def _validate_project_value(value, template):
+    if isinstance(template, bool):
+        if not isinstance(value, bool):
+            raise ValueError('phải dùng giá trị đúng/sai (true hoặc false).')
+    elif isinstance(template, (float, int)):
+        number = parse_number(value)
+        if isinstance(template, int) and not number.is_integer():
+            raise ValueError('phải nhập số nguyên.')
+        return int(number) if isinstance(template, int) else number
+    elif isinstance(template, pd.DataFrame):
+        if not isinstance(value, pd.DataFrame):
+            raise ValueError('phải là một bảng dữ liệu.')
+        if not value.empty:
+            cleaned = validate_input_frame(value)
+            if not all(pd.api.types.is_numeric_dtype(dtype) for dtype in value.dtypes):
+                return cleaned
+    elif isinstance(template, dict):
+        if not isinstance(value, dict):
+            raise ValueError('phải là một nhóm giá trị có tên.')
+        if template:
+            item_template = next(iter(template.values()))
+            return {key: _validate_project_value(item, item_template) for key, item in value.items()}
+    elif isinstance(template, list):
+        if not isinstance(value, list):
+            raise ValueError('phải là một danh sách.')
+        if template:
+            return [_validate_project_value(item, template[0]) for item in value]
+    elif isinstance(template, str) and not isinstance(value, str):
+        raise ValueError('phải là văn bản.')
+    return value
+
+
 def import_project_json(json_str: str) -> bool:
-    """
-    Đọc chuỗi JSON và khôi phục toàn bộ bảng dữ liệu, cấu hình và kết quả đã tính toán vào st.session_state.
-    Nếu file JSON có lưu sẵn stages (v2.0.0+), khôi phục nguyên vẹn để người dùng xem ngay mà không phải fit/mô phỏng lại.
-    """
-    data = json.loads(json_str)
-    state_dict = data.get("state", data)
-    # An omitted input belongs to the new project's defaults, never the
-    # previously opened project. Stage results are invalidated below.
+    """Validate imported inputs before replacing the current project."""
+    from core.be_rules import get_design_sequences, normalize_be_mode
+    from core.vbe_engine import validate_vbe_individual_format
+
+    try:
+        data = json.loads(json_str)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f'Tệp JSON sai cú pháp tại dòng {exc.lineno}, cột {exc.colno}.') from exc
+    if not isinstance(data, dict):
+        raise ValueError('Tệp JSON phải chứa dữ liệu dự án ở dạng đối tượng.')
+    state_dict = data.get('state', data)
+    stages_dict = data.get('stages', {})
+    versions = data.get('calculation_versions', {})
+    if not all(isinstance(block, dict) for block in (state_dict, stages_dict, versions)):
+        raise ValueError('Dữ liệu đầu vào, kết quả và phiên bản tính toán phải ở dạng đối tượng JSON.')
+
+    defaults = _session_defaults()
+    prepared = {}
+    for key in EXPORTABLE_KEYS:
+        if key not in state_dict:
+            continue
+        try:
+            value = _deserialize_item(state_dict[key])
+            if key == 'df_vbe_indiv_units' and value is not None:
+                if not isinstance(value, pd.DataFrame):
+                    raise ValueError('phải là bảng dữ liệu từng viên.')
+                if not value.empty:
+                    validate_vbe_individual_format(value)
+            elif key not in ('vbe_meta_ph', 'vbe_meta_rpm'):
+                value = _validate_project_value(value, defaults.get(key))
+            # The pH/RPM descriptive fields also occur as numbers in older project files.
+            prepared[key] = value
+        except (KeyError, TypeError, ValueError, OverflowError) as exc:
+            raise ValueError(f'Trường "{key}" trong tệp dự án chưa hợp lệ. {exc}') from exc
+    try:
+        stages = {key: _deserialize_item(stages_dict[key]) for key in CALCULATED_STAGE_KEYS if key in stages_dict}
+    except (KeyError, TypeError, ValueError, OverflowError) as exc:
+        raise ValueError('Dữ liệu kết quả đã lưu trong tệp dự án sai cấu trúc.') from exc
+
+    prepared['vbe_be_criteria_mode'] = normalize_be_mode(
+        prepared.get('vbe_be_criteria_mode'), prepared.get('vbe_enable_rsabe_hvd'), prepared.get('vbe_is_nti_drug'),
+    )
+    if 'vbe_study_design' in prepared and 'vbe_allocation_ratio' not in prepared:
+        sequences, _ = get_design_sequences(prepared['vbe_study_design'])
+        prepared['vbe_allocation_ratio'] = ':'.join(['1'] * len(sequences))
     for key in EXPORTABLE_KEYS:
         st.session_state.pop(key, None)
-    for k, v in state_dict.items():
-        if k in EXPORTABLE_KEYS:
-            val = _deserialize_item(v)
-            st.session_state[k] = val
-    st.session_state['_reset_ui_pending'] = True
-    st.session_state['_calculation_versions'] = data.get('calculation_versions', {})
-
-    stages_dict = data.get("stages", {})
-    # Never retain results from the previously open project for omitted stages.
-    for stage_k in CALCULATED_STAGE_KEYS:
-        st.session_state[stage_k] = {} if stage_k == 'locked_diss_models' else None
+    for key, value in prepared.items():
+        st.session_state[key] = value
+    for key in CALCULATED_STAGE_KEYS:
+        st.session_state[key] = stages.get(key, {} if key == 'locked_diss_models' else None)
     st.session_state['oral_comp_fit_stage'] = {}
-    if isinstance(stages_dict, dict) and len(stages_dict) > 0:
-        for sk in CALCULATED_STAGE_KEYS:
-            if sk in stages_dict:
-                st.session_state[sk] = _deserialize_item(stages_dict[sk])
-    else:
-        for stage_k in CALCULATED_STAGE_KEYS:
-            st.session_state[stage_k] = {} if stage_k == "locked_diss_models" else None
+    st.session_state['_reset_ui_pending'] = True
+    st.session_state['_calculation_versions'] = versions
 
     for k in list(st.session_state.keys()):
         if k.startswith("_ver_"):
@@ -673,8 +742,11 @@ def import_project_zip_bytes(zip_bytes: bytes) -> bool:
     if zipfile.is_zipfile(buf):
         buf.seek(0)
         with zipfile.ZipFile(buf, mode="r") as zf:
-            if "project_state.json" in zf.namelist():
-                raw = zf.read("project_state.json").decode("utf-8")
-                return import_project_json(raw)
-    raw_str = zip_bytes.decode("utf-8")
+            if "project_state.json" not in zf.namelist():
+                raise ValueError('Gói ZIP thiếu tệp project_state.json.')
+            zip_bytes = zf.read("project_state.json")
+    try:
+        raw_str = zip_bytes.decode('utf-8-sig')
+    except UnicodeDecodeError as exc:
+        raise ValueError('Tệp dự án phải là JSON mã hóa UTF-8 hoặc gói ZIP của ứng dụng.') from exc
     return import_project_json(raw_str)

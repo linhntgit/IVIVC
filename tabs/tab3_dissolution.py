@@ -44,22 +44,54 @@ def ensure_tab3_fitted() -> None:
     """Đảm bảo ma trận f1/f2 và 6 mô hình động học hòa tan đã được khớp sẵn."""
     if st.session_state.get("calibration_dissolution_stage") is None:
         df_diss_dict: Dict[str, pd.DataFrame] = st.session_state.get("df_diss_dict", {})
-        if not df_diss_dict or any(len(df) < 3 for df in df_diss_dict.values()):
+        if not df_diss_dict:
+            st.session_state["calibration_dissolution_stage"] = None
             return
-        f2_mat, f1_mat, pair_df = compute_f1_f2_matrix(df_diss_dict)
+
+        valid_diss_dict: Dict[str, pd.DataFrame] = {}
+        for form_name, df_d in df_diss_dict.items():
+            if df_d is None:
+                continue
+            try:
+                df_clean = df_d.dropna().astype(float)
+            except Exception:
+                continue
+            if df_clean.shape[1] < 2 or len(df_clean) < 3:
+                continue
+            t = df_clean.iloc[:, 0].to_numpy(dtype=float)
+            f = df_clean.iloc[:, 1].to_numpy(dtype=float)
+            if (
+                not np.all(np.isfinite(t))
+                or not np.all(np.isfinite(f))
+                or np.any(t < 0)
+                or len(np.unique(t)) != len(t)
+            ):
+                continue
+            valid_diss_dict[form_name] = df_clean
+
+        if not valid_diss_dict:
+            st.session_state["calibration_dissolution_stage"] = None
+            return
+
+        locked_diss = st.session_state.setdefault("locked_diss_models", {})
+        for old_k in list(locked_diss.keys()):
+            if old_k not in valid_diss_dict:
+                locked_diss.pop(old_k, None)
+
+        f2_mat, f1_mat, pair_df = compute_f1_f2_matrix(valid_diss_dict)
 
         by_form: Dict[str, Dict[str, Any]] = {}
         mdt_rows = []
 
-        for form_name, df_d in df_diss_dict.items():
+        for form_name, df_d in valid_diss_dict.items():
             res = fit_all_dissolution_models(df_d)
             by_form[form_name] = res
             best_m = res["best_model_name"]
-            if form_name not in st.session_state["locked_diss_models"]:
-                st.session_state["locked_diss_models"][form_name] = res["models"][best_m]
+            if form_name not in locked_diss:
+                locked_diss[form_name] = res["models"][best_m]
             else:
-                cur_m_name = st.session_state["locked_diss_models"][form_name].get("model_name", best_m)
-                st.session_state["locked_diss_models"][form_name] = res["models"].get(cur_m_name, res["models"][best_m])
+                cur_m_name = locked_diss[form_name].get("model_name", best_m)
+                locked_diss[form_name] = res["models"].get(cur_m_name, res["models"][best_m])
 
             mdt_info = res["mdt_info"]
             mdt_rows.append(
@@ -143,15 +175,22 @@ def render_tab3() -> None:
             st.info("ℹ️ Bảng hòa tan đang trống hoặc chưa được khớp mô hình. Hãy nhập dữ liệu ở bảng bên trái hoặc nhấn 'Nạp dữ liệu mẫu hòa tan'.")
         return
     by_form = diss_stage["by_formulation"]
+    locked_diss = st.session_state.get("locked_diss_models", {})
+    fitted_forms = [f for f in form_names if f in by_form and f in locked_diss]
+    if not fitted_forms:
+        with right_col:
+            st.info("ℹ️ Chưa có công thức nào đủ tối thiểu 3 điểm hòa tan hợp lệ để khớp mô hình.")
+        return
+    skipped_forms = [f for f in form_names if f not in fitted_forms]
 
     with right_col:
         st.markdown("#### 📈 Đồ thị Đường cong Hòa tan In Vitro & Đường khớp Mô hình")
         fig_diss = go.Figure()
         palette = ["#2563eb", "#059669", "#dc2626", "#9333ea", "#d97706"]
 
-        for i, f_name in enumerate(form_names):
+        for i, f_name in enumerate(fitted_forms):
             col_hex = palette[i % len(palette)]
-            df_d = st.session_state["df_diss_dict"][f_name]
+            df_d = st.session_state["df_diss_dict"][f_name].dropna()
             locked_m = st.session_state["locked_diss_models"][f_name]
 
             fig_diss.add_trace(
@@ -177,6 +216,11 @@ def render_tab3() -> None:
         fig_diss.update_yaxes(title_text="Phần trăm hòa tan %F<sub>diss</sub> (%)", range=[0, 105])
         style_plotly_figure(fig_diss, height=400, legend_y=-0.22, bottom_margin=75)
         st.plotly_chart(fig_diss, width="stretch")
+        if skipped_forms:
+            st.info(
+                f"ℹ️ Các công thức chưa đủ tối thiểu 3 mốc hòa tan hợp lệ đã được tạm bỏ qua khi khớp mô hình: "
+                f"{', '.join(skipped_forms)}."
+            )
 
     st.divider()
 
@@ -210,14 +254,19 @@ def render_tab3() -> None:
     sel_col1, sel_col2 = st.columns([0.36, 0.64], gap="medium")
 
     with sel_col1:
+        if st.session_state.get("ui_tab3_inspect_form") not in fitted_forms:
+            st.session_state.pop("ui_tab3_inspect_form", None)
+            ui_saved_t3 = st.session_state.get("_ui_values")
+            if isinstance(ui_saved_t3, dict):
+                ui_saved_t3.pop("ui_tab3_inspect_form", None)
         inspect_form = st.selectbox(
             "Chọn công thức để xem bảng xếp hạng 6 mô hình:",
-            options=form_names,
+            options=fitted_forms,
             key="ui_tab3_inspect_form",
             help="Chọn công thức để xem bảng xếp hạng chi tiết 6 mô hình hòa tan.",
         )
         st.markdown("**Chọn Mô hình Đại diện truyền sang Phân hệ 4 (IVIVC):**")
-        for f_name in form_names:
+        for f_name in fitted_forms:
             best_m = by_form[f_name]["best_model_name"]
             cur_locked = st.session_state["locked_diss_models"].get(f_name, {}).get("model_name", best_m)
             idx_m = DISS_MODEL_CHOICES.index(cur_locked) if cur_locked in DISS_MODEL_CHOICES else 0

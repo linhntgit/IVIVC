@@ -5,8 +5,8 @@ Hỗ trợ đầy đủ: Gõ trực tiếp, Copy/Paste, Upload CSV/Excel kèm Co
 
 from typing import Dict, Any, Optional, List, Callable
 import pandas as pd
-import numpy as np
 import streamlit as st
+from core.input_validation import is_blank, parse_date, validate_input_frame
 from components.table_glossary import get_column_config, render_table_glossary_popover
 
 
@@ -18,13 +18,20 @@ def read_uploaded_file_raw(file_obj: Any, filename: str) -> pd.DataFrame:
     fn = filename.lower()
     if fn.endswith(".csv"):
         try:
-            return pd.read_csv(file_obj, encoding="utf-8-sig")
-        except UnicodeDecodeError:
-            if hasattr(file_obj, "seek"):
+            try:
+                raw = pd.read_csv(file_obj, encoding="utf-8-sig", keep_default_na=False, skip_blank_lines=False)
+            except UnicodeDecodeError:
                 file_obj.seek(0)
-            return pd.read_csv(file_obj, encoding="latin1")
+                raw = pd.read_csv(file_obj, encoding="latin1", keep_default_na=False, skip_blank_lines=False)
+        except pd.errors.EmptyDataError as exc:
+            raise ValueError('Tệp CSV đang trống. Cần có hàng tiêu đề và dữ liệu.') from exc
+        except pd.errors.ParserError as exc:
+            raise ValueError('Tệp CSV sai cấu trúc. Kiểm tra số cột và dấu phân cách ở mỗi dòng.') from exc
+        if not isinstance(raw.index, pd.RangeIndex):
+            raise ValueError('Tệp CSV có dòng nhiều trường hơn tiêu đề. Dùng dấu chấm cho số thập phân.')
+        return raw
     elif fn.endswith((".xlsx", ".xls")):
-        return pd.read_excel(file_obj)
+        return pd.read_excel(file_obj, keep_default_na=False)
     else:
         raise ValueError("Định dạng tệp không được hỗ trợ. Vui lòng chọn tệp .csv hoặc .xlsx / .xls.")
 
@@ -68,47 +75,24 @@ def validate_and_build_df(
     mapping: Dict[str, str],
     target_cols: List[str],
     min_rows: int = 2,
+    column_rules: Optional[Dict[str, Any]] = None,
 ) -> pd.DataFrame:
-    """
-    Trích xuất các cột theo mapping, ép kiểu số thực và xác thực dữ liệu:
-    - Kiểm tra có đủ các cột nguồn được chỉ định
-    - Ép kiểu số thực (numeric)
-    - Loại bỏ dòng trống ở cuối
-    - Kiểm tra số lượng dòng tối thiểu
-    - Kiểm tra ô trống, NaN, Inf
-    - Chặn giá trị âm cho cột thời gian
-    """
-    df_clean = pd.DataFrame()
-    for tc in target_cols:
-        source_col = mapping.get(tc)
-        if not source_col or source_col not in df_raw.columns:
-            raise ValueError(f"Chưa chọn cột nguồn từ file tải lên cho cột mục tiêu '{tc}'.")
-        df_clean[tc] = pd.to_numeric(df_raw[source_col], errors="coerce")
+    """Map and validate raw values before dropping genuinely empty input rows."""
+    mapped = {}
+    for target in target_cols:
+        source = mapping.get(target)
+        if source not in df_raw.columns:
+            raise ValueError(f"Chưa chọn cột nguồn từ tệp tải lên cho cột '{target}'.")
+        mapped[target] = df_raw[source]
 
-    # Loại bỏ các dòng trống hoàn toàn
-    df_clean = df_clean.dropna(how="all").reset_index(drop=True)
-
-    if len(df_clean) < min_rows:
-        raise ValueError(
-            f"Tệp dữ liệu cần có tối thiểu {min_rows} dòng số liệu hợp lệ (hiện chỉ có {len(df_clean)} dòng)."
-        )
-
-    # Kiểm tra ô trống hoặc giá trị NaN / Inf
-    arr = df_clean.to_numpy(dtype=float)
-    if not np.isfinite(arr).all():
-        bad = np.argwhere(~np.isfinite(arr))
-        locs = ", ".join(f"dòng {r + 1}, cột '{target_cols[c]}'" for r, c in bad[:5])
-        if len(bad) > 5:
-            locs += f" và {len(bad) - 5} vị trí khác"
-        raise ValueError(f"Dữ liệu có ô trống hoặc chứa ký tự không phải số tại: {locs}.")
-
-    # Kiểm tra giá trị âm cho cột thời gian
-    first_col_lower = str(target_cols[0]).lower()
-    if any(k in first_col_lower for k in ("thời gian", "time", "t_")):
-        if (df_clean.iloc[:, 0] < 0).any():
-            raise ValueError("Giá trị thời gian tại cột đầu tiên không được âm (< 0).")
-
-    return df_clean.reset_index(drop=True)
+    clean = validate_input_frame(pd.DataFrame(mapped), column_rules,
+                                 min_rows=min_rows, discard_blank_rows=True)
+    first = target_cols[0]
+    if ((column_rules or {}).get(first, {}).get('type', 'number') == 'number'
+            and any(token in first.lower() for token in ('thời gian', 'time', 't_'))
+            and (clean[first] < 0).any()):
+        raise ValueError('Giá trị thời gian tại cột đầu tiên không được âm.')
+    return clean
 
 
 def validate_and_parse_uploaded_file(
@@ -116,6 +100,7 @@ def validate_and_parse_uploaded_file(
     filename: str,
     target_cols: List[str],
     min_rows: int = 2,
+    column_rules: Optional[Dict[str, Any]] = None,
 ) -> pd.DataFrame:
     """
     Hàm tiện ích tương thích ngược: tự động đọc và map cột theo quy tắc mặc định.
@@ -133,42 +118,50 @@ def validate_and_parse_uploaded_file(
     for tc in target_cols:
         if mapping.get(tc) is None:
             raise ValueError(f"Không tìm thấy cột phù hợp cho '{tc}' trong tệp tải lên.")
-    return validate_and_build_df(df_raw, {tc: str(mapping[tc]) for tc in target_cols}, target_cols, min_rows)
+    return validate_and_build_df(df_raw, {tc: str(mapping[tc]) for tc in target_cols}, target_cols, min_rows, column_rules)
 
 
-def _apply_editor_changes(base_df: pd.DataFrame, delta: Dict[str, Any]) -> pd.DataFrame:
-    """Áp dụng dictionary thay đổi (edited_rows, added_rows, deleted_rows) của st.data_editor vào DataFrame gốc."""
-    df = base_df.copy().reset_index(drop=True)
+def _editor_input_config(columns, column_config):
+    """Use text cells to preserve invalid values until the form is validated."""
+    config = get_column_config(columns)
+    config.update(column_config or {})
+    rules = {}
+    for column in columns:
+        settings = config.get(column)
+        if settings is None and column in config:
+            continue
+        if isinstance(settings, str):
+            settings = {'label': settings}
+        settings = dict(settings or {})
+        options = settings.get('type_config') or {}
+        kind = options.get('type', 'number')
+        rules[column] = {**options, 'type': kind, 'required': settings.get('required') is not False}
+        if kind in ('number', 'date'):
+            hint = ('Nhập theo DD/MM/YYYY hoặc YYYY-MM-DD.' if kind == 'date'
+                    else 'Nhập số. Dùng dấu chấm thập phân, ví dụ 1.25.')
+            settings['help'] = ' '.join(filter(None, (settings.get('help'), hint)))
+            settings['type_config'] = {'type': 'text'}
+            settings['default'] = None if settings.get('default') is None else str(settings['default'])
+            config[column] = settings
+    return config, rules
 
-    # 1. Cập nhật các ô được chỉnh sửa
-    edited_rows = delta.get("edited_rows", {})
-    for row_idx_str, col_changes in edited_rows.items():
-        row_idx = int(row_idx_str)
-        if 0 <= row_idx < len(df):
-            for col_name, new_val in col_changes.items():
-                if col_name in df.columns:
-                    df.at[row_idx, col_name] = new_val
 
-    # 2. Xóa các dòng bị người dùng xóa
-    deleted_rows = delta.get("deleted_rows", [])
-    if deleted_rows:
-        valid_del = [int(i) for i in deleted_rows if 0 <= int(i) < len(df)]
-        df = df.drop(index=valid_del).reset_index(drop=True)
+def _editor_text_view(frame, rules):
+    def display(value, kind):
+        if is_blank(value):
+            return None
+        if kind == 'date':
+            try:
+                return parse_date(value).isoformat()
+            except ValueError:
+                pass
+        return str(value)
 
-    # 3. Thêm các dòng mới
-    added_rows = delta.get("added_rows", [])
-    for new_row in added_rows:
-        if isinstance(new_row, dict):
-            row_data = {}
-            for col in df.columns:
-                row_data[col] = new_row.get(col, None)
-            df = pd.concat([df, pd.DataFrame([row_data])], ignore_index=True)
-
-    # Ép kiểu số thực cho các cột số
-    for col in df.columns:
-        df[col] = pd.to_numeric(df[col], errors="coerce")
-
-    return df.reset_index(drop=True)
+    current = frame.copy()
+    for column in current:
+        kind = rules.get(column, {}).get('type', 'number')
+        current[column] = current[column].map(lambda value: display(value, kind), na_action='ignore').astype('string')
+    return current
 
 
 def bump_editor_version(editor_key: str) -> None:
@@ -216,11 +209,8 @@ def render_persistent_editor(
     else:
         canonical_df = st.session_state[state_df_key][dict_subkey].copy().reset_index(drop=True)
 
-    # Nếu đang có bản nháp chưa hợp lệ, ưu tiên hiển thị bản nháp để người dùng sửa tiếp
-    if draft_key in st.session_state:
-        current_df = st.session_state[draft_key].copy(deep=True)
-    else:
-        current_df = canonical_df.copy(deep=True)
+    effective_column_config, rules = _editor_input_config(canonical_df.columns, column_config)
+    current_df = _editor_text_view(st.session_state.get(draft_key, canonical_df), rules)
 
     # --- KHỐI TẢI TỆP CSV / EXCEL KÈM XÁC THỰC VÀ GHÉP CỘT (COLUMN MAPPING) ---
     if enable_upload:
@@ -287,6 +277,7 @@ def render_persistent_editor(
                             mapping=chosen_mapping,
                             target_cols=target_cols,
                             min_rows=min_rows,
+                            column_rules=rules,
                         )
                         if dict_subkey is None:
                             st.session_state[state_df_key] = df_validated
@@ -301,16 +292,6 @@ def render_persistent_editor(
                         st.rerun()
                 except Exception as exc:
                     st.error(f"❌ Không thể nạp tệp: {exc}")
-
-    # Tự động bổ sung tooltip cho column_config từ từ điển chuẩn nếu chưa có
-    auto_config = get_column_config(canonical_df.columns)
-    if column_config is None:
-        effective_column_config = auto_config
-    else:
-        effective_column_config = dict(column_config)
-        for col, cfg in auto_config.items():
-            if col not in effective_column_config:
-                effective_column_config[col] = cfg
 
     # Thanh công cụ xem chú thích các cột ngay tại bảng
     top_c1, top_c2 = st.columns([0.60, 0.40], vertical_alignment="center")
@@ -343,77 +324,44 @@ def render_persistent_editor(
                 help="Lưu toàn bộ chỉnh sửa trong bảng và đưa vào tính toán mô hình.",
             )
         with hint_c:
-            st.caption("✏️ *Gõ số liên tục (Tab/Enter), dán từ Excel (Ctrl+V), thêm/xóa dòng, sau đó bấm Lưu.*")
+            st.caption("Nhập hoặc dán dữ liệu rồi bấm Lưu để kiểm tra định dạng của từng ô.")
 
         if submitted:
-            delta = st.session_state.get(current_widget_key)
-            if isinstance(delta, dict) and any(delta.get(k) for k in ("edited_rows", "added_rows", "deleted_rows")):
-                updated = _apply_editor_changes(current_df, delta)
-            else:
-                updated = edited_df.copy().reset_index(drop=True)
-                for col in updated.columns:
-                    updated[col] = pd.to_numeric(updated[col], errors="coerce")
-
-            valid = not updated.empty and len(updated) >= min_rows and np.isfinite(updated.to_numpy(dtype=float)).all()
-            st.session_state[invalid_key] = not valid
-
-            if valid:
-                # Kiểm tra Data Mutation thực tế để bảo vệ model fits
-                data_changed = True
-                if canonical_df.shape == updated.shape and list(canonical_df.columns) == list(updated.columns):
-                    try:
-                        if np.allclose(
-                            canonical_df.to_numpy(dtype=float),
-                            updated.to_numpy(dtype=float),
-                            equal_nan=False,
-                            rtol=1e-12,
-                            atol=1e-12,
-                        ):
-                            data_changed = False
-                    except Exception:
-                        if canonical_df.equals(updated):
-                            data_changed = False
-
-                if data_changed:
-                    if dict_subkey is None:
-                        st.session_state[state_df_key] = updated
-                    else:
-                        st.session_state[state_df_key][dict_subkey] = updated
-                    st.session_state.pop(draft_key, None)
-                    st.session_state[ver_key] += 1
-                    if on_commit is not None:
-                        on_commit()
-                    st.toast("✅ Đã lưu và áp dụng bảng dữ liệu vào tính toán!", icon="✅")
-                    st.rerun()
-                else:
-                    st.session_state.pop(draft_key, None)
-                    st.toast("ℹ️ Số liệu không đổi. Mô hình và kết quả tính toán được giữ nguyên.", icon="ℹ️")
-            else:
-                st.session_state[draft_key] = updated
+            proposed = edited_df.reset_index(drop=True)
+            try:
+                updated = validate_input_frame(proposed, rules, min_rows=min_rows)
+            except ValueError as exc:
+                st.session_state[draft_key] = proposed
+                st.session_state[invalid_key] = str(exc)
+                st.session_state[ver_key] += 1
                 st.rerun()
 
-    # --- KHỐI CẢNH BÁO LỖI VÀ NÚT HOÀN TÁC ---
-    if st.session_state.get(invalid_key):
-        bad_df = st.session_state.get(draft_key, current_df)
-        if bad_df.empty or len(bad_df) < min_rows:
-            st.error(
-                f"❌ Bảng đang hiển thị cần tối thiểu {min_rows} dòng dữ liệu số. "
-                "Chưa áp dụng cho tính toán; app đang dùng bảng hợp lệ gần nhất."
-            )
-        else:
-            arr_bad = bad_df.to_numpy(dtype=float)
-            bad = np.argwhere(~np.isfinite(arr_bad))
-            locations = ", ".join(f"dòng {r + 1}, {bad_df.columns[c]}" for r, c in bad[:8])
-            st.error(
-                f"❌ Bảng đang hiển thị có dữ liệu chưa hợp lệ tại: {locations}. "
-                "Chưa áp dụng cho tính toán; app dùng bảng hợp lệ gần nhất. Hãy nhập đủ số hoặc hoàn tác."
-            )
-
-        def discard():
+            had_draft = draft_key in st.session_state
             st.session_state.pop(draft_key, None)
-            st.session_state[invalid_key] = False
-            st.session_state[ver_key] += 1
+            st.session_state.pop(invalid_key, None)
+            # Comparing normalized values also avoids commits on harmless dtype changes.
+            try:
+                previous = validate_input_frame(canonical_df, rules)
+                data_changed = not previous.equals(updated)
+            except ValueError:
+                data_changed = True
+            if data_changed:
+                if dict_subkey is None:
+                    st.session_state[state_df_key] = updated
+                else:
+                    st.session_state[state_df_key][dict_subkey] = updated
+                if on_commit is not None:
+                    on_commit()
+                st.toast('Đã lưu và áp dụng bảng dữ liệu vào tính toán.', icon='✅')
+            else:
+                st.toast('Số liệu không đổi.', icon='ℹ️')
+            if data_changed or had_draft:
+                st.session_state[ver_key] += 1
+                st.rerun()
 
-        st.button("↩️ Hoàn tác dữ liệu chưa hợp lệ", key=f"discard_{editor_key}", on_click=discard)
+    if error := st.session_state.get(invalid_key):
+        st.error(f'Bảng có dữ liệu chưa hợp lệ. Hệ thống vẫn dùng bảng đã lưu gần nhất.\n\n{error}')
+        st.button('Hoàn tác dữ liệu chưa hợp lệ', key=f'discard_{editor_key}',
+                  on_click=bump_editor_version, args=(editor_key,))
 
     return canonical_df

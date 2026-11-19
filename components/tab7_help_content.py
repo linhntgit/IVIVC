@@ -150,7 +150,7 @@ TAB7_INPUT_PARAMETERS_HELP: Dict[str, Dict[str, str]] = {
             "Tăng `vbe_n_subjects` thu hẹp 90% CI (tăng P(BE)); tăng `vbe_n_trials` làm giảm sai số chuẩn Monte Carlo (MCSE) của ước lượng P(BE)."
         ),
         "conditions_and_warnings": (
-            "FDA RSABE và FDA NTI toàn phần đòi hỏi thiết kế Full Replicate (`TRTR/RTRT`) để đo `s_wR` và so sánh tỷ số phương sai."
+            "FDA RSABE dùng partial hoặc full replicate. FDA NTI dùng full replicate (`TRTR/RTRT`) để ước lượng độ lệch chuẩn nội cá thể cho cả T và R."
         ),
     },
     "variance_segregation_params": {
@@ -233,12 +233,12 @@ TAB7_INPUT_PARAMETERS_HELP: Dict[str, Dict[str, str]] = {
     },
     "be_criteria_and_hvd_nti": {
         "id": "param_t7_be_criteria",
-        "name_vi": "Tiêu chuẩn BE (Standard 80–125%, NTI, Custom) & Công tắc HVD (RSABE / ABEL)",
+        "name_vi": "Tiêu chí BE theo cơ quan quản lý (ABE, HVD, NTI hoặc giới hạn tùy chỉnh)",
         "name_en": "BE Acceptance Limits, NTI Criteria & HVD Scaled BE Switch",
         "state_key": "vbe_be_criteria_mode / vbe_theta_low / vbe_theta_high / vbe_is_nti_drug / vbe_enable_rsabe_hvd",
-        "widget_key": "vbe_be_mode, vbe_nti, vbe_hvd (Step 5)",
+        "widget_key": "ui_vbe_be_mode / ui_vbe_ema_nti_cmax (Bước 2)",
         "unit": "% Giới hạn (ví dụ 80–125%, 90–111.11%) & Boolean",
-        "valid_range": "Standard ABE [80, 125]%; NTI [90, 111.11]% (+ Howe UCB95 & VarRatio <= 2.5 trên Full Replicate); RSABE/ABEL trên Replicate khi CV_wR > 30%.",
+        "valid_range": "ABE [80, 125]%; EMA NTI [90, 111.11]% theo chỉ tiêu; FDA NTI full replicate với UCB95, ABE và cận trên CI90 của tỷ số SD.",
         "definition": (
             "Bộ quy tắc thống kê quyết định mỗi thử nghiệm ảo đạt hay rớt BE trong Bước 5, hỗ trợ đầy đủ 4 chế độ pháp quy "
             "(Standard TOST, Narrow Therapeutic Index, EMA ABEL và US FDA RSABE)."
@@ -248,7 +248,7 @@ TAB7_INPUT_PARAMETERS_HELP: Dict[str, Dict[str, str]] = {
             "cũng như siết chuẩn an toàn chặt chẽ cho thuốc cửa sổ trị liệu hẹp (`NTI`)."
         ),
         "role_in_code": (
-            "Truyền vào `evaluate_regulatory_be_statistics()` trả về kết quả đa thử nghiệm `P(BE)` và báo cáo chi tiết Trial 1."
+            "Dùng chung giữa `plan_be_sample_size()` và `evaluate_regulatory_be_statistics()` theo cơ quan, thiết kế và chỉ tiêu PK."
         ),
         "impact_when_changed": (
             "Bật `RSABE / ABEL` với thiết kế Replicate cho thuốc có `CV_intra >= 30%` thường nâng mạnh xác suất `P(BE)` cho `Cmax`."
@@ -306,18 +306,18 @@ TAB7_SCIENTIFIC_METHODS: List[Dict[str, Any]] = [
     },
     {
         "id": "method_7_2_step2_design_and_variance",
-        "title": "Bước 2 (Tiểu mục 2.1 – 2.3): Hoạch định Cỡ mẫu TOST, 4 Thiết kế Lâm sàng & Phân tách 3 Nguồn Phương sai (Variance Segregation)",
+        "title": "Bước 2 (Tiểu mục 2.1 – 2.3): Hoạch định Cỡ mẫu và Power, 4 Thiết kế Lâm sàng & Phân tách 3 Nguồn Phương sai (Variance Segregation)",
         "overview": (
             "**Mục đích (Bước 2 — Tiểu mục 2.1, 2.2 & 2.3):** Xác định cỡ mẫu $N$ đạt lực thống kê mục tiêu (80–90%), thiết lập lịch phân bổ ngẫu nhiên "
             "theo 1 trong 4 thiết kế lâm sàng chuẩn, kiểm tra tính khả dụng/washout và cấu hình phân tách 3 nguồn biến thiên (chống tính trùng lặp phương sai hòa tan) trước khi chạy pipeline mô phỏng."
         ),
         "theory": (
-            "- **Tiểu mục 2.1 (`plan_be_sample_size`):** Tính cỡ mẫu TOST chính xác dựa trên $CV_{\\mathrm{intra}}$, GMR kỳ vọng và biên BE (`80–125%`, NTI `90–111.11%`, hoặc Custom) kèm hiệu chỉnh tỷ lệ bỏ cuộc `Dropout %`.\n"
+            "- **Tiểu mục 2.1 (`plan_be_sample_size`):** Tính power theo chỉ tiêu PK từ GMR dự kiến và CV của R/T. Tích phân TOST áp dụng khi mô hình giới hạn cố định cho phép. Mô phỏng Monte Carlo áp dụng cho EMA ABEL, FDA RSABE và FDA NTI. Bù tuyển dựa trên số hoàn tất kỳ vọng.\n"
             "- **Tiểu mục 2.2 — 4 Cấu trúc Thiết kế trong `STUDY_DESIGN_OPTIONS`:**\n"
             "  1. `2x2 Crossover (TR / RT)`: Thiết kế chuẩn tách được $CV_{\\mathrm{intra}}$ với cỡ mẫu nhỏ nhất, nhưng không ước tính riêng được $s_{wR}$ và $s_{wT}$.\n"
             "  2. `Parallel (T / R)`: Dùng cho thuốc $t_{1/2}$ rất dài; sai số chuẩn gộp cả $BSV + WSV$ nên cần $N$ rất lớn.\n"
             "  3. `3-Period Partial Replicate (TRR / RTR / RRT)`: Lặp R 2 lần để ước lượng $s_{wR}$ cho EMA ABEL hoặc US FDA RSABE.\n"
-            "  4. `4-Period Full Replicate (TRTR / RTRT)`: Lặp cả R và T 2 lần — bắt buộc cho US FDA NTI toàn phần (`UCB95 <= 0` và tỷ số phương sai $\\le 2.5$).\n"
+            "  4. `4-Period Full Replicate (TRTR / RTRT)`: Lặp cả R và T 2 lần — bắt buộc cho US FDA NTI toàn phần (`UCB95 <= 0` và tỷ số độ lệch chuẩn $\\le 2.5$).\n"
             "- **Tiểu mục 2.3 — Phân tách 3 Nguồn Biến thiên & Khấu trừ Phương sai Hòa tan (`deduct_diss_var = True`):**\n"
             "  - `CV_intra` từ nghiên cứu pilot *in vivo* vốn đã bao gồm cả dao động sinh lý VÀ dao động hòa tan từng viên thuốc. "
             "Nếu không khấu trừ phần đóng góp hòa tan (`sigma_diss_contrib`), tổng phương sai mô phỏng sẽ bị đội lên (**Double-Counting of Variability**).\n"
@@ -330,7 +330,7 @@ TAB7_SCIENTIFIC_METHODS: List[Dict[str, Any]] = [
 """,
         "usage_guide": (
             "1. Dùng Bảng `2.1` tìm cỡ mẫu $N$ đạt `Power >= 80%` rồi nhấn đồng bộ sang thiết kế `2.2`.\n"
-            "2. Chọn thiết kế ở `2.2` (bắt buộc `Replicate` nếu ở Bước 5 dùng `RSABE`, `ABEL` hoặc `FDA NTI`), kiểm cảnh báo `Washout >= 5×t1/2`.\n"
+            "2. Chọn thiết kế và tiêu chí ở `2.1`, kiểm tra lịch phân bổ và cảnh báo `Washout >= 5×t1/2`.\n"
             "3. Ở `2.3`, giữ bật `Khấu trừ phần biến thiên hòa tan (deduct_diss_var)` trừ khi `CV_intra` nhập vào đo từ dung dịch uống/IV; đọc bảng tóm tắt `sigma_wsv_sys` rồi nhấn chạy mô phỏng."
         ),
         "example": (
@@ -414,14 +414,14 @@ TAB7_SCIENTIFIC_METHODS: List[Dict[str, Any]] = [
             "  - **1. Standard ABE (TOST — Schuirmann 1987):** Chuyển log tự nhiên $\\ln(C_{\\max}), \\ln(AUC)$, khớp ANOVA/GLM (Sequence, Subject(Sequence), Period, Treatment) và kiểm tra 90% CI của $\\mathrm{GMR}_{T/R} \\subseteq [80.00\\%, 125.00\\%]$.\n"
             "  - **2. EMA ABEL (HVD):** Áp dụng riêng cho **`Cmax`** trên Replicate khi $CV_{wR} > 30\\%$ ($s_{wR} > 0.29356$, trần $CV_{wR} = 50\\%$), mở rộng biên theo $\\exp(\\pm 0.760\\, s_{wR,\\mathrm{capped}})$ kèm $\\mathrm{GMR} \\in [80\\%, 125\\%]$; **AUC luôn giữ biên cố định 80–125%**.\n"
             "  - **3. US FDA RSABE (HVD):** Áp dụng cho **cả `Cmax` và `AUC`** trên Replicate khi $s_{wR} \\ge 0.294$: kiểm đồng thời **Cận trên 95% Howe I (`scaled_upper_95 <= 0`)** và $\\mathrm{GMR} \\in [80\\%, 125\\%]$.\n"
-            "  - **4. FDA NTI:** Trên Full Replicate kiểm đồng thời `UCB95 <= 0` (với $\\theta_{\\mathrm{NTI}}$ chặt), cận `[80, 125]%` và **tỷ số phương sai nội cá thể $s_{wT}/s_{wR}$ cận trên 90% $\\le 2.5$** (hoặc biên `90.00–111.11%` ở 2x2 Crossover).\n"
-            "  - **5. Bổ trợ Trial 1:** Tính **Post-hoc Power (%)** theo Phillips (1990), kiểm định phi tham số **`Tmax` (Wilcoxon + Hodges–Lehmann 90% CI)** và sàng lọc ngoại lai **Studentized Residuals ($|r| > 3.0$) & Tukey ($3\\times\\mathrm{IQR}$)**.\n"
-            "- **Phần I (Đa Trial $P(\\mathrm{BE})$) & Phần III (Ma trận Độ nhạy):** Tính tỷ lệ đạt BE qua $N_{\\mathrm{trials}}$ kèm **Wilson Score 95% CI** và sai số chuẩn Monte Carlo **MCSE** để loại trừ may rủi của 1 thử nghiệm đơn lẻ; đồng thời chạy 6 kịch bản căng thẳng ở Phần III."
+            "  - **4. FDA NTI:** Trên Full Replicate kiểm đồng thời `UCB95 <= 0` (với $\\theta_{\\mathrm{NTI}}$ chặt), cận `[80, 125]%` và **tỷ số độ lệch chuẩn nội cá thể $s_{wT}/s_{wR}$ cận trên 90% $\\le 2.5$**.\n"
+            "  - **5. Bổ trợ Trial 1:** Hiển thị power TOST hậu nghiệm cho tiêu chí giới hạn cố định, kiểm định phi tham số **`Tmax` (Wilcoxon + Hodges–Lehmann 90% CI)** và sàng lọc ngoại lai **Studentized Residuals ($|r| > 3.0$) & Tukey ($3\\times\\mathrm{IQR}$)**.\n"
+            "- **Phần I (Đa Trial $P(\\mathrm{BE})$) & Phần III (Ma trận Độ nhạy):** Tính tỷ lệ đạt BE trên toàn bộ trial yêu cầu để đối chiếu mục tiêu kèm **Wilson Score 95% CI** và sai số chuẩn Monte Carlo **MCSE** để loại trừ may rủi của 1 thử nghiệm đơn lẻ; đồng thời chạy 6 kịch bản căng thẳng ở Phần III."
         ),
         "equations": r"""
 - **Standard TOST 90% CI & EMA ABEL (`Cmax`, $30\% < CV_{wR} \le 50\%$):** $$\mathrm{CI}_{90\%} = 100 \cdot \exp\!\left((\bar{Y}_T - \bar{Y}_R) \pm t_{0.05,\,\nu}\cdot \mathrm{SE}_{\mathrm{diff}}\right) \quad ; \quad \text{Limits}_{\mathrm{ABEL}} = 100 \cdot \exp\!\left(\pm 0.760 \cdot \min(s_{wR},\, 0.47238)\right)$$
 - **US FDA RSABE Criterion (Howe I 95% UCB):** $$\theta_s = \left(\frac{\ln 1.25}{0.25}\right)^2 \approx 0.7966 \quad ; \quad H_{0,\mathrm{RSABE}} \text{ rejected iff } \mathrm{UCB}_{95\%}\!\left[(\bar{Y}_T - \bar{Y}_R)^2 - \theta_s\, s_{wR}^2\right] \le 0 \;\land\; \mathrm{GMR} \in [80\%,\, 125\%]$$
-- **Xác suất thành công $P(\mathrm{BE})$, MCSE & Wilson Score 95% CI:** $$\hat{P}(\mathrm{BE}) = \frac{N_{\mathrm{passing}}}{N_{\mathrm{evaluable}}} \times 100\% \quad ; \quad \mathrm{MCSE}_{\mathrm{pct}} = 100 \times \sqrt{\frac{\hat{p}\,(1 - \hat{p})}{N_{\mathrm{evaluable}}}} \quad ; \quad \mathrm{CI}_{95\%,\mathrm{Wilson}} = \frac{\hat{p} + \frac{z^2}{2n} \pm z\sqrt{\frac{\hat{p}(1-\hat{p})}{n} + \frac{z^2}{4n^2}}}{1 + \frac{z^2}{n}} \times 100\%$$
+- **Xác suất thành công $P(\mathrm{BE})$, MCSE & Wilson Score 95% CI:** $$\hat{P}(\mathrm{BE}) = \frac{N_{\mathrm{passing}}}{N_{\mathrm{requested}}} \times 100\% \quad ; \quad \mathrm{MCSE}_{\mathrm{pct}} = 100 \times \sqrt{\frac{\hat{p}\,(1 - \hat{p})}{N_{\mathrm{requested}}}} \quad ; \quad \mathrm{CI}_{95\%,\mathrm{Wilson}} = \frac{\hat{p} + \frac{z^2}{2n} \pm z\sqrt{\frac{\hat{p}(1-\hat{p})}{n} + \frac{z^2}{4n^2}}}{1 + \frac{z^2}{n}} \times 100\%$$
 """,
         "usage_guide": (
             "1. Xem **Phần I** trước tiên: dùng `vbe_n_trials >= 50` khi chốt báo cáo để `MCSE` nhỏ và quan sát Forest Plot toàn cục.\n"
@@ -714,9 +714,9 @@ TAB7_GLOSSARY_ENTRIES: List[Dict[str, str]] = [
         "term_en": "Narrow Therapeutic Index Drug Criteria",
         "abbr": "NTI",
         "category": "5. Thống kê BE (TOST / RSABE / ABEL / NTI)",
-        "definition": "Nhóm thuốc đòi hỏi độ chính xác liều cực cao: dùng tiêu chuẩn chia tỷ lệ NTI chặt chẽ (`UCB95 <= 0`) kèm kiểm tra **tỷ số phương sai nội cá thể (cận trên 90% <= 2.5)** trên Full Replicate (hoặc 90–111.11% ở 2x2).",
-        "role_in_tab7": "Kích hoạt qua công tắc `vbe_is_nti_drug` ở Bước 5 và tab hoạch định cỡ mẫu 2.1.",
-        "formula_unit": "Biên ~[90.00%, 111.11%] & VarRatio <= 2.5",
+        "definition": "Nhóm thuốc đòi hỏi độ chính xác liều cực cao: dùng tiêu chuẩn chia tỷ lệ NTI chặt chẽ (`UCB95 <= 0`) kèm kiểm tra **tỷ số độ lệch chuẩn nội cá thể (cận trên 90% <= 2.5)** trên Full Replicate.",
+        "role_in_tab7": "Chọn NTI ở Bước 2.1. Bước 5 áp dụng cùng cấu hình.",
+        "formula_unit": "EMA [90.00%, 111.11%] theo chỉ tiêu. FDA UCB95 ≤ 0, ABE [80, 125]% và UCL90 của s_wT/s_wR ≤ 2.5.",
         "example": "Warfarin, levothyroxine, digoxin cần kiểm soát chặt cả trung bình GMR lẫn độ đồng đều phương sai.",
         "related_topics": "4-Period Full Replicate",
     },
@@ -999,7 +999,7 @@ $$\mathrm{SE}_{\mathrm{diff},\,2\times 2} = \sqrt{\frac{2\, s_w^2}{N}} \quad \te
         "objectives": [
             "Phân biệt được điều kiện kích hoạt và phạm vi áp dụng của 3 quy chuẩn đặc biệt tại Bước 5: EMA ABEL, US FDA RSABE và FDA NTI.",
             "So sánh được quy định nới rộng biên đối với Cmax và AUC giữa EMA ABEL (chỉ nới Cmax, giữ AUC ở 80–125%) và US FDA RSABE (chia tỷ lệ cả Cmax và AUC qua Howe `UCB95 ≤ 0`).",
-            "Giải thích được yêu cầu bổ sung về tỷ số phương sai nội cá thể `s_wT/s_wR` ≤ 2.5 trong chuẩn FDA NTI trên thiết kế `4-Period Full Replicate`.",
+            "Giải thích được yêu cầu bổ sung về tỷ số độ lệch chuẩn nội cá thể `s_wT/s_wR` ≤ 2.5 trong chuẩn FDA NTI trên thiết kế `4-Period Full Replicate`.",
             "Thực hiện được thao tác chuyển đổi quy chuẩn `US FDA` và `EMA / EU` ở Bước 5 trên kịch bản thuốc biến thiên cao (HVD) để kiểm tra nhãn `method_label` và sự khác biệt kết quả AUC.",
         ],
         "prerequisites": ["SL7-I2"],
@@ -1007,7 +1007,7 @@ $$\mathrm{SE}_{\mathrm{diff},\,2\times 2} = \sqrt{\frac{2\, s_w^2}{N}} \quad \te
             "Khi $CV_{\\mathrm{intra}}$ của thuốc Đối chiếu vượt quá `30%`, tiêu chuẩn 80–125% trở nên bất khả thi dù hai thuốc giống hệt nhau (1 công thức so với chính nó cần hàng trăm người!). Tuy nhiên FDA và EMA xử lý khác nhau:\n"
             "- **EMA ABEL:** Chỉ mở rộng biên 90% CI cho **Cmax** ($\\exp(\\pm 0.760\\, s_{wR})$, tối đa ở `CV_wR = 50%` là `69.84%–143.19%`), **AUC vẫn buộc phải đạt 80.00%–125.00%**, và GMR luôn phải lọt `[80, 125]%`.\n"
             "- **US FDA RSABE:** Cho phép chia tỷ lệ **cả Cmax và AUC** (khi `s_wR >= 0.294`) qua phép kiểm định cận trên 95% Howe (`UCB95 <= 0`) + `GMR ∈ [80, 125]%`.\n"
-            "- **FDA NTI (Full Replicate):** Vừa thu hẹp biên (tương ứng ~`90.00–111.11%` qua $\\theta_{\\mathrm{NTI}}$ và UCB95 <= 0), vừa kiểm thêm **tỷ số phương sai $s_{wT}/s_{wR}$ cận trên 90% <= 2.5** để bảo đảm thuốc thử không dao động thất thường hơn thuốc chuẩn!"
+            "- **FDA NTI (Full Replicate):** Kiểm tra UCB95 ≤ 0, ABE 80–125% và **tỷ số độ lệch chuẩn $s_{wT}/s_{wR}$ cận trên 90% <= 2.5** để bảo đảm thuốc thử không dao động thất thường hơn thuốc chuẩn!"
         ),
         "equations": r"""
 $$\text{EMA ABEL (Cmax only): } 100\,e^{\pm 0.760\,\min(s_{wR}, 0.47238)} \quad \text{vs} \quad \text{FDA RSABE (Cmax \& AUC): } \mathrm{UCB}_{95\%}\!\big[(\bar{Y}_T-\bar{Y}_R)^2 - \theta_s s_{wR}^2\big] \le 0$$
@@ -1145,7 +1145,7 @@ TAB7_GUIDING_QUESTIONS: List[Dict[str, str]] = [
         "level": "Trung cấp",
         "question": "Thuốc `HVD` (Highly Variable Drug) và `NTI` (Narrow Therapeutic Index) khác nhau như thế nào về yêu cầu thiết kế nghiên cứu trong Phân hệ 7?",
         "hint": "Biên 90% CI mở rộng hay thu hẹp? Cả hai đều cần loại thiết kế nào để ước lượng `s_wR`?",
-        "explanation": "HVD (CV_wR > 30%) được nới biên theo tỷ lệ biến thiên (RSABE/ABEL, cần tối thiểu Partial hoặc Full Replicate); NTI siết chặt chuẩn (~90–111% + tỷ số phương sai <= 2.5, yêu cầu Full Replicate để đánh giá cả s_wT và s_wR).",
+        "explanation": "HVD (CV_wR > 30%) được nới biên theo tỷ lệ biến thiên (RSABE/ABEL, cần tối thiểu Partial hoặc Full Replicate); EMA NTI dùng biên hẹp theo chỉ tiêu. FDA NTI dùng full replicate và yêu cầu đồng thời UCB95, ABE 80–125% và cận trên CI90 của s_wT/s_wR ≤ 2.5.",
     },
     # 7.2 Phương pháp
     {
@@ -1228,7 +1228,7 @@ TAB7_GUIDING_QUESTIONS: List[Dict[str, str]] = [
         "level": "Nâng cao",
         "question": "Trong thiết kế `3-Period Partial Replicate (TRR/RTR/RRT)`, vì sao US FDA RSABE chạy được cho HVD nhưng US FDA NTI lại từ chối và đòi `4-Period Full Replicate`?",
         "hint": "FDA NTI đòi hỏi kiểm tra cả thành phần phương sai của sản phẩm nào nữa?",
-        "explanation": "Trong 3-Period Partial Replicate chỉ lặp R (tính được s_wR) nhưng mỗi người chỉ uống T đúng 1 lần nên không tính được độ lệch chuẩn nội cá thể của thuốc Thử (`s_wT`) để kiểm tra tỷ số phương sai `s_wT/s_wR <= 2.5` của chuẩn FDA NTI.",
+        "explanation": "Trong 3-Period Partial Replicate chỉ lặp R (tính được s_wR) nhưng mỗi người chỉ uống T đúng 1 lần nên không tính được độ lệch chuẩn nội cá thể của thuốc Thử (`s_wT`) để kiểm tra tỷ số độ lệch chuẩn `s_wT/s_wR <= 2.5` của chuẩn FDA NTI.",
     },
     {
         "id": "GQ7_A3",
@@ -1324,7 +1324,7 @@ TAB7_REFERENCES_LIST: List[Dict[str, str]] = [
     {
         "code": "US FDA Statistical BE",
         "citation": "US FDA (2001). Guidance for Industry: Statistical Approaches to Establishing Bioequivalence (and Draft/Final PSG for HVD & NTI).",
-        "relevance": "Cơ sở thống kê ANOVA cho Crossover/Parallel, tiêu chuẩn TOST 80–125%, kiểm định Howe UCB95 cho RSABE và kiểm tra tỷ số phương sai NTI.",
+        "relevance": "Cơ sở thống kê ANOVA cho Crossover/Parallel, tiêu chuẩn TOST 80–125%, kiểm định Howe UCB95 cho RSABE và kiểm tra tỷ số độ lệch chuẩn NTI.",
     },
     {
         "code": "US FDA IVIVC 1997",

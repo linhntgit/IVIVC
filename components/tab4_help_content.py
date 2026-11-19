@@ -57,7 +57,7 @@ TAB4_INPUT_PARAMETERS_HELP: Dict[str, Dict[str, str]] = {
         "state_key": "ivivc_selected_formulations",
         "widget_key": "ui_tab4_sel_forms",
         "unit": "Danh sách công thức",
-        "valid_range": "Mã nguồn yêu cầu ≥ 2 công thức; FDA (1997) khuyến nghị ≥ 3 công thức (Chậm – Trung bình – Nhanh).",
+        "valid_range": "Mã nguồn cho phép ≥ 1 công thức để thiết lập Mức A thăm dò; Mức B/C/D cần ≥ 2 công thức; FDA (1997) khuyến nghị ≥ 3 công thức (Chậm – Trung bình – Nhanh).",
         "definition": (
             "Tập hợp các công thức thuốc dùng để ghép cặp hồ sơ hòa tan in vitro (Phân hệ 3) "
             "và hồ sơ hấp thu in vivo (Phân hệ 2) nhằm hồi quy phương trình IVIVC."

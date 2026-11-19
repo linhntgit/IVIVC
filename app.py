@@ -6,6 +6,7 @@ và Tương quan In Vitro - In Vivo (IVIVC) theo Hướng dẫn FDA (1997).
 
 import sys
 import importlib
+from pathlib import Path
 import streamlit as st
 
 # Đảm bảo reload các module tabs và core nếu tiến trình Streamlit đang chạy giữ cache module cũ trong bộ nhớ
@@ -466,6 +467,9 @@ else:
 # Fill these containers after input widgets have committed their values.
 with consistency_slot:
     unsynced = render_consistency_status()
+
+# Streamlit's native widgets can discard bad keystrokes before they reach Python.
+st.html(Path(__file__).with_name('components') / 'input_format_feedback.html', unsafe_allow_javascript=True)
 
 
 def _render_export_controls(slot, formats, namespace, default_format=None):

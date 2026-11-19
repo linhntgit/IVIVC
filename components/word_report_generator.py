@@ -537,6 +537,8 @@ def _build_tab2_figure() -> Optional[go.Figure]:
     )
     palette = ["#2563eb", "#059669", "#d97706", "#7c3aed", "#dc2626"]
     for i, (f_name, df_oral) in enumerate(oral_dict.items()):
+        if df_oral is None or df_oral.dropna().empty:
+            continue
         col = palette[i % len(palette)]
         fig.add_trace(
             go.Scatter(x=df_oral.iloc[:, 0], y=df_oral.iloc[:, 1], mode="lines+markers", name=f"{f_name} (Obs)", line=dict(color=col, width=2.0), marker=dict(size=6)),
@@ -568,6 +570,8 @@ def _build_tab3_figure() -> Optional[go.Figure]:
     fig = go.Figure()
     palette = ["#2563eb", "#059669", "#dc2626", "#9333ea", "#d97706"]
     for i, (f_name, df_d) in enumerate(diss_dict.items()):
+        if df_d is None or df_d.dropna().empty:
+            continue
         col = palette[i % len(palette)]
         fig.add_trace(
             go.Scatter(x=df_d.iloc[:, 0], y=df_d.iloc[:, 1], mode="markers", name=f"{f_name} (Thực nghiệm)", marker=dict(size=8, color=col)),
@@ -945,8 +949,12 @@ def generate_word_report_bytes() -> bytes:
     )
 
     diss_stage = st.session_state.get("calibration_dissolution_stage")
-    if diss_stage is not None and "pair_df" in diss_stage:
-        _add_df_table(doc, diss_stage["pair_df"], caption="Bảng 3.1: Ma trận Hệ số f1, f2 và Thời gian Hòa tan Trung bình (MDT_vitro)")
+    if diss_stage is not None:
+        pair_df = diss_stage.get("pair_df")
+        if isinstance(pair_df, pd.DataFrame) and not pair_df.empty:
+            _add_df_table(doc, pair_df, caption="Bảng 3.1: Ma trận Hệ số f1, f2 và Thời gian Hòa tan Trung bình (MDT_vitro)")
+        else:
+            _add_p(doc, "Chỉ có 1 công thức hòa tan hợp lệ nên không lập bảng so sánh cặp hệ số tương đồng f1/f2.")
 
         locked_diss = st.session_state.get("locked_diss_models", {})
         if locked_diss:
@@ -983,6 +991,15 @@ def generate_word_report_bytes() -> bytes:
         la = ivivc_stage["level_a"]
         reg_a = la.get("level_a_reg", {})
         levy_reg = la.get("levy_reg", {})
+
+        if la.get("is_single_formulation", False):
+            _add_p(
+                doc,
+                "Mô hình Level A được thiết lập từ 1 công thức bào chế đơn lẻ (chế độ thăm dò). "
+                "Do không có ≥ 2 công thức khác biệt tốc độ nhả, Mức B, Mức C và Mức D không áp dụng; "
+                "cần thẩm định ngoại độc lập (Phân hệ 5.2) trước khi dùng cho mục đích dự đoán pháp quy.",
+                bold_prefix="Lưu ý chế độ 1 công thức:"
+            )
 
         _add_p(
             doc,
@@ -1110,6 +1127,12 @@ def generate_word_report_bytes() -> bytes:
 
         # Tóm tắt thiết kế
         var_info = sim_res.get("variance_segregation_info", {})
+        p_be = be_res.get('P_BE_itt_pct')
+        p_be_text = (
+            f"**{p_be:.1f}%** (đạt {be_res.get('n_passing', 0)}/{be_res.get('n_requested', 0)} trial yêu cầu, "
+            f"CI 95% {be_res.get('P_BE_itt_ci95_low', 0.):.1f}% – {be_res.get('P_BE_itt_ci95_high', 0.):.1f}%)."
+            if p_be is not None else "Cần chạy lại VBE để tính trên toàn bộ trial yêu cầu."
+        )
         _add_p(
             doc,
             f"• Thiết kế nghiên cứu: {des_res.get('study_design', '2x2 Crossover')} | "
@@ -1118,8 +1141,7 @@ def generate_word_report_bytes() -> bytes:
             f"• Phân tách biến thiên 3 bậc: Biến thiên hòa tan từng viên thuốc, Biến thiên liên cá thể BSV = {var_info.get('cv_inter_pct', 20.0)}%, "
             f"Biến thiên nội cá thể WSV(R) = {var_info.get('cv_intra_R_pct', 12.0)}% và WSV(T) = {var_info.get('cv_intra_T_pct', 12.0)}%.\n"
             f"• Hệ số tương đồng hòa tan in vitro: f1 = {f12_res.get('f1', 0.0):.2f}, f2 = {f12_res.get('f2', 0.0):.2f} ({f12_res.get('status_label', '')}).\n"
-            f"• XÁC SUẤT THÀNH CÔNG ĐA THỬ NGHIỆM P(BE): **{be_res.get('P_BE_pct', 0.0):.1f}%** "
-            f"(Đạt {be_res.get('n_passing', 0)}/{be_res.get('n_evaluable', 0)} trials; 95% CI: {be_res.get('P_BE_ci95_low', 0.0):.1f}% – {be_res.get('P_BE_ci95_high', 0.0):.1f}%)."
+            f"• Xác suất đạt BE qua các thử nghiệm mô phỏng P(BE) {p_be_text}"
         )
 
         # Bảng kết quả BE thử nghiệm 1

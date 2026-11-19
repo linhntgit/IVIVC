@@ -1084,9 +1084,9 @@ def get_tab7_vbe_pipeline_svg() -> str:
 
   <rect x="458" y="108" width="212" height="78" rx="6" fill="#fef2f2" stroke="#ef4444" stroke-width="1.3"/>
   <text x="564" y="123" text-anchor="middle" font-size="8.5" font-weight="bold" fill="#991b1b">3. Thuốc Khoảng Điều trị Hẹp (NTI Drugs)</text>
-  <text x="466" y="138" font-size="7.7" fill="#7f1d1d">• <b>EMA NTI:</b> Thu hẹp giới hạn 90% CI về</text>
+  <text x="466" y="138" font-size="7.7" fill="#7f1d1d">• <b>EMA NTI:</b> AUC và C_max khi có căn cứ</text>
   <text x="472" y="150" font-size="8" font-weight="bold" fill="#dc2626">[90.00%, 111.11%]</text>
-  <text x="466" y="164" font-size="7.7" fill="#7f1d1d">• <b>FDA NTI:</b> RSABE thu hẹp + kiểm định s_wT/s_wR.</text>
+  <text x="466" y="164" font-size="7.7" fill="#7f1d1d">• <b>FDA NTI:</b> RSABE + ABE + kiểm tra s_wT/s_wR.</text>
 
   <text x="340" y="201" text-anchor="middle" font-size="7.8" font-style="italic" fill="#64748b">*Thiết kế Lặp lại (2×3×3 hoặc 2×2×4 Replicate) là bắt buộc nếu muốn tách riêng phương sai nội cá thể s²_wR của thuốc đối chứng.</text>
 </svg>

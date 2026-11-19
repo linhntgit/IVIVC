@@ -78,7 +78,12 @@ def generate_html_report() -> str:
     # 3. Phân hệ 3
     diss_stage = st.session_state.get("calibration_dissolution_stage")
     if diss_stage is not None:
-        pair_html = diss_stage["pair_df"].to_html(index=False, classes="report-table")
+        pair_df = diss_stage.get("pair_df")
+        pair_html = (
+            pair_df.to_html(index=False, classes="report-table")
+            if isinstance(pair_df, pd.DataFrame) and not pair_df.empty
+            else "<p><em>Chỉ có 1 công thức hòa tan — không tính ma trận tương đồng f₁/f₂.</em></p>"
+        )
         locked_diss = st.session_state.get("locked_diss_models", {})
         diss_list_html = "<ul>" + "".join(
             [f"<li><strong>{k}:</strong> {v.get('model_name')} — <code>{v.get('equation_str')}</code></li>" for k, v in locked_diss.items()]
@@ -110,10 +115,17 @@ def generate_html_report() -> str:
                 else f"Chuẩn hóa %F_abs(t) + F_tb = {la['mean_F_bioavail']:.4f}"
             )
         )
+        single_note_html = (
+            "<p><strong>Lưu ý chế độ 1 công thức (Thăm dò):</strong> Mô hình Level A được thiết lập từ 1 công thức đơn lẻ; "
+            "Mức B, C, D không khả dụng và cần thẩm định ngoại độc lập trước khi áp dụng pháp quy.</p>"
+            if la.get("is_single_formulation", False)
+            else ""
+        )
         sections_html.append(
             f"""
             <div class="section">
                 <h2>4. Phân hệ 4: Thiết lập Tương quan In Vitro - In Vivo (IVIVC Mức A, B, C, D)</h2>
+                {single_note_html}
                 <p><strong>Phương trình Levy Plot ({la.get('selected_levy_model', 'Tuyến tính')}):</strong> {levy_reg.get('formula_text', '')} (R² = {levy_reg['R2']:.4f})</p>
                 <p><strong>Phương trình Tương quan Level A đang khóa ({la.get('selected_level_a_model', 'Tuyến tính')}):</strong> {reg_a.get('formula_text', '')}
                 (R² = {reg_a['R2']:.4f}, R²_adj = {reg_a['R2_adj']:.4f}, AIC = {reg_a.get('AIC', float('nan')):.2f}, p-value = {reg_a['p_value']:.2e})</p>
@@ -319,7 +331,7 @@ def generate_excel_report_bytes() -> bytes:
 
         # Sheet Tab 3
         diss_stage = st.session_state.get("calibration_dissolution_stage")
-        if diss_stage is not None and "pair_df" in diss_stage:
+        if diss_stage is not None and isinstance(diss_stage.get("pair_df"), pd.DataFrame) and not diss_stage["pair_df"].empty:
             diss_stage["pair_df"].to_excel(writer, sheet_name="3_Ma_Tran_f1_f2", index=False)
 
         # Sheet Tab 4

@@ -18,11 +18,22 @@ from scipy import stats
 from scipy.optimize import least_squares
 from scipy.integrate import quad
 
+from core.be_rules import (
+    allocation_weights,
+    decide_be,
+    fda_scaled_upper_bound,
+    get_design_sequences,
+    primary_be_endpoints,
+    resolve_be_rule,
+    sequence_counts,
+    wilson_interval_pct,
+)
 from core.ivivc import (
     physical_absorption_fraction,
     invert_levy_scaling,
     normalize_ivivc_response_mode,
 )
+from core.input_validation import is_blank, validate_input_frame
 
 
 REQUIRED_SUMMARY_COLS = [
@@ -104,14 +115,11 @@ def validate_and_prepare_vbe_dissolution(
                 "df_clean": df_raw,
             }
 
-    df = df_raw[REQUIRED_SUMMARY_COLS].copy()
-    for col in REQUIRED_SUMMARY_COLS:
-        df[col] = pd.to_numeric(df[col], errors="coerce")
-
-    if df.isna().any().any():
-        n_na = int(df.isna().sum().sum())
-        errors.append(f"Phát hiện {n_na} ô dữ liệu trống hoặc không phải là số hợp lệ.")
-        df = df.dropna().reset_index(drop=True)
+    try:
+        df = validate_input_frame(df_raw[REQUIRED_SUMMARY_COLS])
+    except ValueError as exc:
+        return {"is_valid": False, "errors": [str(exc)], "warnings": warnings,
+                "df_clean": pd.DataFrame()}
 
     if len(df) < 3:
         errors.append("Cần tối thiểu 3 mốc thời gian lấy mẫu hợp lệ để phân tích và khớp mô hình hòa tan.")
@@ -178,6 +186,24 @@ def validate_and_prepare_vbe_dissolution(
     }
 
 
+def validate_vbe_individual_format(frame):
+    """Check the mixed text/number columns of the individual dissolution upload."""
+    required = ["Product", "Unit_ID", "Time", "Dissolved (%)"]
+    frame = frame.rename(columns=lambda name: str(name).strip().lstrip("\ufeff"))
+    missing = [col for col in required if col not in frame.columns]
+    if missing:
+        raise ValueError(f"Thiếu cột bắt buộc trong bảng từng viên: {', '.join(missing)}.")
+    inputs = frame[required]
+    rules = {"Product": {"type": "text"}, "Unit_ID": {"type": "text"}, "Time": {"min_value": 0}}
+    clean = validate_input_frame(inputs, rules, min_rows=1, discard_blank_rows=True)
+    source_rows = (i for i, row in enumerate(inputs.itertuples(index=False, name=None), 1)
+                   if not all(is_blank(value) for value in row))
+    for row, product in zip(source_rows, clean['Product']):
+        if not product.upper().startswith(('R', 'T')):
+            raise ValueError(f'Dòng {row}, cột "Product" — nhập R cho thuốc đối chiếu hoặc T cho thuốc thử.')
+    return clean
+
+
 def _parse_individual_tablet_df(
     df_indiv: pd.DataFrame,
     scale_to_h: float,
@@ -185,13 +211,9 @@ def _parse_individual_tablet_df(
 ) -> Dict[str, Any]:
     """Phân tích bảng dữ liệu hòa tan từng viên độc lập (nếu người dùng cung cấp) để phục vụ Bootstrap f2."""
     try:
-        cols = [str(c).strip().lstrip("\ufeff") for c in df_indiv.columns]
-        df_i = df_indiv.copy()
-        df_i.columns = cols
-        if {"Product", "Unit_ID", "Time", "Dissolved (%)"}.issubset(set(cols)):
-            df_i["Time_h"] = pd.to_numeric(df_i["Time"], errors="coerce") * scale_to_h
-            df_i["Dissolved (%)"] = pd.to_numeric(df_i["Dissolved (%)"], errors="coerce")
-            df_i = df_i.dropna(subset=["Time_h", "Dissolved (%)"])
+        df_i = validate_vbe_individual_format(df_indiv)
+        if not df_i.empty:
+            df_i["Time_h"] = df_i["Time"] * scale_to_h
             piv_r = df_i[df_i["Product"].astype(str).str.upper().str.startswith("R")].pivot(
                 index="Unit_ID", columns="Time_h", values="Dissolved (%)"
             ).dropna()
@@ -997,18 +1019,6 @@ def fit_vbe_dissolution_models(
 # BƯỚC 4: THIẾT KẾ NGHIÊN CỨU VBE & SINH LỊCH PHÂN BỔ NGẪU NHIÊN
 # ==============================================================================
 
-def get_design_sequences(study_design: str) -> Tuple[List[str], int]:
-    """Trả về danh sách trình tự (sequences) và số giai đoạn (periods) cho thiết kế nghiên cứu."""
-    des = str(study_design)
-    if "Parallel" in des:
-        return ["T", "R"], 1
-    if "4-Period" in des or "TRTR" in des:
-        return ["TRTR", "RTRT"], 4
-    if "3-Period" in des or "TRR" in des:
-        return ["TRR", "RTR", "RRT"], 3
-    return ["TR", "RT"], 2
-
-
 def generate_study_design_schedule(
     n_subjects: int,
     study_design: str = "2x2 Crossover (TR / RT)",
@@ -1024,24 +1034,8 @@ def generate_study_design_schedule(
     n_seq = len(sequences)
     n_sub = max(int(n_subjects), n_seq * 2)
 
-    # Phân tích tỷ lệ phân bổ
-    try:
-        parts = [float(x.strip()) for x in str(allocation_ratio_str).split(":") if x.strip()]
-        if len(parts) != n_seq or any(p <= 0 for p in parts):
-            weights = np.ones(n_seq) / n_seq
-        else:
-            weights = np.array(parts, dtype=float) / np.sum(parts)
-    except Exception:
-        weights = np.ones(n_seq) / n_seq
-
-    counts = np.floor(n_sub * weights).astype(int)
-    counts = np.maximum(counts, 1)
-    rem = n_sub - int(np.sum(counts))
-    for i in range(abs(rem)):
-        if rem > 0:
-            counts[i % n_seq] += 1
-        elif counts[i % n_seq] > 1:
-            counts[i % n_seq] -= 1
+    weights = allocation_weights(allocation_ratio_str, n_seq) or (1,) * n_seq
+    counts = sequence_counts(n_sub, weights)
 
     seq_Pool: List[str] = []
     for seq_label, cnt in zip(sequences, counts):
@@ -1098,9 +1092,10 @@ def check_ivivc_applicability(
         errors.append("Chưa có mô hình Tham chiếu Hệ thống / Đáp ứng xung đơn vị (UIR) được khóa từ Tab 1.")
 
     val_status = "UNVALIDATED"
+    is_single_form = bool(locked_ivivc is not None and locked_ivivc.get("is_single_formulation", False))
     if val_internal is not None:
         if val_internal.get("overall_pass", False):
-            val_status = "INTERNAL_VALIDATED"
+            val_status = "EXPLORATORY_SINGLE_FORMULATION" if is_single_form else "INTERNAL_VALIDATED"
         else:
             warnings.append("Mô hình Level A IVIVC chưa đạt đầy đủ tiêu chuẩn Thẩm định Nội (%PE) tại Tab 5.")
     else:
@@ -1109,6 +1104,15 @@ def check_ivivc_applicability(
     if (val_status == "INTERNAL_VALIDATED" and val_external is not None
             and val_external.get("status_code") == "PASS"):
         val_status = "INTERNAL_AND_EXTERNAL_VALIDATED"
+    elif (val_status == "EXPLORATORY_SINGLE_FORMULATION" and val_external is not None
+            and val_external.get("status_code") == "PASS"):
+        val_status = "EXPLORATORY_1F_EXTERNAL_VALIDATED"
+
+    if is_single_form:
+        warnings.append(
+            "Mô hình Level A IVIVC đang được xây dựng từ 1 công thức đơn lẻ (chế độ thăm dò): "
+            "chưa chứng minh được tính độc lập công thức theo FDA (1997). Kết quả VBE và P(BE) chỉ mang tính mô phỏng tham khảo."
+        )
 
     # Kiểm tra nguy cơ ngoại suy ngoài miền hiệu chuẩn IVIVC
     if locked_ivivc is not None:
@@ -1141,6 +1145,7 @@ def check_ivivc_applicability(
         "errors": errors,
         "warnings": warnings,
         "validation_status": val_status,
+        "is_single_formulation": is_single_form,
         "t_half_systemic_h": t_half_iv,
         "min_washout_recommended_h": min_washout_h,
         "carryover_warning": carryover_warning,
@@ -2214,6 +2219,12 @@ def detect_pk_outliers(
     studentized_threshold: float = 3.0,
     study_design: str = "2x2 Crossover (TR / RT)",
     regulatory_mode: str = "US FDA (ICH M13A / FDA Guidance)",
+    *,
+    enable_rsabe_hvd=False,
+    is_nti_drug=False,
+    theta_low=None,
+    theta_high=None,
+    ema_nti_cmax=False,
 ) -> Dict[str, Any]:
     """
     Nhận diện Sai số Thô & Phân tích Độ nhạy (Outlier Detection & Sensitivity Analysis) theo EMA (Section 4.1.10) & US FDA:
@@ -2375,7 +2386,9 @@ def detect_pk_outliers(
         endpoint_col=endpoint_col,
         study_design=study_design,
         regulatory_mode=regulatory_mode,
-        skip_outlier_recurse=True,
+        skip_outlier_recurse=True, include_trial_diagnostics=False,
+        enable_rsabe_hvd=enable_rsabe_hvd, is_nti_drug=is_nti_drug,
+        theta_low=theta_low, theta_high=theta_high, ema_nti_cmax=ema_nti_cmax,
     )
     sens_rows.append({
         "Kịch bản Đánh giá": "1. Toàn bộ Dữ liệu (All Subjects - Khuyến cáo chuẩn EMA/FDA)",
@@ -2383,7 +2396,7 @@ def detect_pk_outliers(
         "GMR T/R (%)": round(res_all["GMR_pct"], 2) if np.isfinite(res_all["GMR_pct"]) else np.nan,
         "90% CI (%)": f"[{res_all['CI90_lower_pct']:.2f}%, {res_all['CI90_upper_pct']:.2f}%]" if res_all["evaluable"] else "N/A",
         "CV_intra (%)": round(res_all["CV_intra_pct"], 2) if np.isfinite(res_all["CV_intra_pct"]) else np.nan,
-        "Kết luận BE": "PASS (ĐẠT)" if res_all["pass_be"] else "FAIL (KHÔNG ĐẠT)",
+        "Kết luận BE": "PASS (ĐẠT)" if res_all["pass_be"] else ("FAIL (KHÔNG ĐẠT)" if res_all["evaluable"] else "NON-EVALUABLE"),
         "Ghi chú Pháp quy": "Bao gồm toàn bộ đối tượng theo EMA Section 4.1.10",
     })
 
@@ -2394,15 +2407,17 @@ def detect_pk_outliers(
             endpoint_col=endpoint_col,
             study_design=study_design,
             regulatory_mode=regulatory_mode,
-            skip_outlier_recurse=True,
+            skip_outlier_recurse=True, include_trial_diagnostics=False,
+            enable_rsabe_hvd=enable_rsabe_hvd, is_nti_drug=is_nti_drug,
+            theta_low=theta_low, theta_high=theta_high, ema_nti_cmax=ema_nti_cmax,
         )
         sens_rows.append({
-            "Kịch bản Đánh giá": f"2. Loại trừ Cá thể Ngoại lai ({', '.join(outlier_subjects)})",
+            "Kịch bản Đánh giá": f"2. Loại trừ Cá thể Ngoại lai ({', '.join(map(str, outlier_subjects))})",
             "Cỡ mẫu (N)": len(clean_df["Subject"].unique()),
             "GMR T/R (%)": round(res_no["GMR_pct"], 2) if np.isfinite(res_no["GMR_pct"]) else np.nan,
             "90% CI (%)": f"[{res_no['CI90_lower_pct']:.2f}%, {res_no['CI90_upper_pct']:.2f}%]" if res_no["evaluable"] else "N/A",
             "CV_intra (%)": round(res_no["CV_intra_pct"], 2) if np.isfinite(res_no["CV_intra_pct"]) else np.nan,
-            "Kết luận BE": "PASS (ĐẠT)" if res_no["pass_be"] else "FAIL (KHÔNG ĐẠT)",
+            "Kết luận BE": "PASS (ĐẠT)" if res_no["pass_be"] else ("FAIL (KHÔNG ĐẠT)" if res_no["evaluable"] else "NON-EVALUABLE"),
             "Ghi chú Pháp quy": "Đánh giá mức độ nhạy cảm của kết luận BE",
         })
 
@@ -2415,7 +2430,8 @@ def detect_pk_outliers(
     }
 
 
-def _replicate_fda_statistics(sub: pd.DataFrame, *, require_test_repeats: bool = False) -> Dict[str, float]:
+def _replicate_fda_statistics(sub: pd.DataFrame, *, require_test_repeats: bool = False,
+                              expected_sequences=None) -> Dict[str, float]:
     """FDA 2026 Appendices F/G: sequence-adjusted subject I/D contrasts.
 
     Only complete subject contrasts contribute to scaled analyses.  The
@@ -2425,7 +2441,7 @@ def _replicate_fda_statistics(sub: pd.DataFrame, *, require_test_repeats: bool =
     for (sequence, subject), group in sub.groupby(["Sequence", "Subject"], sort=False):
         ref = group[group["Treatment"] == "R"].sort_values("Period")["ln_val"].to_numpy()
         test = group[group["Treatment"] == "T"].sort_values("Period")["ln_val"].to_numpy()
-        if len(ref) != 2 or len(test) < (2 if require_test_repeats else 1):
+        if group["Period"].duplicated().any() or len(ref) != 2 or not (2 if require_test_repeats else 1) <= len(test) <= 2:
             continue
         rows.append({"Sequence": sequence, "Subject": subject,
                      "I": float(np.mean(test) - np.mean(ref)),
@@ -2435,7 +2451,7 @@ def _replicate_fda_statistics(sub: pd.DataFrame, *, require_test_repeats: bool =
     if contrasts.empty:
         return {}
     counts = contrasts.groupby("Sequence").size()
-    if len(counts) < 2 or (counts < 2).any():
+    if len(counts) < 2 or (expected_sequences is not None and set(counts.index) != set(expected_sequences)):
         return {}
     df = int(len(contrasts) - len(counts))
     if df < 2:
@@ -2463,16 +2479,26 @@ def _replicate_fda_statistics(sub: pd.DataFrame, *, require_test_repeats: bool =
 
 def _fda_scaled_upper_bound(diff: float, se: float, s_wr2: float,
                             df_wr: int, df_diff: int, *, nti: bool = False) -> float:
-    """Howe Approximation I, FDA May 2026 Appendix F/G (95% upper bound)."""
-    if not (df_wr > 0 and df_diff > 0 and s_wr2 > 0 and np.isfinite(se)):
-        return np.nan
-    theta = (np.log(1.0 / 0.9) / 0.1) ** 2 if nti else (np.log(1.25) / 0.25) ** 2
-    tcrit = stats.t.ppf(0.95, df_diff)
-    x = diff ** 2 - se ** 2
-    boundx = max(abs(diff - tcrit * se), abs(diff + tcrit * se)) ** 2
-    y = -theta * s_wr2
-    boundy = y * df_wr / stats.chi2.ppf(0.95, df_wr)
-    return float(x + y + np.hypot(boundx - x, boundy - y))
+    return float(fda_scaled_upper_bound(diff, se, s_wr2, df_wr, df_diff, nti=nti))
+
+
+def _ema_reference_variance(sub):
+    """Within-reference residual MS after adjustment for subject and period."""
+    reference = sub[sub["Treatment"] == "R"]
+    groups = reference.groupby("Subject")
+    reference = reference[groups["ln_val"].transform("size") == 2].reset_index(drop=True)
+    if reference.empty:
+        return np.nan, 0, 0
+    subjects = reference["Subject"]
+    y = reference["ln_val"] - reference.groupby("Subject")["ln_val"].transform("mean")
+    period = pd.get_dummies(reference["Period"], dtype=float)
+    period -= period.groupby(subjects).transform("mean")
+    x = period.to_numpy()
+    coefficients, _, rank, _ = np.linalg.lstsq(x, y, rcond=None)
+    n_repeated = subjects.nunique()
+    df = len(reference) - n_repeated - rank
+    variance = float(np.sum((y - x @ coefficients)**2) / df) if df > 0 else np.nan
+    return variance, int(df), n_repeated
 
 
 def _analyze_endpoint_single_trial(
@@ -2486,21 +2512,14 @@ def _analyze_endpoint_single_trial(
     theta_low: Optional[float] = None,
     theta_high: Optional[float] = None,
     include_trial_diagnostics: bool = True,
+    ema_nti_cmax: bool = False,
 ) -> Dict[str, Any]:
-    """
-    Phân tích thống kê BE cho 1 thông số PK (Cmax, AUC0-t, hoặc AUC0-inf) trong 1 thử nghiệm ảo:
-    - Chuyển đổi log tự nhiên Y = ln(PK)
-    - Áp dụng đúng mô hình thống kê theo thiết kế:
-      * Parallel: Kiểm định 2 nhóm độc lập trên thang log (df = n_T + n_R - 2)
-      * 2x2 Crossover: Mô hình tuyến tính GLM/ANOVA có hiệu ứng Sequence, Period, Treatment và Subject(Sequence)
-      * Replicate (TRTR/RTRT, TRR/RTR/RRT): Mô hình hiệu ứng hỗn hợp / tương phản nội cá thể (Within-Subject Contrast)
-        kèm ước lượng phương sai nội cá thể của thuốc đối chiếu s_wR^2.
-    - Hỗ trợ tiêu chuẩn BE trung bình chuẩn (80.00% - 125.00%), Thuốc có biến thiên cao (HVD: EMA ABEL & FDA RSABE)
-      và Thuốc có khoảng trị liệu hẹp (NTI: 90.00% - 111.11%).
-    """
-    is_ema = "EMA" in str(regulatory_mode).upper()
+    """Fit an endpoint on the log scale and apply its configured BE rule."""
+    rule = resolve_be_rule(study_design, regulatory_mode, endpoint_col,
+                           hvd=enable_rsabe_hvd, nti=is_nti_drug, ema_nti_cmax=ema_nti_cmax,
+                           theta_low=theta_low, theta_high=theta_high)
     sub = df_trial_nca.dropna(subset=[endpoint_col]).copy()
-    sub = sub[sub[endpoint_col] > 0.0]
+    sub = sub[np.isfinite(sub[endpoint_col]) & (sub[endpoint_col] > 0.0)]
 
     sub_r = sub[sub["Treatment"] == "R"]
     sub_t = sub[sub["Treatment"] == "T"]
@@ -2528,8 +2547,8 @@ def _analyze_endpoint_single_trial(
     gm_t = float(np.exp(sub[sub["Treatment"] == "T"]["ln_val"].mean()))
 
     des_str = str(study_design)
-    s_wr = np.nan
-    cv_wr_pct = np.nan
+    sequences, n_periods = get_design_sequences(study_design)
+    analysis_evaluable = True
 
     if "Parallel" in des_str:
         # Thiết kế song song (Parallel): 2 nhóm cá thể độc lập
@@ -2599,7 +2618,9 @@ def _analyze_endpoint_single_trial(
         beta_hat, _, rank, _ = np.linalg.lstsq(x_mat, y_vec, rcond=None)
         y_hat = x_mat @ beta_hat
         res_vec = y_vec - y_hat
-        dof = max(len(y_vec) - int(rank), 1)
+        dof = len(y_vec) - int(rank)
+        analysis_evaluable = dof > 0 and rank == x_mat.shape[1]
+        dof = max(dof, 1)
         mse_within = float(np.sum(res_vec ** 2) / dof)
 
         xtx_inv = np.linalg.pinv(x_mat.T @ x_mat)
@@ -2611,135 +2632,46 @@ def _analyze_endpoint_single_trial(
         var_between = max(float(np.var(subj_means, ddof=1)) - mse_within / len(periods), 0.0)
         cv_inter_est = lognormal_sigma_to_cv(np.sqrt(var_between))
 
-        # Nếu là thiết kế Replicate (Full hoặc Partial Replicate), tính phương sai nội cá thể của Reference (s_wR^2)
-        if "Replicate" in des_str:
-            r_only = sub_paired[sub_paired["Treatment"] == "R"]
-            r_counts = r_only.groupby("Subject")["ln_val"].count()
-            rep_r_subjs = r_counts[r_counts >= 2].index.tolist()
-            if len(rep_r_subjs) >= 2:
-                r_rep_df = r_only[r_only["Subject"].isin(rep_r_subjs)]
-                # Phương sai nội cá thể của R gộp qua các trình tự theo hướng dẫn FDA/EMA
-                ss_wr = 0.0
-                df_wr = 0
-                for _, grp_s in r_rep_df.groupby("Subject"):
-                    vals_r = grp_s["ln_val"].to_numpy(dtype=float)
-                    ss_wr += float(np.sum((vals_r - np.mean(vals_r)) ** 2))
-                    df_wr += len(vals_r) - 1
-                if df_wr >= 1:
-                    s_wr = float(np.sqrt(ss_wr / df_wr))
-                    cv_wr_pct = lognormal_sigma_to_cv(s_wr)
-
     replicate_stats = {}
-    if "Replicate" in des_str:
-        replicate_stats = _replicate_fda_statistics(
-            sub, require_test_repeats=(is_nti_drug and not is_ema)
-        )
-        if replicate_stats:
-            s_wr = float(np.sqrt(max(replicate_stats["s_wr2"], 0.0)))
-            cv_wr_pct = lognormal_sigma_to_cv(s_wr)
-            if not is_ema:
-                # US FDA: contrast estimator and reference variance follow sequence-adjusted I/D analysis (Appendix F/G).
+    swr2, df_wr, n_reference_replicates = np.nan, 0, 0
+    if n_periods >= 3:
+        if rule.is_ema:
+            swr2, df_wr, n_reference_replicates = _ema_reference_variance(sub_paired)
+        else:
+            replicate_stats = _replicate_fda_statistics(
+                sub, require_test_repeats=(n_periods == 4 and rule.uses_scaling),
+                expected_sequences=sequences,
+            )
+            if replicate_stats:
+                swr2, df_wr = replicate_stats["s_wr2"], replicate_stats["df_wr"]
+                n_reference_replicates = replicate_stats["n_complete_subjects"]
                 diff_log = replicate_stats["diff_log"]
                 se_diff = replicate_stats["se_diff"]
                 dof = replicate_stats["dof"]
-            # EMA Method A: retain fixed-effects ANOVA OLS (Subject + Period + Treatment) diff_log, se_diff, dof
-            # computed above while keeping s_wr from repeated R replicates for ABEL limit expansion.
+                analysis_evaluable = True
 
-    t_crit = float(stats.t.ppf(0.95, dof))
-    ci_low_log = diff_log - t_crit * se_diff
-    ci_up_log = diff_log + t_crit * se_diff
-
-    gmr_pct = float(100.0 * np.exp(diff_log))
-    ci_low_pct = float(100.0 * np.exp(ci_low_log))
-    ci_up_pct = float(100.0 * np.exp(ci_up_log))
-
-    # Xác định giới hạn chấp nhận BE và phương pháp đánh giá theo FDA / EMA
-    if theta_low is not None and theta_high is not None and theta_low > 0 and theta_high > theta_low:
-        lower_lim = float(theta_low)
-        upper_lim = float(theta_high)
-    elif is_nti_drug and is_ema:
-        lower_lim = 90.00
-        upper_lim = 111.11
+    decision = decide_be(rule, diff_log, se_diff, dof, swr2, df_wr,
+                         replicate_stats.get("s_wt2", np.nan), replicate_stats.get("df_wt", 0))
+    regulatory_evaluable = analysis_evaluable and bool(decision["evaluable"])
+    lower_lim, upper_lim = float(decision["lo"]), float(decision["hi"])
+    gmr_pct = float(decision["gmr"])
+    ci_low_pct, ci_up_pct = float(decision["ci_lo"]), float(decision["ci_hi"])
+    cv_wr_pct = lognormal_sigma_to_cv(np.sqrt(swr2)) if np.isfinite(swr2) else np.nan
+    scaled_upper_95 = float(decision["scaled_ucb"])
+    variance_ratio_upper_90 = float(decision["sd_ratio_ucl"])
+    pass_be = regulatory_evaluable and bool(decision["passed"])
+    if not regulatory_evaluable:
+        reason = rule.reason or "Thiếu dữ liệu hoặc không ước lượng được các tiêu chí bắt buộc."
+        method_label = f"{rule.method} — {reason}"
+    elif rule.method == "FDA NTI":
+        method_label = "FDA NTI: scaled UCB95 + ABE 80-125 + sWT/sWR UCL90"
+    elif rule.method == "FDA RSABE" and decision["scaled"]:
+        method_label = f"FDA RSABE UCB95 (s_wR={np.sqrt(swr2):.3f}) + GMR 80-125%"
+    elif rule.method == "EMA ABEL" and decision["scaled"]:
+        method_label = f"EMA ABEL ({lower_lim:.2f}% - {upper_lim:.2f}% + GMR 80-125%)"
     else:
-        lower_lim = 80.00
-        upper_lim = 125.00
-    method_label = f"Average BE ({lower_lim:.2f}% - {upper_lim:.2f}%)"
-    scaled_upper_95 = np.nan
-    variance_ratio_upper_90 = np.nan
-    regulatory_evaluable = True
-
-    if is_nti_drug:
-        if is_ema:
-            lower_lim = float(theta_low) if theta_low is not None else 90.00
-            upper_lim = float(theta_high) if theta_high is not None else 111.11
-            method_label = f"EMA NTI Narrow Limits ({lower_lim:.2f}% - {upper_lim:.2f}%)"
-            pass_be = (ci_low_pct >= lower_lim) and (ci_up_pct <= upper_lim)
-        else:
-            # FDA May 2026 Appendix F: full replicate only, scaled 95% upper
-            # bound + ordinary 80-125% ABE + 90% upper CI of sWT/sWR <= 2.5.
-            if "Full Replicate" in des_str and bool(replicate_stats):
-                lower_lim, upper_lim = 80.00, 125.00
-                method_label = "FDA NTI: scaled UCB95 + ABE 80-125 + sWT/sWR UCL90"
-                regulatory_evaluable = bool(replicate_stats)
-                if regulatory_evaluable:
-                    swt2 = replicate_stats["s_wt2"]
-                    swr2 = replicate_stats["s_wr2"]
-                    regulatory_evaluable = np.isfinite(swt2) and swr2 > 0
-                if regulatory_evaluable:
-                    scaled_upper_95 = _fda_scaled_upper_bound(
-                        diff_log, se_diff, swr2, replicate_stats["df_wr"], dof, nti=True
-                    )
-                    variance_ratio_upper_90 = float(np.sqrt(
-                        (swt2 / swr2) / stats.f.ppf(0.05, replicate_stats["df_wt"], replicate_stats["df_wr"])
-                    ))
-                    pass_be = bool(np.isfinite(scaled_upper_95) and scaled_upper_95 <= 0.0
-                                   and ci_low_pct >= 80.0 and ci_up_pct <= 125.0
-                                   and variance_ratio_upper_90 <= 2.5)
-                else:
-                    pass_be = False
-            else:
-                # Fallback for FDA NTI when design is not a Full Replicate (e.g. 2x2 Crossover)
-                lower_lim = float(theta_low) if theta_low is not None else 90.00
-                upper_lim = float(theta_high) if theta_high is not None else 111.11
-                method_label = f"FDA NTI Fixed Limits ({lower_lim:.2f}% - {upper_lim:.2f}%)"
-                pass_be = (ci_low_pct >= lower_lim) and (ci_up_pct <= upper_lim)
-    elif enable_rsabe_hvd and ("Replicate" in des_str) and np.isfinite(s_wr):
-        if is_ema:
-            # EMA ABEL chỉ áp dụng cho Cmax khi CV_wR > 30% (s_wR > 0.29356); AUC luôn giữ 80.00 - 125.00%
-            if endpoint_col == "Cmax" and s_wr > 0.29356:
-                s_wr_capped = min(s_wr, 0.47238)  # Giới hạn trần tại CV_wR = 50%
-                k_ema = 0.760
-                lower_lim = float(100.0 * np.exp(-k_ema * s_wr_capped))
-                upper_lim = float(100.0 * np.exp(k_ema * s_wr_capped))
-                method_label = f"EMA ABEL Expanded Limits ({lower_lim:.2f}% - {upper_lim:.2f}% + GMR ∈ [80, 125]%)"
-                pass_be = (
-                    (ci_low_pct >= lower_lim)
-                    and (ci_up_pct <= upper_lim)
-                    and (80.00 <= gmr_pct <= 125.00)
-                )
-            else:
-                pass_be = (ci_low_pct >= 80.00) and (ci_up_pct <= 125.00)
-        else:
-            # US FDA RSABE áp dụng khi s_wR >= 0.294 (cho Cmax và AUC)
-            if s_wr >= 0.294:
-                theta_s = (np.log(1.25) ** 2) / (0.25 ** 2)  # ~ 0.7966
-                # FDA May 2026 Appendix G requires 95% UCB (Howe I), not
-                # merely the plug-in point estimate or expanded 90% CI.
-                if replicate_stats:
-                    scaled_upper_95 = _fda_scaled_upper_bound(
-                        diff_log, se_diff, replicate_stats["s_wr2"],
-                        replicate_stats["df_wr"], dof
-                    )
-                lower_lim = float(100.0 * np.exp(-np.sqrt(theta_s) * s_wr))
-                upper_lim = float(100.0 * np.exp(np.sqrt(theta_s) * s_wr))
-                method_label = f"FDA RSABE UCB95 (s_wR={s_wr:.3f}) + GMR 80-125%"
-                regulatory_evaluable = bool(replicate_stats) and np.isfinite(scaled_upper_95)
-                pass_be = bool(regulatory_evaluable and scaled_upper_95 <= 0.0
-                               and 80.00 <= gmr_pct <= 125.00)
-            else:
-                pass_be = (ci_low_pct >= 80.00) and (ci_up_pct <= 125.00)
-    else:
-        pass_be = (ci_low_pct >= lower_lim) and (ci_up_pct <= upper_lim)
+        method = "Average BE" if rule.method == "ABE" else f"{rule.method} — ABE"
+        method_label = f"{method} ({lower_lim:.2f}% - {upper_lim:.2f}%)"
 
     # Phân tích ANOVA, Power TOST và Nhận diện Ngoại lai (chỉ cần cho Trial #1 trong đánh giá đa thử nghiệm)
     if include_trial_diagnostics:
@@ -2747,15 +2679,10 @@ def _analyze_endpoint_single_trial(
         n_subjs_count = len(sub["Subject"].unique()) if "Subject" in sub.columns else len(sub)
         cv_for_power = cv_intra_est if np.isfinite(cv_intra_est) else (cv_inter_est if np.isfinite(cv_inter_est) else 15.0)
         gmr_for_power = gmr_pct if (np.isfinite(gmr_pct) and gmr_pct > 0.0) else 95.0
-        power_res = compute_power_tost(
-            n_subjects=n_subjs_count,
-            cv_intra_pct=cv_for_power,
-            gmr_pct=gmr_for_power,
-            theta_low=lower_lim,
-            theta_high=upper_lim,
-            alpha=0.05,
-            study_design=study_design,
-        )
+        power_res = {}
+        if regulatory_evaluable and not rule.uses_scaling:
+            power_res = compute_power_tost(n_subjs_count, cv_for_power, gmr_for_power,
+                                           lower_lim, upper_lim, study_design=study_design)
         if not skip_outlier_recurse:
             outlier_res = detect_pk_outliers(
                 df_trial_nca=sub,
@@ -2763,6 +2690,11 @@ def _analyze_endpoint_single_trial(
                 studentized_threshold=3.0,
                 study_design=study_design,
                 regulatory_mode=regulatory_mode,
+                enable_rsabe_hvd=enable_rsabe_hvd,
+                is_nti_drug=is_nti_drug,
+                theta_low=theta_low,
+                theta_high=theta_high,
+                ema_nti_cmax=ema_nti_cmax,
             )
         else:
             outlier_res = {}
@@ -2784,11 +2716,12 @@ def _analyze_endpoint_single_trial(
         "CV_inter_pct": cv_inter_est,
         "lower_limit_pct": lower_lim,
         "upper_limit_pct": upper_lim,
+        "limits_apply_to_gmr": bool(rule.method == "FDA RSABE" and decision["scaled"]),
         "method_used": method_label,
         "pass_be": bool(pass_be),
         "scaled_criterion_ucb95": scaled_upper_95,
         "swt_swr_ratio_ucb90": variance_ratio_upper_90,
-        "replicate_complete_subjects": replicate_stats.get("n_complete_subjects", 0),
+        "replicate_complete_subjects": n_reference_replicates,
         "anova": anova_res,
         "power_tost": power_res,
         "outliers": outlier_res,
@@ -2805,24 +2738,19 @@ def evaluate_regulatory_be_statistics(
     is_nti_drug: bool = False,
     theta_low: Optional[float] = None,
     theta_high: Optional[float] = None,
+    ema_nti_cmax: bool = False,
 ) -> Dict[str, Any]:
     """
     Thực hiện phân tích thống kê BE cho toàn bộ các thử nghiệm ảo (Multiple Virtual Trials),
     xác định kết quả từng chỉ tiêu (Cmax, AUC0-t, AUC0-inf), kết quả tổng thể từng thử nghiệm,
     và xác suất đạt tương đương sinh học P(BE) kèm khoảng tin cậy 95% Wilson.
     """
-    is_ema = "EMA" in str(regulatory_mode).upper()
-    # FDA May 2026 PK-endpoint guidance: IR -> Cmax/AUC0-t;
-    # MR -> Cmax/AUC0-t/AUC0-inf. Product-specific partial AUC remains outside
-    # this generic engine; EMA/ICH M13A IR uses Cmax/AUC0-t.
-    dosage_upper = str(dosage_form_type).upper()
-    is_ir = "IMMEDIATE" in dosage_upper or dosage_upper.startswith("IR")
-    primary_endpoints = ["Cmax", "AUC0-t"]
-    if not is_ema and not is_ir:
-        primary_endpoints.append("AUC0-inf")
+    primary_endpoints = primary_be_endpoints(regulatory_mode, dosage_form_type)
 
     if nca_df is None or nca_df.empty:
+        itt_lo, itt_hi = wilson_interval_pct(0, n_trials_requested)
         return {
+            "primary_endpoints": primary_endpoints,
             "n_requested": n_trials_requested,
             "n_completed": 0,
             "n_evaluable": 0,
@@ -2833,8 +2761,9 @@ def evaluate_regulatory_be_statistics(
             "P_BE_ci95_low": 0.0,
             "P_BE_ci95_high": 0.0,
             "P_BE_itt_pct": 0.0,
-            "P_BE_itt_ci95_low": 0.0,
-            "P_BE_itt_ci95_high": 0.0,
+            "P_BE_itt_ci95_low": itt_lo,
+            "P_BE_itt_ci95_high": itt_hi,
+            "P_BE_itt_mcse_pct": 0.0,
             "realized_cv_intra_cmax_pct": np.nan,
             "realized_cv_intra_auc_pct": np.nan,
             "trial_summary_df": pd.DataFrame(),
@@ -2866,8 +2795,12 @@ def evaluate_regulatory_be_statistics(
                 theta_low=theta_low,
                 theta_high=theta_high,
                 include_trial_diagnostics=(tr_id == completed_trials[0]),
+                ema_nti_cmax=ema_nti_cmax,
             )
             ep_res_map[ep] = res_ep
+            limits = f"{res_ep['lower_limit_pct']:.2f}% – {res_ep['upper_limit_pct']:.2f}%"
+            if res_ep.get('limits_apply_to_gmr'):
+                limits = 'GMR ' + limits
             endpoint_rows.append(
                 {
                     "Trial": int(tr_id),
@@ -2881,7 +2814,7 @@ def evaluate_regulatory_be_statistics(
                     "CV_intra (%)": round(res_ep["CV_intra_pct"], 2) if np.isfinite(res_ep["CV_intra_pct"]) else np.nan,
                     "CV_wR (%)": round(res_ep["CV_wR_pct"], 2) if np.isfinite(res_ep["CV_wR_pct"]) else np.nan,
                     "CV_inter (%)": round(res_ep["CV_inter_pct"], 2) if np.isfinite(res_ep["CV_inter_pct"]) else np.nan,
-                    "Khoảng Chấp nhận (%)": f"{res_ep['lower_limit_pct']:.2f}% – {res_ep['upper_limit_pct']:.2f}%",
+                    "Khoảng Chấp nhận (%)": limits,
                     "Phương pháp Thống kê": res_ep["method_used"],
                     "FDA scaled UCB 95%": res_ep.get("scaled_criterion_ucb95", np.nan),
                     "FDA sWT/sWR UCL 90%": res_ep.get("swt_swr_ratio_ucb90", np.nan),
@@ -2928,27 +2861,16 @@ def evaluate_regulatory_be_statistics(
 
     n_req = max(int(n_trials_requested), 1)
     n_non_eval = max(int(n_trials_requested) - n_evaluable, 0)
-    z = 1.95996
-
-    def _wilson_ci(k_pass: int, n_tot: int) -> Tuple[float, float]:
-        if n_tot <= 0:
-            return 0.0, 0.0
-        p_hat_loc = k_pass / n_tot
-        denom_loc = 1.0 + (z ** 2) / n_tot
-        center_loc = (p_hat_loc + (z ** 2) / (2.0 * n_tot)) / denom_loc
-        half_loc = (z * np.sqrt((p_hat_loc * (1.0 - p_hat_loc) + (z ** 2) / (4.0 * n_tot)) / n_tot)) / denom_loc
-        return float(max(0.0, (center_loc - half_loc) * 100.0)), float(min(100.0, (center_loc + half_loc) * 100.0))
-
     if n_evaluable > 0:
         p_be = float((n_passing / n_evaluable) * 100.0)
         p_hat = n_passing / n_evaluable
-        ci_low, ci_high = _wilson_ci(n_passing, n_evaluable)
+        ci_low, ci_high = wilson_interval_pct(n_passing, n_evaluable)
     else:
         p_be, ci_low, ci_high = 0.0, 0.0, 0.0
         p_hat = 0.0
 
     p_be_itt = float((n_passing / n_req) * 100.0) if n_trials_requested > 0 else 0.0
-    ci_itt_low, ci_itt_high = _wilson_ci(n_passing, n_req) if n_trials_requested > 0 else (0.0, 0.0)
+    ci_itt_low, ci_itt_high = wilson_interval_pct(n_passing, n_req) if n_trials_requested > 0 else (0.0, 0.0)
 
     ep_df = pd.DataFrame(endpoint_rows)
     realized_cv_cmax = np.nan
@@ -2996,6 +2918,7 @@ def evaluate_regulatory_be_statistics(
         "P_BE_itt_pct": round(p_be_itt, 2),
         "P_BE_itt_ci95_low": round(ci_itt_low, 2),
         "P_BE_itt_ci95_high": round(ci_itt_high, 2),
+        "P_BE_itt_mcse_pct": float(np.sqrt((p_be_itt / 100) * (1 - p_be_itt / 100) / n_req) * 100),
         "realized_cv_intra_cmax_pct": realized_cv_cmax,
         "realized_cv_intra_auc_pct": realized_cv_auc,
         "trial_summary_df": pd.DataFrame(trial_rows),
@@ -3022,6 +2945,8 @@ def run_vbe_sensitivity_grid(
     base_cv_inter: float = 20.0,
     n_trials_per_scenario: int = 5,
     seed: int = 9000,
+    allocation_ratio_str: str = "1:1",
+    **be_options,
 ) -> pd.DataFrame:
     """
     Chạy phân tích độ nhạy (Sensitivity Analysis) đánh giá sự thay đổi của P(BE) và GMR
@@ -3046,6 +2971,7 @@ def run_vbe_sensitivity_grid(
             locked_uir_model=locked_uir_model,
             n_subjects=n_subjects,
             study_design=study_design,
+            allocation_ratio_str=allocation_ratio_str,
             n_trials=n_trials_per_scenario,
             dose_mg=dose_mg,
             cv_inter_pct=c_inter,
@@ -3059,6 +2985,7 @@ def run_vbe_sensitivity_grid(
             n_trials_requested=n_trials_per_scenario,
             study_design=study_design,
             regulatory_mode=regulatory_mode,
+            **be_options,
         )
         ts = stats_res["trial_summary_df"]
         mean_gmr_cmax = float(ts["GMR Cmax (%)"].mean()) if not ts.empty else np.nan
@@ -3071,8 +2998,8 @@ def run_vbe_sensitivity_grid(
                 "CV Liên cá thể (%)": round(c_inter, 1),
                 "GMR Cmax TB (%)": round(mean_gmr_cmax, 2) if np.isfinite(mean_gmr_cmax) else np.nan,
                 "GMR AUC0-t TB (%)": round(mean_gmr_auc, 2) if np.isfinite(mean_gmr_auc) else np.nan,
-                "Số thử nghiệm Đạt / Tổng": f"{stats_res['n_passing']} / {stats_res['n_evaluable']}",
-                "Ước lượng P(BE) (%)": stats_res["P_BE_pct"],
+                "Số thử nghiệm Đạt / Tổng": f"{stats_res['n_passing']} / {stats_res['n_requested']}",
+                "Ước lượng P(BE) (%)": stats_res["P_BE_itt_pct"],
             }
         )
 

@@ -39,6 +39,30 @@ class AuditRegression(unittest.TestCase):
         frame = self.reference().iloc[1:]
         self.assertEqual(_replicate_fda_statistics(frame, require_test_repeats=True)['n_complete_subjects'], 5)
 
+    def test_ema_annex_ii_incomplete_full_replicate(self):
+        data = pd.read_csv(Path(__file__).parent / 'fixtures' / 'ema_annex_ii_dataset_i.csv')
+        self.assertEqual(data.groupby('subject').size().value_counts().to_dict(), {4: 69, 3: 6, 2: 2})
+        frame = data.rename(columns={'subject': 'Subject', 'period': 'Period', 'sequence': 'Sequence',
+                                     'treatment': 'Treatment', 'PK': 'Cmax'})
+        frame = frame.assign(Trial=1, Tmax=np.nan, **{'AUC0-t': np.nan, 'AUC0-inf': np.nan})
+        for hvd, limits in ((False, '80.00% – 125.00%'), (True, '71.23% – 140.40%')):
+            with self.subTest(hvd=hvd):
+                results = evaluate_regulatory_be_statistics(
+                    frame, 1, '4-Period Full Replicate (TRTR / RTRT)', regulatory_mode='EMA',
+                    enable_rsabe_hvd=hvd,
+                )
+                endpoint = results['trial1_endpoint_df'].set_index('Thông số PK').loc['Cmax']
+                self.assertEqual(endpoint['GMR T/R (%)'], 115.66)
+                self.assertEqual(endpoint['90% CI Cận Dưới (%)'], 107.11)
+                self.assertEqual(endpoint['90% CI Cận Trên (%)'], 124.89)
+                self.assertEqual(endpoint['CV_wR (%)'], 46.96)
+                self.assertEqual(endpoint['Số cá thể replicate hợp lệ'], 73)
+                self.assertEqual(endpoint['Khoảng Chấp nhận (%)'], limits)
+                self.assertEqual(endpoint['Kết luận Chỉ tiêu'], 'PASS (ĐẠT)')
+                diagnostics = results['trial1_outliers']['Cmax']
+                self.assertTrue(diagnostics['has_outliers'])
+                self.assertEqual(len(diagnostics['sensitivity_df']), 2)
+
     def test_terminal_phase_not_fabricated(self):
         result = compute_nca_parameters([0, 1, 2], [0, 1, 2])
         self.assertTrue(np.isnan(result['lambda_z']))

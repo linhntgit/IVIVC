@@ -188,15 +188,55 @@ def render_tab2() -> None:
                     st.rerun()
         with m_col2:
             existing_forms = list(st.session_state["df_oral_dict"].keys())
-            del_form_name = st.selectbox("Chọn công thức cần xóa:", options=existing_forms, key="ui_tab2_del_name", help="Chọn công thức cần xóa khỏi dự án (yêu cầu duy trì tối thiểu 2 công thức cho IVIVC).")
-            if st.button("🗑️ Xóa công thức đã chọn", key="btn_del_form_tab2", disabled=(len(existing_forms) <= 2), help="Xóa công thức đã chọn khỏi toàn bộ các phân hệ."):
-                if len(existing_forms) > 2 and del_form_name in st.session_state["df_oral_dict"]:
+            del_form_name = st.selectbox(
+                "Chọn công thức cần xóa:",
+                options=existing_forms,
+                key="ui_tab2_del_name",
+                help="Chọn công thức cần xóa khỏi dự án (duy trì tối thiểu 1 công thức; lưu ý 1 công thức chỉ xây dựng được IVIVC Mức A thăm dò, Mức B/C/D cần ≥ 2 công thức).",
+            )
+            if st.button("🗑️ Xóa công thức đã chọn", key="btn_del_form_tab2", disabled=(len(existing_forms) <= 1), help="Xóa công thức đã chọn khỏi toàn bộ các phân hệ."):
+                if len(existing_forms) > 1 and del_form_name in st.session_state["df_oral_dict"]:
                     st.session_state["df_oral_dict"].pop(del_form_name, None)
                     st.session_state["oral_doses_dict"].pop(del_form_name, None)
                     st.session_state["df_diss_dict"].pop(del_form_name, None)
-                    st.session_state["oral_nca_stage"] = None
-                    st.session_state["deconv_stage"] = None
-                    st.session_state["calibration_dissolution_stage"] = None
+                    if isinstance(st.session_state.get("locked_diss_models"), dict):
+                        st.session_state["locked_diss_models"].pop(del_form_name, None)
+                    rem_forms = [
+                        f for f in st.session_state.get("ivivc_selected_formulations", [])
+                        if f != del_form_name and f in st.session_state["df_oral_dict"]
+                    ]
+                    if not rem_forms:
+                        rem_forms = list(st.session_state["df_oral_dict"].keys())
+                    st.session_state["ivivc_selected_formulations"] = rem_forms
+
+                    ui_saved = st.session_state.get("_ui_values", {})
+                    for wk in (
+                        "ui_tab2_del_name",
+                        "ui_tab2_comp_form",
+                        "ui_tab2_compare_form",
+                        "ui_tab2_wb_form",
+                        "ui_tab3_inspect_form",
+                        "ui_tab4_sel_forms",
+                        "ui_tab5_wb_int",
+                        "ui_tab6_ref_form",
+                    ):
+                        st.session_state.pop(wk, None)
+                        if isinstance(ui_saved, dict):
+                            ui_saved.pop(wk, None)
+
+                    for stg_k in (
+                        "oral_nca_stage",
+                        "deconv_stage",
+                        "calibration_dissolution_stage",
+                        "ivivc_stage",
+                        "locked_ivivc_model",
+                        "validation_internal_stage",
+                        "validation_external_stage",
+                        "tab6_single_dose_stage",
+                        "tab6_multi_dose_stage",
+                        "tab6_safe_space_stage",
+                    ):
+                        st.session_state[stg_k] = None
                     ensure_tab2_calculated()
                     st.rerun()
         with m_col3:

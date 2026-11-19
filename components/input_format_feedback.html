@@ -1,0 +1,97 @@
+<script>
+(() => {
+  const installed = Symbol.for('ivivc.inputFormatFeedback');
+  if (document[installed]) return;
+  document[installed] = true;
+  const numberPattern = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i;
+  const widgets = '[data-testid="stNumberInput"], [data-testid="stDateInput"]';
+  let nextId = 0;
+
+  function field(event) {
+    const input = event.target;
+    if (!(input instanceof HTMLInputElement) || input.disabled || input.readOnly) return null;
+    const widget = input.closest(widgets);
+    return widget ? { input, widget, isDate: widget.dataset.testid === 'stDateInput' } : null;
+  }
+
+  function dateFormat(input) {
+    const placeholder = (input.placeholder || '').toUpperCase();
+    return /^(?:YYYY|DD|MM)([/.\-])(?:YYYY|DD|MM)\1(?:YYYY|DD|MM)$/.test(placeholder)
+      ? placeholder : 'YYYY/MM/DD';
+  }
+
+  function validValue(info, value) {
+    const text = value.trim();
+    if (!info.isDate) return numberPattern.test(text) && Number.isFinite(Number(text));
+    const format = dateFormat(info.input);
+    const separator = format.match(/[/\.\-]/)[0];
+    const parts = text.split(separator);
+    const tokens = format.split(separator);
+    if (parts.length !== 3 || !parts.every((part, i) => /^\d+$/.test(part) && part.length === tokens[i].length)) return false;
+    const [y, m, d] = ['YYYY', 'MM', 'DD'].map(token => Number(parts[tokens.indexOf(token)]));
+    const date = new Date(0);
+    date.setUTCFullYear(y, m - 1, d);
+    return y > 0 && date.getUTCFullYear() === y && date.getUTCMonth() === m - 1 && date.getUTCDate() === d;
+  }
+
+  function feedback(info, invalid) {
+    const {input, widget, isDate} = info;
+    let message = widget.querySelector('[data-ivivc-format-error]');
+    if (!invalid) {
+      if (message) {
+        const descriptions = (input.getAttribute('aria-describedby') || '').split(/\s+/).filter(id => id && id !== message.id);
+        if (descriptions.length) input.setAttribute('aria-describedby', descriptions.join(' '));
+        else input.removeAttribute('aria-describedby');
+        message.remove();
+      }
+      return;
+    }
+    if (message) return;
+    message = document.createElement('div');
+    message.dataset.ivivcFormatError = '';
+    message.id = `ivivc-format-error-${++nextId}`;
+    message.setAttribute('role', 'alert');
+    message.style.cssText = 'color:#b42318;background:#fff2f0;padding:.25rem .5rem;border-radius:.25rem;font-size:.85rem';
+    message.textContent = isDate
+      ? `Ngày không hợp lệ. Nhập theo ${dateFormat(input)}.`
+      : 'Giá trị không đúng định dạng số. Nhập số như 12 hoặc 1.25 và dùng dấu chấm thập phân.';
+    widget.append(message);
+    input.setAttribute('aria-describedby', [input.getAttribute('aria-describedby'), message.id].filter(Boolean).join(' '));
+  }
+
+  function rejectCharacters(event, characters) {
+    const info = field(event);
+    if (!info || event.isComposing || !characters) return;
+    const allowed = info.isDate ? /^[0-9/.\-]+$/ : /^[0-9eE+\-.]+$/;
+    if (!allowed.test(characters)) {
+      if (event.cancelable) event.preventDefault();
+      feedback(info, true);
+    }
+  }
+
+  document.addEventListener('keydown', event => {
+    if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) rejectCharacters(event, event.key);
+  }, true);
+  document.addEventListener('beforeinput', event => {
+    if (event.inputType === 'insertText') rejectCharacters(event, event.data);
+  }, true);
+  document.addEventListener('paste', event => {
+    const info = field(event);
+    const text = event.clipboardData?.getData('text');
+    if (info && text && !validValue(info, text)) {
+      event.preventDefault();
+      feedback(info, true);
+    }
+  }, true);
+  document.addEventListener('input', event => {
+    const info = field(event);
+    if (!info || event.isComposing) return;
+    if (info.input.validity.badInput) feedback(info, true);
+    else if (!info.input.value || validValue(info, info.input.value)) feedback(info, false);
+  }, true);
+  document.addEventListener('blur', event => {
+    const info = field(event);
+    if (info && (info.input.validity.badInput || (info.input.value && !validValue(info, info.input.value)))) feedback(info, true);
+  }, true);
+})();
+</script>

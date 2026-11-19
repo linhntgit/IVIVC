@@ -10,6 +10,7 @@ Xác nhận:
 
 import io
 import json
+from datetime import date
 from pathlib import Path
 import sys
 
@@ -101,15 +102,16 @@ def test_validator_csv_and_excel():
 def test_batch_editing_tab1_saves_and_updates_model():
     at = AppTest.from_file(str(ROOT / "app.py"), default_timeout=30).run()
     initial_c0 = at.session_state["df_iv"].iloc[0, 1]
+    updated_c0 = float(initial_c0 * 1.01)
 
-    # Sửa ô nồng độ dòng 0 sang 999.0 và submit form
+    # Sửa ô nồng độ rồi lưu bảng.
     col_name = at.session_state["df_iv"].columns[1]
-    edit_form(at, {"edited_rows": {"0": {col_name: 999.0}}, "added_rows": [], "deleted_rows": []})
+    edit_form(at, {"edited_rows": {"0": {col_name: updated_c0}}, "added_rows": [], "deleted_rows": []})
 
     # Số liệu trong session_state phải được cập nhật
-    assert at.session_state["df_iv"].iloc[0, 1] == 999.0
+    assert at.session_state["df_iv"].iloc[0, 1] == updated_c0
     # Số liệu hiển thị trong bảng cũng phải là số liệu vừa sửa
-    assert at.dataframe[0].value.iloc[0, 1] == 999.0
+    assert float(at.dataframe[0].value.iloc[0, 1]) == updated_c0
     print("PASS: test_batch_editing_tab1_saves_and_updates_model")
 
 
@@ -131,7 +133,7 @@ def test_upload_valid_file_tab1_updates_session_and_table():
     assert at.session_state["df_iv"].iloc[0, 1] == 50.0
     assert at.session_state["df_iv"].iloc[4, 1] == 10.0
     # Bảng hiển thị cũng phải khớp chính xác
-    assert at.dataframe[0].value.iloc[0, 1] == 50.0
+    assert float(at.dataframe[0].value.iloc[0, 1]) == 50.0
     print("PASS: test_upload_valid_file_tab1_updates_session_and_table")
 
 
@@ -151,6 +153,45 @@ def test_upload_invalid_file_tab1_shows_error_and_preserves_table():
     assert at.session_state["df_iv"].shape == original_shape
     assert at.session_state["df_iv"].iloc[0, 1] == original_val
     print("PASS: test_upload_invalid_file_tab1_shows_error_and_preserves_table")
+
+
+def test_wrong_formats_are_reported_at_the_original_row():
+    csv_bytes = b'Time,Conc\n0,2\n\nnot-a-time,not-a-number\n2,3\n3,4\n'
+    try:
+        validate_and_parse_uploaded_file(io.BytesIO(csv_bytes), 'test.csv', ['Time', 'Conc'])
+        assert False, 'A row with two invalid values must not disappear'
+    except ValueError as exc:
+        assert 'Dòng 3, cột "Time"' in str(exc)
+        assert 'Dòng 3, cột "Conc"' in str(exc)
+
+    file = io.BytesIO()
+    pd.DataFrame({' Time ': [0, 1], 'Conc': [date(2026, 11, 19), 2]}).to_excel(file, index=False)
+    file.seek(0)
+    try:
+        validate_and_parse_uploaded_file(file, 'test.xlsx', ['Time', 'Conc'])
+        assert False, 'An Excel date must not become a number'
+    except ValueError as exc:
+        assert 'Dòng 1, cột "Conc"' in str(exc) and 'không phải số' in str(exc)
+
+
+def test_editor_preserves_invalid_number_and_date_draft():
+    at = AppTest.from_string('''
+from datetime import date
+import pandas as pd
+import streamlit as st
+from components.persistent_data_editor import render_persistent_editor
+st.session_state.setdefault('input_table', pd.DataFrame({'Số': [1., 2.], 'Ngày': [date(2026, 11, 19)] * 2}))
+render_persistent_editor('input_table', 'mixed', enable_upload=False,
+                         column_config={'Ngày': st.column_config.DateColumn('Ngày', min_value=date(2026, 1, 1))})
+''').run()
+    edit_form(at, {'edited_rows': {'0': {'Số': 'abc', 'Ngày': '31/02/2026'}}})
+    assert at.session_state['input_table'].iloc[0].tolist() == [1., date(2026, 11, 19)]
+    assert at.session_state['_editor_draft_mixed'].iloc[0].tolist() == ['abc', '31/02/2026']
+    assert 'Dòng 1, cột "Số"' in at.error[0].value
+    assert 'Dòng 1, cột "Ngày"' in at.error[0].value
+    edit_form(at, {'edited_rows': {'0': {'Số': '1.25', 'Ngày': '20/11/2026'}}})
+    assert at.session_state['input_table'].iloc[0].tolist() == [1.25, date(2026, 11, 20)]
+    assert not at.error
 
 
 def test_spec_limits_4_columns_validation():
@@ -176,4 +217,6 @@ if __name__ == "__main__":
     test_batch_editing_tab1_saves_and_updates_model()
     test_upload_valid_file_tab1_updates_session_and_table()
     test_upload_invalid_file_tab1_shows_error_and_preserves_table()
+    test_wrong_formats_are_reported_at_the_original_row()
+    test_editor_preserves_invalid_number_and_date_draft()
     print("\nALL BATCH EDITING & UPLOAD TESTS PASSED SUCCESSFULLY!")

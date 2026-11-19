@@ -234,9 +234,10 @@ def _compute_tab6_safe_space() -> None:
     dose_test = float(st.session_state.get("tab6_test_dose", 100.0))
 
     try:
+        is_single_form = bool(locked_ivivc.get("is_single_formulation", False))
         st.session_state["tab6_safe_space_stage"] = evaluate_safe_space_specifications(
             df_spec_limits=df_sp_clean,
-            validated=(st.session_state.get("validation_internal_stage") or {}).get("overall_pass", False),
+            validated=(bool((st.session_state.get("validation_internal_stage") or {}).get("overall_pass", False)) and not is_single_form),
             dose_oral=dose_test,
             locked_ivivc=locked_ivivc,
             locked_uir_model=locked_uir,
@@ -263,6 +264,12 @@ def render_tab6() -> None:
         "mô phỏng chế độ đa liều theo Nguyên lý Chồng chất và đánh giá giới hạn tiêu chuẩn kiểm nghiệm hòa tan. "
         "*(Lưu ý: Toàn bộ quy trình Thử nghiệm Tương đương Sinh học Ảo — Virtual Bioequivalence [VBE] được thực hiện chuyên biệt tại **Phân hệ 7**).* "
     )
+    if locked_ivivc.get("is_single_formulation", False):
+        st.warning(
+            "⚠️ **Đang sử dụng Mô hình IVIVC Mức A Thăm dò (1 Công thức):** "
+            "Các dự đoán đơn liều, đa liều và biên hòa tan dưới đây chỉ mang tính mô phỏng tham khảo, "
+            "chưa đủ điều kiện thiết lập tiêu chuẩn hòa tan pháp quy theo FDA (1997)."
+        )
     render_tab6_contextual_quick_bar()
 
     sub1, sub2, sub3 = st.tabs(
@@ -824,7 +831,13 @@ def render_tab6() -> None:
                        "Mẫu số là quy ước của ứng dụng. [FDA IVIVC, mục V.B.2.a]"
                        "(https://www.fda.gov/media/70939/download)")
             if not ss_res["evaluable"]:
-                st.warning("Chỉ mô tả dự đoán. Cần thẩm định nội đạt và các biên nằm trong miền hiệu chuẩn Level A.")
+                if locked_ivivc.get("is_single_formulation", False):
+                    st.warning(
+                        "⚠️ **Chỉ mô tả dự đoán thăm dò:** Mô hình IVIVC Mức A hiện được xây dựng từ **1 công thức đơn lẻ**, "
+                        "chưa đáp ứng điều kiện tối thiểu 2–3 công thức của FDA (1997) để thiết lập biên tiêu chuẩn hòa tan pháp quy."
+                    )
+                else:
+                    st.warning("Chỉ mô tả dự đoán. Cần thẩm định nội đạt và các biên nằm trong miền hiệu chuẩn Level A.")
             elif ss_res["fda_pass"]:
                 st.success(
                     rf"✅ **ĐẠT NGƯỠNG MÔ PHỎNG SO VỚI ĐÍCH (≤ 20%):** "

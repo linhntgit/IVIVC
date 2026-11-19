@@ -54,22 +54,45 @@ def compute_all_ivivc_levels() -> None:
     if st.session_state.get("deconv_stage") is None or st.session_state.get("calibration_dissolution_stage") is None:
         return
 
-    all_oral = list(st.session_state["df_oral_dict"].keys())
+    df_oral_dict = st.session_state.get("df_oral_dict", {})
+    df_diss_dict = st.session_state.get("df_diss_dict", {})
+    all_oral = list(df_oral_dict.keys())
     locked_diss = st.session_state.get("locked_diss_models", {})
-    requested_forms = list(st.session_state.get("ivivc_selected_formulations", all_oral))
-    sel_forms = [f for f in requested_forms if f in all_oral and f in locked_diss]
-
     deconv_src = st.session_state.get("ivivc_deconv_source", DECONV_METHODS[0])
     deconv_stage = st.session_state.get("deconv_stage")
     if deconv_stage is None:
         return
+
+    requested_forms = [
+        f for f in st.session_state.get("ivivc_selected_formulations", all_oral)
+        if f in all_oral
+    ]
+    if not requested_forms:
+        requested_forms = list(all_oral)
+    sel_forms = [f for f in requested_forms if f in locked_diss and f in deconv_stage]
+    if not sel_forms:
+        sel_forms = [f for f in all_oral if f in locked_diss and f in deconv_stage]
+
+    def _has_any_rows(df_dict: dict, form_name: str) -> bool:
+        df_x = df_dict.get(form_name)
+        return isinstance(df_x, pd.DataFrame) and not df_x.dropna(how="all").empty
+
+    effective_requested_forms = [
+        f for f in requested_forms
+        if f in sel_forms or _has_any_rows(df_oral_dict, f) or _has_any_rows(df_diss_dict, f)
+    ]
+    if not effective_requested_forms:
+        effective_requested_forms = list(sel_forms)
+
     deconv_by_form = {
         f: deconv_stage[f].get(deconv_src, list(deconv_stage[f].values())[0])
         for f in sel_forms
         if f in deconv_stage
     }
     diss_models_by_form = {f: locked_diss[f] for f in sel_forms if f in locked_diss}
-    if len(diss_models_by_form) < 2 or len(deconv_by_form) < 2:
+    if len(diss_models_by_form) < 1 or len(deconv_by_form) < 1:
+        st.session_state["ivivc_stage"] = None
+        st.session_state["locked_ivivc_model"] = None
         return
     diss_stage_by_form = st.session_state["calibration_dissolution_stage"]["by_formulation"]
     oral_nca_by_form = st.session_state["oral_nca_stage"]["by_formulation"]
@@ -134,8 +157,10 @@ def compute_all_ivivc_levels() -> None:
     calibration = level_a_res["level_a_df"].get("% Hòa tan In Vitro (%F_diss)", pd.Series(dtype=float))
     st.session_state["locked_ivivc_model"] = {
         "calibration_range": (calibration.min(), calibration.max()),
-        "selected_formulations": requested_forms,
+        "selected_formulations": effective_requested_forms,
         "calibration_forms": list(deconv_by_form),
+        "n_calibration_formulations": len(deconv_by_form),
+        "is_single_formulation": bool(len(deconv_by_form) < 2),
         "deconv_source": deconv_src,
         "use_levy_scaling": use_levy,
         "selected_levy_model": level_a_res["selected_levy_model"],
@@ -196,16 +221,27 @@ def render_tab4() -> None:
         cfg1, cfg2, cfg3, cfg4 = st.columns([1.5, 1.35, 1.05, 0.9], vertical_alignment="bottom")
         all_forms = list(st.session_state["df_oral_dict"].keys())
         with cfg1:
+            for container in (st.session_state, st.session_state.get("_ui_values")):
+                if isinstance(container, dict) and isinstance(container.get("ui_tab4_sel_forms"), list):
+                    raw_w = container["ui_tab4_sel_forms"]
+                    cleaned_w = [f for f in raw_w if f in all_forms]
+                    if cleaned_w != raw_w:
+                        if cleaned_w:
+                            container["ui_tab4_sel_forms"] = cleaned_w
+                        else:
+                            container.pop("ui_tab4_sel_forms", None)
             cur_sel = [f for f in st.session_state.get("ivivc_selected_formulations", all_forms) if f in all_forms]
             sel_forms = st.multiselect(
-                "Các công thức dùng xây dựng IVIVC (FDA khuyến nghị ≥ 3):",
+                "Các công thức dùng xây dựng IVIVC (≥ 1: Mức A thăm dò; ≥ 2: Mức B/C/D; FDA khuyến nghị ≥ 3):",
                 options=all_forms,
-                default=cur_sel if len(cur_sel) >= 2 else all_forms,
+                default=cur_sel if len(cur_sel) >= 1 else all_forms,
                 key="ui_tab4_sel_forms",
-                help="Chọn các công thức thuốc dùng xây dựng tương quan IVIVC. Hướng dẫn FDA khuyến nghị tối thiểu 3 công thức có tốc độ giải phóng khác biệt (Chậm, Trung bình, Nhanh).",
+                help="Chọn các công thức thuốc dùng xây dựng tương quan IVIVC. Cho phép tối thiểu 1 công thức để thiết lập Mức A thăm dò; Mức B/C/D cần ≥ 2 công thức; hướng dẫn FDA khuyến nghị ≥ 3 công thức có tốc độ giải phóng khác biệt (Chậm, Trung bình, Nhanh).",
             )
-            if len(sel_forms) >= 2:
+            if len(sel_forms) >= 1:
                 st.session_state["ivivc_selected_formulations"] = sel_forms
+            else:
+                st.warning("⚠️ Vui lòng chọn tối thiểu 1 công thức để thiết lập IVIVC Mức A.")
 
         with cfg2:
             deconv_opts = list(DECONV_METHODS)
@@ -298,6 +334,8 @@ def render_tab4() -> None:
                         f"{est_tc_preview:.2f} h",
                         "Đang áp dụng" if sel_use_tc else "Chưa bật cắt T_cutoff",
                     )
+                    if bool(la_preview.get("is_single_formulation", False)):
+                        st.caption("ℹ️ Với 1 công thức, hệ thống dùng giá trị mặc định 12.00 h; hãy bỏ chọn tự động để nhập $T_{\\text{cutoff}}$ thủ công nếu cần.")
                     sel_tc_h = cur_tc_h
                 else:
                     sel_tc_h = st.number_input(
@@ -343,6 +381,16 @@ def render_tab4() -> None:
         st.caption(
             f"📌 **Sinh khả dụng tuyệt đối ước lượng từng công thức (Phân hệ 2):** {f_summary_str} "
             f"(Biên độ chênh lệch $\\Delta F = {f_spread * 100:.1f}\\%$)."
+        )
+    is_single_form = bool(la_hdr_info.get("is_single_formulation", len(f_bio_map) < 2))
+    if is_single_form:
+        st.warning(
+            "⚠️ **Chế độ IVIVC Mức A Thăm dò (1 Công thức Đơn lẻ):** "
+            "Hệ thống vẫn thiết lập Đồ thị Levy và phương trình tương quan Điểm - Điểm Mức A từ chuỗi thời gian của 1 công thức "
+            "phục vụ nghiên cứu thăm dò / giảng dạy. Tuy nhiên: "
+            "(1) **Mức B, Mức C và Mức D không khả dụng** vì cần tối thiểu 2 công thức; "
+            "(2) Theo **FDA (1997)**, mô hình 1 công thức chưa chứng minh được tính độc lập công thức (dễ bị quá khớp, đặc biệt khi bật đồng bộ thời gian Levy) "
+            "nên **không đủ điều kiện pháp quy / biowaiver** và cần kiểm chứng bằng **Thẩm định Ngoại (Phân hệ 5.2)** trên lô/công thức độc lập."
         )
     if f_spread >= 0.12 and active_resp_mode == "normalized_f_abs":
         st.warning(
@@ -713,102 +761,128 @@ def render_tab4() -> None:
             "Ngoài hồi quy tuyến tính, có thể đánh giá các phương trình **Lũy thừa (Power), Lôgarit, Hàm Mũ, Michaelis-Menten và Đa thức Bậc 2**."
         )
 
-        cur_lb_m = st.session_state.get("level_b_corr_model", LEVEL_BC_MODEL_NAMES[0])
-        lb_m_idx = LEVEL_BC_MODEL_NAMES.index(cur_lb_m) if cur_lb_m in LEVEL_BC_MODEL_NAMES else 0
-        sel_lb_model = st.selectbox(
-            r"Chọn dạng Phương trình Tương quan Mức B ($MRT_{\text{oral}}$ và $MAT_{\text{vivo}}$ theo $MDT_{\text{vitro}}$):",
-            options=LEVEL_BC_MODEL_NAMES,
-            index=lb_m_idx,
-            key="ui_tab4_lb_corr_model",
-            help="Dạng phương trình tương quan Mức B: Tuyến tính, Lũy thừa, Lôgarit, Hàm mũ, Michaelis-Menten hoặc Đa thức bậc 2.",
-        )
-        if sel_lb_model != st.session_state.get("level_b_corr_model"):
-            st.session_state["level_b_corr_model"] = sel_lb_model
-            compute_all_ivivc_levels()
-            ivivc_stage = st.session_state["ivivc_stage"]
-
         lb = ivivc_stage["level_b"]
         df_b = lb["df_level_b"]
-        reg_mrt = lb["reg_mrt"]
-        reg_mat = lb["reg_mat"]
 
-        b_left, b_right = st.columns([0.48, 0.52], gap="medium")
-        with b_left:
-            b_h1, b_h2 = st.columns([0.65, 0.35], vertical_alignment="center")
-            with b_h1:
-                st.markdown(r"**1. Bảng Tổng hợp Thông số Mô-men Thống kê ($MDT_{\text{vitro}}, MRT_{\text{oral}}, MAT_{\text{vivo}}$):**")
-            with b_h2:
-                render_table_glossary_popover(
-                    df_b.columns,
-                    title="ℹ️ Chú thích Thông số Mô-men Thống kê Mức B",
-                    button_label="ℹ️ Chú thích chỉ số",
-                    key="pop_tab4_df_b",
-                )
-            st.dataframe(
-                df_b,
-                column_config=get_column_config(df_b.columns),
-                width="stretch",
-                hide_index=True,
+        if not lb.get("available", len(df_b) >= 2):
+            st.warning(
+                f"⚠️ **Không thể thiết lập Tương quan Mức B:** "
+                f"{lb.get('unavailable_reason', 'Cần tối thiểu 2 công thức bào chế (FDA 1997 khuyến nghị ≥ 3) để thiết lập tương quan Mức B.')}"
             )
-            if lb.get("has_nonpositive_mat", False):
-                bad_forms = ", ".join(lb.get("nonpositive_mat_forms", []))
-                st.warning(
-                    f"⚠️ **Cảnh báo $MAT_{{\\text{{vivo}}}} \\le 0$ ở [{bad_forms}]:** "
-                    r"$MRT_{\text{oral}} \le MRT_{\text{IV}}$ (thường do `%AUC_extrap > 20%` hoặc sai lệch ước lượng $MRT_{\text{IV}}$). "
-                    r"Bảng hiển thị giá trị thực tế không kẹp ngưỡng giả tạo."
+            if not df_b.empty:
+                b_h1, b_h2 = st.columns([0.65, 0.35], vertical_alignment="center")
+                with b_h1:
+                    st.markdown(r"**Bảng Thông số Mô-men Thống kê của Công thức Hiện có ($MDT_{\text{vitro}}, MRT_{\text{oral}}, MAT_{\text{vivo}}$):**")
+                with b_h2:
+                    render_table_glossary_popover(
+                        df_b.columns,
+                        title="ℹ️ Chú thích Thông số Mô-men Thống kê Mức B",
+                        button_label="ℹ️ Chú thích chỉ số",
+                        key="pop_tab4_df_b",
+                    )
+                st.dataframe(
+                    df_b,
+                    column_config=get_column_config(df_b.columns),
+                    width="stretch",
+                    hide_index=True,
                 )
-            st.markdown(f"**Phương trình Mức B đang chọn ({lb['selected_level_b_model'].split('(')[0].strip()}):**")
-            st.latex(reg_mrt.get("formula_latex", "") + rf" \quad (R^2 = {reg_mrt['R2']:.4f})")
-            st.latex(reg_mat.get("formula_latex", "") + rf" \quad (R^2 = {reg_mat['R2']:.4f})")
+        else:
+            cur_lb_m = st.session_state.get("level_b_corr_model", LEVEL_BC_MODEL_NAMES[0])
+            lb_m_idx = LEVEL_BC_MODEL_NAMES.index(cur_lb_m) if cur_lb_m in LEVEL_BC_MODEL_NAMES else 0
+            sel_lb_model = st.selectbox(
+                r"Chọn dạng Phương trình Tương quan Mức B ($MRT_{\text{oral}}$ và $MAT_{\text{vivo}}$ theo $MDT_{\text{vitro}}$):",
+                options=LEVEL_BC_MODEL_NAMES,
+                index=lb_m_idx,
+                key="ui_tab4_lb_corr_model",
+                help="Dạng phương trình tương quan Mức B: Tuyến tính, Lũy thừa, Lôgarit, Hàm mũ, Michaelis-Menten hoặc Đa thức bậc 2.",
+            )
+            if sel_lb_model != st.session_state.get("level_b_corr_model"):
+                st.session_state["level_b_corr_model"] = sel_lb_model
+                compute_all_ivivc_levels()
+                ivivc_stage = st.session_state["ivivc_stage"]
 
-        with b_right:
-            fig_b = go.Figure()
-            fig_b.add_trace(
-                go.Scatter(
-                    x=df_b["MDT_vitro (h)"],
-                    y=df_b["MRT_oral (h)"],
-                    mode="markers+text",
-                    text=df_b["Công thức"],
-                    textposition="top center",
-                    name="MRT<sub>oral</sub> thực nghiệm (h)",
-                    marker=dict(size=10, color="#2563eb"),
-                )
-            )
-            fig_b.add_trace(
-                go.Scatter(
-                    x=reg_mrt["x_grid"],
-                    y=reg_mrt["y_grid"],
-                    mode="lines",
-                    name=f"MRT<sub>oral</sub> ({lb['selected_level_b_model'].split('(')[0].strip()}, R<sup>2</sup>={reg_mrt['R2']:.4f})",
-                    line=dict(color="#2563eb", width=2.5),
-                )
-            )
-            fig_b.add_trace(
-                go.Scatter(
-                    x=df_b["MDT_vitro (h)"],
-                    y=df_b["MAT_vivo = MRT_oral - MRT_IV (h)"],
-                    mode="markers",
-                    name="MAT<sub>vivo</sub> = MRT<sub>oral</sub> - MRT<sub>IV</sub>",
-                    marker=dict(size=10, color="#059669", symbol="square"),
-                )
-            )
-            fig_b.add_trace(
-                go.Scatter(
-                    x=reg_mat["x_grid"],
-                    y=reg_mat["y_grid"],
-                    mode="lines",
-                    name=f"MAT<sub>vivo</sub> ({lb['selected_level_b_model'].split('(')[0].strip()}, R<sup>2</sup>={reg_mat['R2']:.4f})",
-                    line=dict(color="#059669", width=2.5, dash="dash"),
-                )
-            )
-            fig_b.update_xaxes(title_text="Thời gian Hòa tan Trung bình MDT<sub>vitro</sub> (h)")
-            fig_b.update_yaxes(title_text="Thời gian Lưu / Hấp thu Trung bình In Vivo (h)")
-            style_plotly_figure(fig_b, height=390, legend_y=-0.22, bottom_margin=75)
-            st.plotly_chart(fig_b, width="stretch")
+            lb = ivivc_stage["level_b"]
+            df_b = lb["df_level_b"]
+            reg_mrt = lb["reg_mrt"]
+            reg_mat = lb["reg_mat"]
 
-        st.markdown(r"##### 🏆 Bảng So sánh các Dạng Phương trình Tương quan Mức B ($MRT_{\text{oral}}$ theo $MDT_{\text{vitro}}$)")
-        if not lb["models_mrt_df"].empty:
-            st.dataframe(lb["models_mrt_df"], width="stretch", hide_index=True)
+            b_left, b_right = st.columns([0.48, 0.52], gap="medium")
+            with b_left:
+                b_h1, b_h2 = st.columns([0.65, 0.35], vertical_alignment="center")
+                with b_h1:
+                    st.markdown(r"**1. Bảng Tổng hợp Thông số Mô-men Thống kê ($MDT_{\text{vitro}}, MRT_{\text{oral}}, MAT_{\text{vivo}}$):**")
+                with b_h2:
+                    render_table_glossary_popover(
+                        df_b.columns,
+                        title="ℹ️ Chú thích Thông số Mô-men Thống kê Mức B",
+                        button_label="ℹ️ Chú thích chỉ số",
+                        key="pop_tab4_df_b",
+                    )
+                st.dataframe(
+                    df_b,
+                    column_config=get_column_config(df_b.columns),
+                    width="stretch",
+                    hide_index=True,
+                )
+                if lb.get("has_nonpositive_mat", False):
+                    bad_forms = ", ".join(lb.get("nonpositive_mat_forms", []))
+                    st.warning(
+                        f"⚠️ **Cảnh báo $MAT_{{\\text{{vivo}}}} \\le 0$ ở [{bad_forms}]:** "
+                        r"$MRT_{\text{oral}} \le MRT_{\text{IV}}$ (thường do `%AUC_extrap > 20%` hoặc sai lệch ước lượng $MRT_{\text{IV}}$). "
+                        r"Bảng hiển thị giá trị thực tế không kẹp ngưỡng giả tạo."
+                    )
+                st.markdown(f"**Phương trình Mức B đang chọn ({lb['selected_level_b_model'].split('(')[0].strip()}):**")
+                st.latex(reg_mrt.get("formula_latex", "") + rf" \quad (R^2 = {reg_mrt['R2']:.4f})")
+                st.latex(reg_mat.get("formula_latex", "") + rf" \quad (R^2 = {reg_mat['R2']:.4f})")
+
+            with b_right:
+                fig_b = go.Figure()
+                fig_b.add_trace(
+                    go.Scatter(
+                        x=df_b["MDT_vitro (h)"],
+                        y=df_b["MRT_oral (h)"],
+                        mode="markers+text",
+                        text=df_b["Công thức"],
+                        textposition="top center",
+                        name="MRT<sub>oral</sub> thực nghiệm (h)",
+                        marker=dict(size=10, color="#2563eb"),
+                    )
+                )
+                fig_b.add_trace(
+                    go.Scatter(
+                        x=reg_mrt["x_grid"],
+                        y=reg_mrt["y_grid"],
+                        mode="lines",
+                        name=f"MRT<sub>oral</sub> ({lb['selected_level_b_model'].split('(')[0].strip()}, R<sup>2</sup>={reg_mrt['R2']:.4f})",
+                        line=dict(color="#2563eb", width=2.5),
+                    )
+                )
+                fig_b.add_trace(
+                    go.Scatter(
+                        x=df_b["MDT_vitro (h)"],
+                        y=df_b["MAT_vivo = MRT_oral - MRT_IV (h)"],
+                        mode="markers",
+                        name="MAT<sub>vivo</sub> = MRT<sub>oral</sub> - MRT<sub>IV</sub>",
+                        marker=dict(size=10, color="#059669", symbol="square"),
+                    )
+                )
+                fig_b.add_trace(
+                    go.Scatter(
+                        x=reg_mat["x_grid"],
+                        y=reg_mat["y_grid"],
+                        mode="lines",
+                        name=f"MAT<sub>vivo</sub> ({lb['selected_level_b_model'].split('(')[0].strip()}, R<sup>2</sup>={reg_mat['R2']:.4f})",
+                        line=dict(color="#059669", width=2.5, dash="dash"),
+                    )
+                )
+                fig_b.update_xaxes(title_text="Thời gian Hòa tan Trung bình MDT<sub>vitro</sub> (h)")
+                fig_b.update_yaxes(title_text="Thời gian Lưu / Hấp thu Trung bình In Vivo (h)")
+                style_plotly_figure(fig_b, height=390, legend_y=-0.22, bottom_margin=75)
+                st.plotly_chart(fig_b, width="stretch")
+
+            st.markdown(r"##### 🏆 Bảng So sánh các Dạng Phương trình Tương quan Mức B ($MRT_{\text{oral}}$ theo $MDT_{\text{vitro}}$)")
+            if not lb["models_mrt_df"].empty:
+                st.dataframe(lb["models_mrt_df"], width="stretch", hide_index=True)
 
     # --- SUB-TAB 3: SINGLE & MULTIPLE LEVEL C ---
     with sub_c:
@@ -874,11 +948,21 @@ def render_tab4() -> None:
             if len(sel_multi) >= 1:
                 st.session_state["level_c_multi_times"] = sorted(sel_multi)
 
-        sel_forms = st.session_state["ivivc_selected_formulations"]
-        diss_models_by_form = {f: st.session_state["locked_diss_models"][f] for f in sel_forms}
-        oral_nca_by_form = st.session_state["oral_nca_stage"]["by_formulation"]
+        diss_models_all = st.session_state.get("locked_diss_models", {})
+        oral_nca_by_form = st.session_state.get("oral_nca_stage", {}).get("by_formulation", {})
+        sel_forms_c = [
+            f for f in st.session_state.get("ivivc_selected_formulations", [])
+            if f in diss_models_all and f in oral_nca_by_form
+        ]
+        if not sel_forms_c:
+            locked_ivivc_cur = st.session_state.get("locked_ivivc_model") or {}
+            sel_forms_c = [
+                f for f in locked_ivivc_cur.get("calibration_forms", [])
+                if f in diss_models_all and f in oral_nca_by_form
+            ]
+        diss_models_by_form = {f: diss_models_all[f] for f in sel_forms_c}
         lc = build_level_c_correlations(
-            selected_formulations=sel_forms,
+            selected_formulations=sel_forms_c,
             diss_models_by_form=diss_models_by_form,
             oral_nca_by_form=oral_nca_by_form,
             single_time_h=float(t_single),
@@ -888,125 +972,148 @@ def render_tab4() -> None:
         )
         st.session_state["ivivc_stage"]["level_c"] = lc
 
-        sc_left, sc_right = st.columns([0.44, 0.56], gap="medium")
-        with sc_left:
-            sc_h1, sc_h2 = st.columns([0.65, 0.35], vertical_alignment="center")
-            with sc_h1:
-                st.markdown(f"**1. Bảng Mức C Đơn điểm tại t = {t_single:g} h:**")
-            with sc_h2:
-                render_table_glossary_popover(
-                    lc["df_single"].columns,
-                    title="ℹ️ Chú thích Bảng Mức C Đơn điểm",
-                    button_label="ℹ️ Chú thích cột",
-                    key="pop_tab4_lc_single",
+        if not lc.get("available", len(lc["df_single"]) >= 2):
+            st.warning(
+                f"⚠️ **Không thể thiết lập Tương quan Mức C:** "
+                f"{lc.get('unavailable_reason', 'Cần tối thiểu 2 công thức bào chế (khuyến nghị ≥ 3) để xây dựng tương quan Mức C.')}"
+            )
+            if not lc["df_single"].empty:
+                sc_h1, sc_h2 = st.columns([0.65, 0.35], vertical_alignment="center")
+                with sc_h1:
+                    st.markdown(f"**Bảng Giá trị Hòa tan & Thông số PK tại t = {t_single:g} h (1 công thức):**")
+                with sc_h2:
+                    render_table_glossary_popover(
+                        lc["df_single"].columns,
+                        title="ℹ️ Chú thích Bảng Mức C Đơn điểm",
+                        button_label="ℹ️ Chú thích cột",
+                        key="pop_tab4_lc_single",
+                    )
+                st.dataframe(
+                    lc["df_single"],
+                    column_config=get_column_config(lc["df_single"].columns),
+                    width="stretch",
+                    hide_index=True,
                 )
-            st.dataframe(
-                lc["df_single"],
-                column_config=get_column_config(lc["df_single"].columns),
-                width="stretch",
-                hide_index=True,
-            )
-            s_reg = lc["single_reg"]
-            observations = lc["df_single"][[lc["single_col_x"], lc["single_col_y"]]].dropna()
-            n, p = len(observations), s_reg["n_params"]
-            st.caption(f"{n} công thức · {p} tham số · {n-p} bậc tự do dư")
-            if n <= p:
-                st.info("Chưa đủ dữ liệu đánh giá sai số hồi quy.")
-            st.markdown(f"**Phương trình Mức C Đơn điểm ({lc['selected_level_c_model'].split('(')[0].strip()}):**")
-            st.latex(s_reg.get("formula_latex", "") + rf" \quad (R^2 = {s_reg['R2']:.4f})")
+        else:
+            sc_left, sc_right = st.columns([0.44, 0.56], gap="medium")
+            with sc_left:
+                sc_h1, sc_h2 = st.columns([0.65, 0.35], vertical_alignment="center")
+                with sc_h1:
+                    st.markdown(f"**1. Bảng Mức C Đơn điểm tại t = {t_single:g} h:**")
+                with sc_h2:
+                    render_table_glossary_popover(
+                        lc["df_single"].columns,
+                        title="ℹ️ Chú thích Bảng Mức C Đơn điểm",
+                        button_label="ℹ️ Chú thích cột",
+                        key="pop_tab4_lc_single",
+                    )
+                st.dataframe(
+                    lc["df_single"],
+                    column_config=get_column_config(lc["df_single"].columns),
+                    width="stretch",
+                    hide_index=True,
+                )
+                s_reg = lc["single_reg"]
+                observations = lc["df_single"][[lc["single_col_x"], lc["single_col_y"]]].dropna()
+                n, p = len(observations), s_reg["n_params"]
+                st.caption(f"{n} công thức · {p} tham số · {n-p} bậc tự do dư")
+                if n <= p:
+                    st.info("Chưa đủ dữ liệu đánh giá sai số hồi quy.")
+                st.markdown(f"**Phương trình Mức C Đơn điểm ({lc['selected_level_c_model'].split('(')[0].strip()}):**")
+                st.latex(s_reg.get("formula_latex", "") + rf" \quad (R^2 = {s_reg['R2']:.4f})")
 
-        with sc_right:
-            fig_lc = make_subplots(
-                rows=1,
-                cols=2,
-                subplot_titles=(
-                    f"Single Level C: {format_html_math_symbols(sel_pk)} vs %F<sub>diss</sub>({t_single:g}h)",
-                    f"Multiple Level C ({lc['selected_level_c_model'].split('(')[0].strip()})",
-                ),
-                horizontal_spacing=0.14,
-            )
-            df_s = lc["df_single"]
-            cx = lc["single_col_x"]
-            cy = lc["single_col_y"]
-            s_reg = lc["single_reg"]
+            with sc_right:
+                fig_lc = make_subplots(
+                    rows=1,
+                    cols=2,
+                    subplot_titles=(
+                        f"Single Level C: {format_html_math_symbols(sel_pk)} vs %F<sub>diss</sub>({t_single:g}h)",
+                        f"Multiple Level C ({lc['selected_level_c_model'].split('(')[0].strip()})",
+                    ),
+                    horizontal_spacing=0.14,
+                )
+                df_s = lc["df_single"]
+                cx = lc["single_col_x"]
+                cy = lc["single_col_y"]
+                s_reg = lc["single_reg"]
 
-            fig_lc.add_trace(
-                go.Scatter(
-                    x=df_s[cx],
-                    y=df_s[cy],
-                    mode="markers+text",
-                    text=df_s["Công thức"],
-                    textposition="top center",
-                    name=f"Single Level C ({t_single:g}h)",
-                    marker=dict(size=9, color="#2563eb"),
-                ),
-                row=1,
-                col=1,
-            )
-            fig_lc.add_trace(
-                go.Scatter(
-                    x=s_reg["x_grid"],
-                    y=s_reg["y_grid"],
-                    mode="lines",
-                    name=f"{lc['selected_level_c_model'].split('(')[0].strip()} (R<sup>2</sup>={s_reg['R2']:.4f})",
-                    line=dict(color="#1d4ed8", width=2.4),
-                ),
-                row=1,
-                col=1,
-            )
-
-            df_mp = lc["df_multi_points"]
-            multi_curves = lc.get("multi_curves_by_time", {})
-            for i, t_label in enumerate(df_mp["Thời điểm Hòa tan"].unique()):
-                sub_mp = df_mp[df_mp["Thời điểm Hòa tan"] == t_label]
-                color_i = palette[i % len(palette)]
                 fig_lc.add_trace(
                     go.Scatter(
-                        x=sub_mp["% Hòa tan"],
-                        y=sub_mp["Cmax (mg/L)"],
-                        mode="markers",
-                        name=f"Thực nghiệm ({t_label})",
-                        marker=dict(size=8, color=color_i),
+                        x=df_s[cx],
+                        y=df_s[cy],
+                        mode="markers+text",
+                        text=df_s["Công thức"],
+                        textposition="top center",
+                        name=f"Single Level C ({t_single:g}h)",
+                        marker=dict(size=9, color="#2563eb"),
                     ),
                     row=1,
-                    col=2,
+                    col=1,
                 )
-                if t_label in multi_curves:
-                    mc_reg = multi_curves[t_label]
+                fig_lc.add_trace(
+                    go.Scatter(
+                        x=s_reg["x_grid"],
+                        y=s_reg["y_grid"],
+                        mode="lines",
+                        name=f"{lc['selected_level_c_model'].split('(')[0].strip()} (R<sup>2</sup>={s_reg['R2']:.4f})",
+                        line=dict(color="#1d4ed8", width=2.4),
+                    ),
+                    row=1,
+                    col=1,
+                )
+
+                df_mp = lc["df_multi_points"]
+                multi_curves = lc.get("multi_curves_by_time", {})
+                for i, t_label in enumerate(df_mp["Thời điểm Hòa tan"].unique()):
+                    sub_mp = df_mp[df_mp["Thời điểm Hòa tan"] == t_label]
+                    color_i = palette[i % len(palette)]
                     fig_lc.add_trace(
                         go.Scatter(
-                            x=mc_reg["x_grid"],
-                            y=mc_reg["y_grid"],
-                            mode="lines",
-                            name=f"Khớp {t_label} (R<sup>2</sup>={mc_reg['R2']:.3f})",
-                            line=dict(color=color_i, width=2.2),
+                            x=sub_mp["% Hòa tan"],
+                            y=sub_mp["Cmax (mg/L)"],
+                            mode="markers",
+                            name=f"Thực nghiệm ({t_label})",
+                            marker=dict(size=8, color=color_i),
                         ),
                         row=1,
                         col=2,
                     )
+                    if t_label in multi_curves:
+                        mc_reg = multi_curves[t_label]
+                        fig_lc.add_trace(
+                            go.Scatter(
+                                x=mc_reg["x_grid"],
+                                y=mc_reg["y_grid"],
+                                mode="lines",
+                                name=f"Khớp {t_label} (R<sup>2</sup>={mc_reg['R2']:.3f})",
+                                line=dict(color=color_i, width=2.2),
+                            ),
+                            row=1,
+                            col=2,
+                        )
 
-            fig_lc.update_xaxes(title_text=format_html_math_symbols(cx), row=1, col=1)
-            fig_lc.update_yaxes(title_text=format_html_math_symbols(cy), row=1, col=1)
-            fig_lc.update_xaxes(title_text="% Hòa tan tại từng mốc (%)", row=1, col=2)
-            fig_lc.update_yaxes(title_text="C<sub>max</sub> (mg/L)", row=1, col=2)
-            style_plotly_figure(fig_lc, height=390, legend_y=-0.24, bottom_margin=82)
-            st.plotly_chart(fig_lc, width="stretch")
+                fig_lc.update_xaxes(title_text=format_html_math_symbols(cx), row=1, col=1)
+                fig_lc.update_yaxes(title_text=format_html_math_symbols(cy), row=1, col=1)
+                fig_lc.update_xaxes(title_text="% Hòa tan tại từng mốc (%)", row=1, col=2)
+                fig_lc.update_yaxes(title_text="C<sub>max</sub> (mg/L)", row=1, col=2)
+                style_plotly_figure(fig_lc, height=390, legend_y=-0.24, bottom_margin=82)
+                st.plotly_chart(fig_lc, width="stretch")
 
-        st.markdown(f"##### 🏆 Bảng So sánh các Dạng Phương trình Tương quan Mức C Đơn điểm ({format_katex_math_symbols(sel_pk)} tại $t = {t_single:g}$ h)")
-        st.dataframe(
-            lc["single_models_df"],
-            column_config=get_column_config(lc["single_models_df"].columns),
-            width="stretch",
-            hide_index=True,
-        )
+            st.markdown(f"##### 🏆 Bảng So sánh các Dạng Phương trình Tương quan Mức C Đơn điểm ({format_katex_math_symbols(sel_pk)} tại $t = {t_single:g}$ h)")
+            st.dataframe(
+                lc["single_models_df"],
+                column_config=get_column_config(lc["single_models_df"].columns),
+                width="stretch",
+                hide_index=True,
+            )
 
-        st.markdown(f"**2. Ma trận Tương quan Mức C Đa điểm (Multiple Level C Matrix — Dạng phương trình: {lc['selected_level_c_model'].split('(')[0].strip()}):**")
-        st.dataframe(
-            lc["df_multi_matrix"],
-            column_config=get_column_config(lc["df_multi_matrix"].columns),
-            width="stretch",
-            hide_index=True,
-        )
+            st.markdown(f"**2. Ma trận Tương quan Mức C Đa điểm (Multiple Level C Matrix — Dạng phương trình: {lc['selected_level_c_model'].split('(')[0].strip()}):**")
+            st.dataframe(
+                lc["df_multi_matrix"],
+                column_config=get_column_config(lc["df_multi_matrix"].columns),
+                width="stretch",
+                hide_index=True,
+            )
 
     # --- SUB-TAB 4: LEVEL D ---
     with sub_d:
@@ -1041,52 +1148,75 @@ def render_tab4() -> None:
         diss_col_d = ld.get("diss_col_name", "% Hòa tan tại 4h (%)")
         t_eval_lbl = f"{float(ld.get('eval_time_h', 4.0)):g}h"
 
-        d1, d2 = st.columns([0.52, 0.48], gap="medium")
-        with d1:
-            d1_h1, d1_h2 = st.columns([0.65, 0.35], vertical_alignment="center")
-            with d1_h1:
-                st.markdown("**Bảng Dữ liệu Xếp hạng Thứ bậc Mức D:**")
-            with d1_h2:
-                render_table_glossary_popover(
-                    df_d.columns,
-                    title="ℹ️ Chú thích Bảng Thứ bậc Mức D",
-                    button_label="ℹ️ Chú thích cột",
-                    key="pop_tab4_df_d",
+        if not ld.get("available", len(df_d) >= 2):
+            st.warning(
+                f"⚠️ **Không thể thiết lập Tương quan Thứ bậc Mức D:** "
+                f"{ld.get('unavailable_reason', 'Cần tối thiểu 2 công thức bào chế để xếp hạng và tính tương quan thứ bậc Spearman/Kendall.')}"
+            )
+            if not df_d.empty:
+                d1_h1, d1_h2 = st.columns([0.65, 0.35], vertical_alignment="center")
+                with d1_h1:
+                    st.markdown("**Bảng Thông số Tốc độ Hòa tan & Hấp thu của Công thức Hiện có:**")
+                with d1_h2:
+                    render_table_glossary_popover(
+                        df_d.columns,
+                        title="ℹ️ Chú thích Bảng Thứ bậc Mức D",
+                        button_label="ℹ️ Chú thích cột",
+                        key="pop_tab4_df_d",
+                    )
+                st.dataframe(
+                    df_d,
+                    column_config=get_column_config(df_d.columns),
+                    width="stretch",
+                    hide_index=True,
                 )
-            st.dataframe(
-                df_d,
-                column_config=get_column_config(df_d.columns),
-                width="stretch",
-                hide_index=True,
-            )
-            m_s1, m_s2 = st.columns(2)
-            m_s1.metric(r"Tương quan hạng Spearman ($\rho_s$)", f"{ld['spearman_rho']:.4f}", f"p-value = {ld['spearman_p']:.4f}")
-            m_s2.metric(r"Tương quan hạng Kendall ($\tau_k$)", f"{ld['kendall_tau']:.4f}", f"p-value = {ld['kendall_p']:.4f}")
+        else:
+            d1, d2 = st.columns([0.52, 0.48], gap="medium")
+            with d1:
+                d1_h1, d1_h2 = st.columns([0.65, 0.35], vertical_alignment="center")
+                with d1_h1:
+                    st.markdown("**Bảng Dữ liệu Xếp hạng Thứ bậc Mức D:**")
+                with d1_h2:
+                    render_table_glossary_popover(
+                        df_d.columns,
+                        title="ℹ️ Chú thích Bảng Thứ bậc Mức D",
+                        button_label="ℹ️ Chú thích cột",
+                        key="pop_tab4_df_d",
+                    )
+                st.dataframe(
+                    df_d,
+                    column_config=get_column_config(df_d.columns),
+                    width="stretch",
+                    hide_index=True,
+                )
+                m_s1, m_s2 = st.columns(2)
+                m_s1.metric(r"Tương quan hạng Spearman ($\rho_s$)", f"{ld['spearman_rho']:.4f}", f"p-value = {ld['spearman_p']:.4f}")
+                m_s2.metric(r"Tương quan hạng Kendall ($\tau_k$)", f"{ld['kendall_tau']:.4f}", f"p-value = {ld['kendall_p']:.4f}")
 
-        with d2:
-            fig_d = make_subplots(specs=[[{"secondary_y": True}]], subplot_titles=(f"So sánh Thứ bậc % Hòa tan ({t_eval_lbl}) & C<sub>max</sub> In Vivo",))
-            fig_d.add_trace(
-                go.Bar(
-                    x=df_d["Công thức"],
-                    y=df_d[diss_col_d],
-                    name=f"% Hòa tan tại {t_eval_lbl} (In Vitro)",
-                    marker_color="#3b82f6",
-                    offsetgroup=1,
-                ),
-                secondary_y=False,
-            )
-            fig_d.add_trace(
-                go.Bar(
-                    x=df_d["Công thức"],
-                    y=df_d["Cmax In Vivo (mg/L)"],
-                    name="C<sub>max</sub> In Vivo (mg/L)",
-                    marker_color="#10b981",
-                    offsetgroup=2,
-                ),
-                secondary_y=True,
-            )
-            fig_d.update_layout(barmode="group")
-            fig_d.update_yaxes(title_text=f"{diss_col_d}", secondary_y=False)
-            fig_d.update_yaxes(title_text="C<sub>max</sub> In Vivo (mg/L)", secondary_y=True)
-            style_plotly_figure(fig_d, height=360, legend_y=-0.22, bottom_margin=72)
-            st.plotly_chart(fig_d, width="stretch")
+            with d2:
+                fig_d = make_subplots(specs=[[{"secondary_y": True}]], subplot_titles=(f"So sánh Thứ bậc % Hòa tan ({t_eval_lbl}) & C<sub>max</sub> In Vivo",))
+                fig_d.add_trace(
+                    go.Bar(
+                        x=df_d["Công thức"],
+                        y=df_d[diss_col_d],
+                        name=f"% Hòa tan tại {t_eval_lbl} (In Vitro)",
+                        marker_color="#3b82f6",
+                        offsetgroup=1,
+                    ),
+                    secondary_y=False,
+                )
+                fig_d.add_trace(
+                    go.Bar(
+                        x=df_d["Công thức"],
+                        y=df_d["Cmax In Vivo (mg/L)"],
+                        name="C<sub>max</sub> In Vivo (mg/L)",
+                        marker_color="#10b981",
+                        offsetgroup=2,
+                    ),
+                    secondary_y=True,
+                )
+                fig_d.update_layout(barmode="group")
+                fig_d.update_yaxes(title_text=f"{diss_col_d}", secondary_y=False)
+                fig_d.update_yaxes(title_text="C<sub>max</sub> In Vivo (mg/L)", secondary_y=True)
+                style_plotly_figure(fig_d, height=360, legend_y=-0.22, bottom_margin=72)
+                st.plotly_chart(fig_d, width="stretch")

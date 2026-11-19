@@ -1216,6 +1216,7 @@ def build_levy_plot_and_level_a(
 
     mean_f_bio = float(np.mean(f_bio_list)) if f_bio_list else 0.85
     f_bio_spread = float(max(f_bio_list) - min(f_bio_list)) if len(f_bio_list) >= 2 else 0.0
+    n_forms = len(f_bio_by_form)
 
     return {
         "levy_df": levy_df,
@@ -1244,6 +1245,8 @@ def build_levy_plot_and_level_a(
         "estimated_tcutoff_h": float(estimated_tcutoff_h),
         "f_bio_by_form": f_bio_by_form,
         "f_bio_spread": f_bio_spread,
+        "n_formulations": n_forms,
+        "is_single_formulation": bool(n_forms < 2),
     }
 
 
@@ -1293,14 +1296,25 @@ def build_level_b_correlation(
         reg_mat = suite_mat["models"][active_b]
         models_mrt_df = suite_mrt["summary_df"]
         models_mat_df = suite_mat["summary_df"]
+        b_available = True
+        b_reason = ""
     else:
-        reg_mrt = linear_regression_with_ci(np.array([1.0, 5.0]), np.array([1.0, 5.0]))
-        reg_mat = linear_regression_with_ci(np.array([1.0, 5.0]), np.array([1.0, 5.0]))
+        reg_mrt = linear_regression_with_ci(np.array([]), np.array([]))
+        reg_mat = linear_regression_with_ci(np.array([]), np.array([]))
         models_mrt_df = pd.DataFrame()
         models_mat_df = pd.DataFrame()
         active_b = LEVEL_BC_MODEL_NAMES[0]
+        b_available = False
+        b_reason = (
+            "Cần tối thiểu 2 công thức bào chế (FDA 1997 khuyến nghị ≥ 3) để thiết lập tương quan Mức B "
+            "(MRT_oral / MAT_vivo theo MDT_vitro). Hiện chỉ có dữ liệu mô-men của 1 công thức."
+            if len(df_b) == 1
+            else "Chưa có đủ dữ liệu mô-men thống kê (MDT_vitro, MRT_oral) từ tối thiểu 2 công thức để thiết lập Mức B."
+        )
 
     return {
+        "available": b_available,
+        "unavailable_reason": b_reason,
         "df_level_b": df_b,
         "reg_mrt": reg_mrt,
         "reg_mat": reg_mat,
@@ -1369,11 +1383,20 @@ def build_level_c_correlations(
         single_models_df = suite_single["summary_df"]
         active_c = selected_level_c_model if selected_level_c_model in single_models else LEVEL_BC_MODEL_NAMES[0]
         single_reg = single_models[active_c]
+        c_available = True
+        c_reason = ""
     else:
         single_reg = linear_regression_with_ci(np.array([]), np.array([]))
         single_models = {m: dict(single_reg, model_name=m) for m in LEVEL_BC_MODEL_NAMES}
         single_models_df = _create_models_comparison_df(single_models)
         active_c = LEVEL_BC_MODEL_NAMES[0]
+        c_available = False
+        c_reason = (
+            "Cần tối thiểu 2 công thức bào chế (khuyến nghị ≥ 3 để có bậc tự do dư) để thiết lập tương quan "
+            "Mức C Đơn điểm và Đa điểm. Hiện chỉ có dữ liệu của 1 công thức."
+            if len(df_single) == 1
+            else "Chưa có đủ dữ liệu tối thiểu 2 công thức để thiết lập tương quan Mức C."
+        )
 
     # 2. Multiple Level C (Ma trận tại tất cả các thời điểm chọn trước theo phương trình đang chọn)
     multi_matrix_rows = []
@@ -1438,6 +1461,8 @@ def build_level_c_correlations(
         )
 
     return {
+        "available": c_available,
+        "unavailable_reason": c_reason,
         "df_single": df_single,
         "single_col_x": col_x,
         "single_col_y": col_y,
@@ -1498,10 +1523,21 @@ def build_level_d_correlation(
         )
         rho_s, p_spearman = stats.spearmanr(df_d[diss_col], df_d["Cmax In Vivo (mg/L)"])
         tau_k, p_kendall = stats.kendalltau(df_d[diss_col], df_d["Cmax In Vivo (mg/L)"])
+        d_available = True
+        d_reason = ""
     else:
         rho_s, p_spearman, tau_k, p_kendall = np.nan, np.nan, np.nan, np.nan
+        d_available = False
+        d_reason = (
+            "Cần tối thiểu 2 công thức bào chế (khuyến nghị ≥ 3) để xếp hạng và tính tương quan thứ bậc Mức D "
+            "(Spearman ρ_s, Kendall τ_k). Hiện chỉ có dữ liệu của 1 công thức."
+            if len(df_d) == 1
+            else "Chưa có đủ dữ liệu tối thiểu 2 công thức để thiết lập tương quan Mức D."
+        )
 
     return {
+        "available": d_available,
+        "unavailable_reason": d_reason,
         "df_level_d": df_d,
         "eval_time_h": t_eval,
         "diss_col_name": diss_col,

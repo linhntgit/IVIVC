@@ -479,6 +479,15 @@ def _render_internal_results() -> None:
         return
     by_form = int_res["by_formulation"]
     form_list = list(by_form.keys())
+    locked_ivivc = st.session_state.get("locked_ivivc_model") or {}
+    is_single_form = bool(locked_ivivc.get("is_single_formulation", len(form_list) < 2))
+    if is_single_form:
+        st.warning(
+            "⚠️ **Lưu ý Thẩm định Nội với IVIVC 1 Công thức (Chế độ Thăm dò):** "
+            "Giá trị `%PE` ở đây chỉ phản ánh mức độ tái tạo lại chính đường cong đã dùng để khớp mô hình (back-fit), "
+            "dễ bị quá khớp (đặc biệt khi bật đồng bộ thời gian Levy) và **không chứng minh được tính độc lập công thức theo FDA (1997)**. "
+            "Cần kiểm chứng bằng **Thẩm định Ngoại (Phần 5.2)** trên lô/công thức độc lập."
+        )
     if any(fr.get("initial_dissolution_pct", 0.0) > 1.0 for fr in by_form.values()):
         st.warning(
             "Giá trị hòa tan quy đổi tại t=0 lớn hơn 1% (có thể do hàm Levy ngoại suy về thời gian âm). "
@@ -510,13 +519,24 @@ def _render_internal_results() -> None:
         f"{max_indiv_val:.2f}%",
         "Đạt ngưỡng ≤ 15%" if max_indiv_val <= 15.0 else "Vượt ngưỡng > 15%",
     )
-    ic5.metric(
-        "Kết luận Thẩm định Nội (FDA)",
-        "CHƯA ĐỦ DỮ LIỆU" if not int_res.get("complete", True) else "ĐẠT (PASS)" if int_res["overall_pass"] else "KHÔNG ĐẠT (FAIL)",
+    ic5_status = (
+        "CHƯA ĐỦ DỮ LIỆU"
+        if not int_res.get("complete", True)
+        else ("ĐẠT SỐ HỌC (1 CT – THĂM DÒ)" if (int_res["overall_pass"] and is_single_form) else ("ĐẠT (PASS)" if int_res["overall_pass"] else "KHÔNG ĐẠT (FAIL)"))
     )
+    ic5.metric("Kết luận Thẩm định Nội (FDA)", ic5_status)
 
     if not int_res.get("complete", True):
         st.warning("Chưa đủ dữ liệu để kết luận cho toàn bộ công thức đã chọn.")
+    elif int_res["overall_pass"] and is_single_form:
+        st.warning(
+            f"⚠️ **KẾT QUẢ THẨM ĐỊNH NỘI SỐ HỌC (1 CÔNG THỨC – THĂM DÒ):** "
+            f"Overall Mean $\\%PE$ = **{overall_mean_val:.2f}% ≤ 10%** "
+            f"(Mean $\\%PE$ $C_{{\\max}}$ = {int_res['mean_PE_Cmax']:.2f}%, Mean $\\%PE$ $AUC$ = {int_res['mean_PE_AUC']:.2f}%, "
+            f"Bias = {overall_bias_val:+.2f}%, Max cá biệt = {max_indiv_val:.2f}%). "
+            f"Mặc dù đạt ngưỡng số học trên công thức hiệu chuẩn duy nhất, kết quả này **chưa đủ điều kiện pháp quy FDA (1997)**; "
+            f"cần thêm công thức khác tốc độ nhả hoặc thẩm định ngoại độc lập."
+        )
     elif int_res["overall_pass"]:
         st.success(
             f"✅ **KẾT LUẬN THẨM ĐỊNH NỘI (FDA 1997): ĐẠT (PASS)** — "
@@ -634,6 +654,11 @@ def _render_internal_results() -> None:
 
     with st.expander("🔍 Xem bảng tính chi tiết từng bước: Chuỗi Tích chập Dự đoán Nồng độ In Vivo (Thẩm định Nội - Hộp trắng Toán học)"):
         render_tab5_whitebox_contextual_guide("internal")
+        if st.session_state.get("ui_tab5_wb_int") not in form_list:
+            st.session_state.pop("ui_tab5_wb_int", None)
+            ui_saved_t5 = st.session_state.get("_ui_values")
+            if isinstance(ui_saved_t5, dict):
+                ui_saved_t5.pop("ui_tab5_wb_int", None)
         sel_wb_int = st.selectbox(
             "Chọn công thức để xem các bước tính tích chập tại từng thời điểm lấy mẫu:",
             options=form_list,

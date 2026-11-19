@@ -132,6 +132,30 @@ def test_import_clears_real_widget_keys_and_omitted_results(monkeypatch):
     assert st.session_state['vbe_stage'] is None
 
 
+def test_bad_project_formats_do_not_replace_current_data(monkeypatch):
+    monkeypatch.setattr(st, 'session_state', {})
+    init_session_state()
+    baseline = export_project_json()
+    payload = json.loads(baseline)
+    payload['state']['iv_dose'] = 'abc'
+    try:
+        import_project_json(json.dumps(payload))
+        assert False, 'A malformed dose must be rejected on import'
+    except ValueError as exc:
+        assert 'iv_dose' in str(exc) and 'không phải số' in str(exc)
+    assert export_project_json() == baseline
+
+    payload = json.loads(baseline)
+    table = next(iter(payload['state']['df_ext_plasma_dict'].values()))
+    table['data']['data'][0][1] = '19/11/2026'
+    try:
+        import_project_json(json.dumps(payload))
+        assert False, 'A date in a concentration column must be rejected'
+    except ValueError as exc:
+        assert 'df_ext_plasma_dict' in str(exc) and 'Dòng 1' in str(exc)
+    assert export_project_json() == baseline
+
+
 def test_uploaded_file_does_not_overwrite_committed_edit():
     from data.sample_datasets import get_demo_iv_dataframe
     at = AppTest.from_file(str(ROOT / 'app.py'), default_timeout=30).run()
@@ -202,6 +226,7 @@ def test_vbe_shared_controls_cache_and_invalid_schedule():
     assert at.session_state['vbe_regulatory_mode'] == alternate
     assert at.session_state['_numerical_cache']['simulate_vbe_trials_with_ivivc'][0] == sim_signature
     at.text_input(key='ui_vbe_pk_sched').set_value('0, broken, 4').run()
+    assert any('Mốc thứ 2 không phải số' in message.value for message in at.error)
     at.button(key='btn_vbe_run_s4').click().run()
     assert not at.exception
     assert at.error and not at.session_state['vbe_stage']['is_ready']
