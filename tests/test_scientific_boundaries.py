@@ -121,3 +121,51 @@ def test_two_formulations_do_not_validate_level_c():
     row = result["df_multi_matrix"].iloc[0]
     assert row["Bậc tự do dư Cmax"] == 0
     assert "Chưa đủ dữ liệu" in row["Đánh giá Tương quan"]
+
+
+def test_auto_spec_limits_clips_fmax_over_100_and_enforces_monotonicity():
+    from tabs.tab6_prediction_be import build_auto_spec_limits_df
+
+    t_grid = np.array([0.0, 0.5, 1.0, 2.0, 4.0, 8.0, 12.0, 24.0])
+    weibull_over = dict(
+        model_name="Weibull",
+        params={"alpha": 7.5, "beta": 0.84, "Fmax": 100.05, "Tlag": 0.0},
+    )
+    mb_declining = dict(
+        model_name="Makoid-Banakar",
+        params={"k_MB": 80.0, "n": 0.8, "c": 0.15},
+    )
+    for model in (weibull_over, mb_declining):
+        spec_df = build_auto_spec_limits_df(model, t_grid, delta_pct=12.0)
+        assert list(spec_df.iloc[0]) == [0.0, 0.0, 0.0, 0.0]
+        arr = spec_df.iloc[:, 1:4].to_numpy(dtype=float)
+        assert np.all((arr >= 0.0) & (arr <= 100.0))
+        assert np.all(np.diff(arr, axis=1) >= 0.0)
+        assert np.all(np.diff(arr, axis=0) >= 0.0)
+        res = evaluate_safe_space_specifications(spec_df, 100.0, IVIVC, UIR, validated=True)
+        assert np.isfinite(res["diff_Cmax_pct"]) and np.isfinite(res["diff_AUC_pct"])
+
+
+def test_safe_space_origin_row_and_demo_calibration_range(monkeypatch):
+    import streamlit as st
+    from core.state_manager import init_session_state
+    from tabs.tab4_ivivc_levels import ensure_tab4_calculated
+    from tabs.tab5_validation import ensure_tab5_validated
+    from tabs.tab6_prediction_be import _compute_tab6_safe_space
+
+    ivivc_pos_min = dict(IVIVC, calibration_range=(2.0, 95.0))
+    frame_ok = pd.DataFrame([[0.0, 0.0, 0.0, 0.0], [1.0, 5.0, 10.0, 15.0], [8.0, 80.0, 85.0, 90.0]])
+    assert evaluate_safe_space_specifications(frame_ok, 100.0, ivivc_pos_min, UIR, validated=True)["evaluable"]
+
+    ivivc_narrow = dict(IVIVC, calibration_range=(15.0, 95.0))
+    frame_low_t1 = pd.DataFrame([[0.0, 0.0, 0.0, 0.0], [1.0, 10.0, 20.0, 30.0], [8.0, 80.0, 85.0, 90.0]])
+    assert not evaluate_safe_space_specifications(frame_low_t1, 100.0, ivivc_narrow, UIR, validated=True)["evaluable"]
+
+    monkeypatch.setattr(st, "session_state", {})
+    init_session_state()
+    ensure_tab4_calculated()
+    ensure_tab5_validated()
+    _compute_tab6_safe_space()
+    assert st.session_state["locked_ivivc_model"]["calibration_range"][0] == 0.0
+    ss = st.session_state["tab6_safe_space_stage"]
+    assert ss is not None and ss["evaluable"] is True and ss["fda_pass"] is True

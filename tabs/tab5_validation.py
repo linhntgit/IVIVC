@@ -10,6 +10,7 @@ import pandas as pd
 import streamlit as st
 from core.consistency import calculation
 
+from components.report_content import report_dataframe, report_plot
 from components.math_display import format_katex_math_symbols
 from components.persistent_data_editor import render_persistent_editor
 from components.plot_utils import style_plotly_figure
@@ -290,7 +291,7 @@ def render_tab5() -> None:
     ensure_tab5_validated()
     ext_res = st.session_state.get("validation_external_stage")
     if ext_res and ext_res.get("excluded") and not ext_res.get("by_formulation"):
-        st.dataframe(ext_res["summary_df"], hide_index=True)
+        report_dataframe("Thẩm định ngoại", "Sai số dự đoán khi thẩm định ngoại", ext_res["summary_df"], hide_index=True)
     ext_by_form = ext_res["by_formulation"] if ext_res else {}
     ext_form_list = list(ext_by_form.keys())
 
@@ -333,7 +334,7 @@ def render_tab5() -> None:
                 fig_ext1.update_xaxes(title_text="Thời gian t<sub>vivo</sub> (h)")
                 fig_ext1.update_yaxes(title_text="Nồng độ C<sub>plasma</sub> (mg/L)")
                 style_plotly_figure(fig_ext1, height=380, legend_y=-0.22, bottom_margin=78)
-                st.plotly_chart(fig_ext1, width="stretch")
+                report_plot("Thẩm định ngoại", "Đối chiếu nồng độ quan sát và dự đoán khi thẩm định ngoại", fig_ext1, width="stretch")
 
             with ext_plot_tab2:
                 fig_ext2 = make_subplots(
@@ -400,7 +401,7 @@ def render_tab5() -> None:
                     range=[0, max_rin_52 * 1.18],
                 )
                 style_plotly_figure(fig_ext2, height=390, legend_y=-0.24, bottom_margin=88)
-                st.plotly_chart(fig_ext2, width="stretch")
+                report_plot("Thẩm định ngoại", "Hồ sơ hòa tan và tốc độ hấp thu dự đoán khi thẩm định ngoại", fig_ext2, width="stretch")
 
     if ext_res is not None and ext_form_list:
         ext_overall_mean_val = float(ext_res.get("overall_mean_PE", (ext_res["mean_PE_Cmax"] + ext_res["mean_PE_AUC"]) / 2.0))
@@ -442,7 +443,8 @@ def render_tab5() -> None:
             st.error(f"❌ **KẾT LUẬN THẨM ĐỊNH NGOẠI (FDA 1997):** {format_katex_math_symbols(ext_res['conclusion_vi'])}")
 
         render_table_glossary_popover(ext_res["summary_df"].columns, key_prefix="tab5_ext_summary")
-        st.dataframe(
+        report_dataframe(
+            "Thẩm định ngoại", "Sai số dự đoán khi thẩm định ngoại",
             ext_res["summary_df"],
             column_config=get_column_config(ext_res["summary_df"].columns),
             width="stretch",
@@ -459,7 +461,8 @@ def render_tab5() -> None:
             )
             if sel_wb_ext and sel_wb_ext in ext_by_form:
                 render_table_glossary_popover(ext_by_form[sel_wb_ext]["step_df"].columns, key_prefix="tab5_ext_step")
-                st.dataframe(
+                report_dataframe(
+                    "Thẩm định ngoại", f"Tính tích chập theo từng mốc ({sel_wb_ext})",
                     ext_by_form[sel_wb_ext]["step_df"],
                     column_config=get_column_config(ext_by_form[sel_wb_ext]["step_df"].columns),
                     width="stretch",
@@ -474,7 +477,7 @@ def _render_internal_results() -> None:
     int_res = st.session_state.get("validation_internal_stage")
     if int_res is None or not int_res.get("by_formulation"):
         if int_res and int_res.get("excluded"):
-            st.dataframe(int_res["summary_df"], hide_index=True)
+            report_dataframe("Thẩm định nội", "Sai số dự đoán khi thẩm định nội", int_res["summary_df"], hide_index=True)
         st.info("ℹ️ Chưa có đủ dữ liệu công thức đường uống để thẩm định nội. Vui lòng kiểm tra lại dữ liệu và mô hình ở Phân hệ 2 & 4.")
         return
     by_form = int_res["by_formulation"]
@@ -565,7 +568,8 @@ def _render_internal_results() -> None:
             button_label=r"ℹ️ Chú thích tiêu đề cột & $\%PE$",
             key="pop_tab5_int_sum",
         )
-    st.dataframe(
+    report_dataframe(
+        "Thẩm định nội", "Sai số dự đoán khi thẩm định nội",
         int_res["summary_df"],
         column_config=get_column_config(int_res["summary_df"].columns),
         width="stretch",
@@ -650,7 +654,7 @@ def _render_internal_results() -> None:
         range=[0, max_rin_51 * 1.18],
     )
     style_plotly_figure(fig_int, height=430, legend_y=-0.24, bottom_margin=88)
-    st.plotly_chart(fig_int, width="stretch")
+    report_plot("Thẩm định nội", "Hồ sơ quan sát và dự đoán khi thẩm định nội", fig_int, width="stretch")
 
     with st.expander("🔍 Xem bảng tính chi tiết từng bước: Chuỗi Tích chập Dự đoán Nồng độ In Vivo (Thẩm định Nội - Hộp trắng Toán học)"):
         render_tab5_whitebox_contextual_guide("internal")
@@ -666,7 +670,8 @@ def _render_internal_results() -> None:
             help="Chọn công thức nội kiểm để soi bảng tính tích chập từng bước.",
         )
         render_table_glossary_popover(by_form[sel_wb_int]["step_df"].columns, key_prefix="tab5_int_step")
-        st.dataframe(
+        report_dataframe(
+            "Thẩm định nội", f"Tính tích chập theo từng mốc ({sel_wb_int})",
             by_form[sel_wb_int]["step_df"],
             column_config=get_column_config(by_form[sel_wb_int]["step_df"].columns),
             width="stretch",

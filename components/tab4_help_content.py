@@ -68,7 +68,7 @@ TAB4_INPUT_PARAMETERS_HELP: Dict[str, Dict[str, str]] = {
         ),
         "role_in_code": (
             "Lọc cặp `deconv_by_form` và `diss_models_by_form` trong `compute_all_ivivc_levels()`, "
-            "đồng thời ghi nhận `calibration_range = (calibration.min(), calibration.max())` vào `locked_ivivc_model`."
+            "đồng thời ghi nhận `calibration_range = (0.0, calibration.max())` (neo tại gốc vật lý 0%) vào `locked_ivivc_model`."
         ),
         "impact_when_changed": (
             "Loại bớt một công thức khỏi danh sách (ví dụ giữ lại công thức Test làm thẩm định ngoại bộ cho Phân hệ 5) "

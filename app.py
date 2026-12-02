@@ -39,7 +39,8 @@ from core.state_manager import (
 from core.unit_converter import DOSE_TO_MG, CONC_TO_MG_PER_L, TIME_TO_HOURS, get_unit_conversion_info
 from core.consistency import render_consistency_status, stale_groups, fingerprint, input_signature
 from components.help_pane import render_help_pane
-from components.report_exporter import generate_html_report, generate_excel_report_bytes, generate_word_report_bytes
+from components.report_content import capture_report_views, current_report_views
+from components.report_exporter import generate_excel_report_bytes, generate_pdf_report_bytes, generate_word_report_bytes
 from tabs.tab1_iv_reference import render_tab1
 from tabs.tab2_oral_deconv import render_tab2
 from tabs.tab3_dissolution import render_tab3
@@ -435,23 +436,10 @@ st.session_state["active_tab"] = selected_tab
 
 
 def _render_active_tab_content(tab_label: str) -> None:
-    from core.state_manager import CALCULATED_STAGE_KEYS
-    before = {k: id(st.session_state.get(k)) for k in CALCULATED_STAGE_KEYS}
-    if tab_label == TAB_NAMES[0]:
-        render_tab1()
-    elif tab_label == TAB_NAMES[1]:
-        render_tab2()
-    elif tab_label == TAB_NAMES[2]:
-        render_tab3()
-    elif tab_label == TAB_NAMES[3]:
-        render_tab4()
-    elif tab_label == TAB_NAMES[4]:
-        render_tab5()
-    elif tab_label == TAB_NAMES[5]:
-        render_tab6()
-    else:
-        render_tab7()
-    # Controls inside tab render directly.
+    renderers = (render_tab1, render_tab2, render_tab3, render_tab4, render_tab5, render_tab6, render_tab7)
+    index = TAB_NAMES.index(tab_label)
+    with capture_report_views(index + 1):
+        renderers[index]()
 
 
 # --- BỐ CỤC MÀN HÌNH (MAIN WORKSPACE 68% + RIGHT PANE 32%) ---
@@ -493,15 +481,19 @@ def _render_export_controls(slot, formats, namespace, default_format=None):
             'inputs': {k: st.session_state.get(k) for k in EXPORTABLE_KEYS},
             'versions': st.session_state.get('_calculation_versions', {}),
             'models': {g: input_signature(g) for g in ('oral', 'ivivc', 'single', 'spec')},
+            'report_views': {k: view['revision'] for k, view in current_report_views().items()},
             'format': selected,
         })
         generator, filename, mime = formats[selected]
         if st.button('📦 Chuẩn bị tệp để tải', key=f'prepare_export_{namespace}', disabled=blocked, width='stretch', help="Biên dịch toàn bộ số liệu và đồ họa của các phân hệ đã tính thành tệp hoàn chỉnh."):
             with st.spinner('Đang tạo tệp theo dữ liệu hiện tại...'):
-                payload = generator()
-                if isinstance(payload, str):
-                    payload = payload.encode('utf-8')
-                st.session_state[f'_export_{namespace}'] = (signature, payload)
+                try:
+                    payload = generator()
+                    if isinstance(payload, str):
+                        payload = payload.encode('utf-8')
+                    st.session_state[f'_export_{namespace}'] = (signature, payload)
+                except Exception as exc:
+                    st.error(f'Không thể tạo tệp. {exc}')
         prepared = st.session_state.get(f'_export_{namespace}')
         if prepared and prepared[0] == signature and not blocked:
             st.download_button('⬇️ Tải tệp đã chuẩn bị', data=prepared[1], file_name=filename,
@@ -509,7 +501,7 @@ def _render_export_controls(slot, formats, namespace, default_format=None):
         elif prepared:
             st.caption('Dữ liệu đã thay đổi. Nhấn Chuẩn bị tệp để tạo bản cập nhật.')
         if namespace == 'report':
-            st.caption('Báo cáo chứa các phân hệ đã tính. Mở và tính các phân hệ còn lại nếu cần báo cáo đầy đủ 1–7.')
+            st.caption('Word và PDF dùng bảng, hình theo lần hiển thị gần nhất của mỗi phân hệ. Mở phân hệ để cập nhật nội dung và bộ lọc trước khi xuất.')
 
 
 _render_export_controls(project_export_slot, {
@@ -518,5 +510,6 @@ _render_export_controls(project_export_slot, {
 }, 'project', default_format='Gói dự án ZIP')
 _render_export_controls(report_export_slot, {
     'MS Word (.docx)': (generate_word_report_bytes, 'Bao_Cao_Khoa_Hoc_PK_BE_IVIVC.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'),
+    'PDF (.pdf)': (generate_pdf_report_bytes, 'Bao_Cao_Khoa_Hoc_PK_BE_IVIVC.pdf', 'application/pdf'),
     'Excel (.xlsx)': (generate_excel_report_bytes, 'Ket_Qua_Nghien_Cuu_PK_BE_IVIVC.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'),
 }, 'report')

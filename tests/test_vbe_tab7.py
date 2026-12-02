@@ -6,6 +6,7 @@ Covers all numerical, statistical, regulatory, and end-to-end integration requir
 import inspect
 import os
 import sys
+from pathlib import Path
 import numpy as np
 import pandas as pd
 
@@ -576,7 +577,7 @@ def test_all_six_dissolution_models_fitting_evaluation_and_cv_stochastic_simulat
 
 def test_streamlit_apptest_tab6_and_tab7_render_cleanly():
     from streamlit.testing.v1 import AppTest
-    at = AppTest.from_file("app.py", default_timeout=60)
+    at = AppTest.from_file(Path(__file__).resolve().parents[1] / "app.py", default_timeout=60)
     at.run()
     assert not at.exception
 
@@ -589,6 +590,18 @@ def test_streamlit_apptest_tab6_and_tab7_render_cleanly():
     assert not at.exception
     assert at.session_state["vbe_stage"] is not None
     assert at.session_state["vbe_stage"]["is_ready"] is True
+
+
+def test_resolve_vbe_time_unit_handles_all_variants():
+    from tabs.tab7_virtual_be import _resolve_vbe_time_unit
+
+    for label in ("Phút (min — Tự động quy đổi sang giờ)", "min", "Minutes", "phút"):
+        assert _resolve_vbe_time_unit(label) == "min"
+    for label in ("Giờ (h)", "h (Giờ)", "h", None, ""):
+        assert _resolve_vbe_time_unit(label) == "h"
+
+    tab7_source = (Path(__file__).resolve().parents[1] / "tabs" / "tab7_virtual_be.py").read_text(encoding="utf-8")
+    assert "Exploratory VBE only" not in tab7_source
 
 
 if __name__ == "__main__":

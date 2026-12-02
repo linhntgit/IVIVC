@@ -4,6 +4,8 @@ Mô phỏng Chế độ Đa liều theo Nguyên lý Chồng chất (Principle of
 và Thiết lập Biên Tiêu chuẩn Kiểm nghiệm Hòa tan (Dissolution Specification Limits).
 """
 
+from typing import Any, Dict
+
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
@@ -11,6 +13,7 @@ from plotly.subplots import make_subplots
 import streamlit as st
 from core.consistency import calculation
 
+from components.report_content import report_dataframe, report_plot
 from components.math_display import format_help_markdown
 from components.persistent_data_editor import render_persistent_editor
 from components.plot_utils import style_plotly_figure
@@ -245,6 +248,39 @@ def _compute_tab6_safe_space() -> None:
     except (ValueError, TypeError, KeyError) as exc:
         st.session_state["tab6_spec_error"] = str(exc)
         st.session_state["tab6_safe_space_stage"] = None
+
+
+def build_auto_spec_limits_df(
+    ref_model: Dict[str, Any],
+    t_values: np.ndarray,
+    delta_pct: float,
+) -> pd.DataFrame:
+    """Tạo bảng biên tiêu chuẩn hòa tan (±Δ%) có chặn [0, 100]% và đơn điệu tích lũy."""
+    t_arr = np.asarray([] if t_values is None else t_values, dtype=float).ravel()
+    t_v = np.unique(t_arr[np.isfinite(t_arr) & (t_arr >= 0.0)])
+    if len(t_v) < 2:
+        t_v = np.array([0.0, 0.5, 1.0, 2.0, 3.0, 4.0, 6.0, 8.0, 10.0, 12.0, 16.0, 20.0, 24.0])
+
+    f_targ = np.clip(evaluate_dissolution_model(ref_model, t_v), 0.0, 100.0)
+    f_targ[t_v <= 0.0] = 0.0
+    f_targ = np.maximum.accumulate(f_targ)
+
+    f_low = np.clip(f_targ - float(delta_pct), 0.0, 100.0)
+    f_low[t_v <= 0.0] = 0.0
+    f_low = np.minimum(np.maximum.accumulate(f_low), f_targ)
+
+    f_up = np.clip(f_targ + float(delta_pct), 0.0, 100.0)
+    f_up[t_v <= 0.0] = 0.0
+    f_up = np.maximum(np.maximum.accumulate(f_up), f_targ)
+
+    return pd.DataFrame(
+        {
+            "Thời gian (h)": np.round(t_v, 2),
+            "Giới hạn Dưới (%)": np.round(f_low, 2),
+            "Hòa tan Đích (%)": np.round(f_targ, 2),
+            "Giới hạn Trên (%)": np.round(f_up, 2),
+        }
+    )
 
 
 def render_tab6() -> None:
@@ -498,11 +534,12 @@ def render_tab6() -> None:
                 fig_sd.update_xaxes(title_text="Thời gian t<sub>vivo</sub> (h)", row=1, col=2)
                 fig_sd.update_yaxes(title_text="C<sub>plasma</sub> dự đoán (mg/L)", row=1, col=2)
                 style_plotly_figure(fig_sd, height=400, legend_y=-0.22, bottom_margin=78)
-                st.plotly_chart(fig_sd, width="stretch")
+                report_plot("Dự đoán đơn liều", "Nồng độ dự đoán sau một liều", fig_sd, width="stretch")
 
             st.markdown("**📊 Bảng Tổng hợp Thông số Dược động học Dự đoán Đơn liều:**")
             render_table_glossary_popover(sd["pk_summary_df"].columns, key_prefix="tab6_sd_summary")
-            st.dataframe(
+            report_dataframe(
+                "Dự đoán đơn liều", "Thông số dược động học đơn liều",
                 sd["pk_summary_df"],
                 column_config=get_column_config(sd["pk_summary_df"].columns),
                 width="stretch",
@@ -512,7 +549,8 @@ def render_tab6() -> None:
             with st.expander("🔍 Xem Bảng Chi tiết Từng Thời điểm Tích chập Dự đoán (White-Box Convolution Table)", expanded=False):
                 render_table_glossary_popover(pred_t["step_df"].columns, key_prefix="tab6_sd_step")
                 render_tab6_whitebox_guide()
-                st.dataframe(
+                report_dataframe(
+                    "Dự đoán đơn liều", "Tính tích chập đơn liều theo từng mốc",
                     pred_t["step_df"],
                     column_config=get_column_config(pred_t["step_df"].columns),
                     width="stretch",
@@ -601,7 +639,8 @@ def render_tab6() -> None:
                 st.markdown("**📊 Thông số khoảng liều cuối**")
                 st.caption(md.get("interval_status", "Chưa xác nhận hội tụ"))
                 render_table_glossary_popover(md["ss_table"].columns, key_prefix="tab6_md_ss")
-                st.dataframe(
+                report_dataframe(
+                    "Dự đoán đa liều", "Thông số dược động học khoảng liều cuối",
                     md["ss_table"],
                     column_config=get_column_config(md["ss_table"].columns),
                     width="stretch",
@@ -644,7 +683,7 @@ def render_tab6() -> None:
                 fig_md.update_xaxes(title_text="Thời gian điều trị đa liều (h)")
                 fig_md.update_yaxes(title_text="Nồng độ huyết tương C<sub>multi</sub>(t) (mg/L)")
                 style_plotly_figure(fig_md, height=390, legend_y=-0.22, bottom_margin=72)
-                st.plotly_chart(fig_md, width="stretch")
+                report_plot("Dự đoán đa liều", "Nồng độ dự đoán sau nhiều liều", fig_md, width="stretch")
 
     # --- CHỨC NĂNG 6.3: THIẾT LẬP BIÊN TIÊU CHUẨN HÒA TAN ---
     with sub3:
@@ -703,19 +742,7 @@ def render_tab6() -> None:
                         t_v = df_sp_curr.dropna().iloc[:, 0].to_numpy(dtype=float)
                     else:
                         t_v = np.array([0.0, 0.5, 1.0, 2.0, 3.0, 4.0, 6.0, 8.0, 10.0, 12.0, 16.0, 20.0, 24.0])
-                    f_targ = evaluate_dissolution_model(ref_m, t_v)
-                    f_low = np.clip(f_targ - delta_pct, 0.0, 100.0)
-                    f_low[t_v <= 0] = 0.0
-                    f_up = np.clip(f_targ + delta_pct, 0.0, 100.0)
-                    f_up[t_v <= 0] = 0.0
-                    st.session_state["df_spec_limits"] = pd.DataFrame(
-                        {
-                            "Thời gian (h)": np.round(t_v, 2),
-                            "Giới hạn Dưới (%)": np.round(f_low, 2),
-                            "Hòa tan Đích (%)": np.round(f_targ, 2),
-                            "Giới hạn Trên (%)": np.round(f_up, 2),
-                        }
-                    )
+                    st.session_state["df_spec_limits"] = build_auto_spec_limits_df(ref_m, t_v, delta_pct)
                     bump_editor_version("editor_tab6_spec_limits")
                     _compute_tab6_safe_space()
                     st.rerun()
@@ -825,7 +852,7 @@ def render_tab6() -> None:
                 fig_ss.update_xaxes(title_text="Thời gian t<sub>vivo</sub> (h)", row=1, col=2)
                 fig_ss.update_yaxes(title_text="C<sub>plasma</sub> dự đoán (mg/L)", row=1, col=2)
                 style_plotly_figure(fig_ss, height=390, legend_y=-0.22, bottom_margin=78)
-                st.plotly_chart(fig_ss, width="stretch")
+                report_plot("Biên hòa tan", "Biên hòa tan và nồng độ dự đoán tương ứng", fig_ss, width="stretch")
 
             st.caption("Chênh lệch (%) = 100 × |biên trên − biên dưới| / giá trị đích. "
                        "Mẫu số là quy ước của ứng dụng. [FDA IVIVC, mục V.B.2.a]"
@@ -852,7 +879,8 @@ def render_tab6() -> None:
                 )
 
             render_table_glossary_popover(ss_res["spec_summary_df"].columns, key_prefix="tab6_ss_summary")
-            st.dataframe(
+            report_dataframe(
+                "Biên hòa tan", "Thông số dược động học và sai khác tại các biên hòa tan",
                 ss_res["spec_summary_df"],
                 column_config=get_column_config(ss_res["spec_summary_df"].columns),
                 width="stretch",

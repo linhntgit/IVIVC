@@ -17,6 +17,7 @@ from plotly.subplots import make_subplots
 import streamlit as st
 from core.consistency import calculation
 
+from components.report_content import report_dataframe, report_plot
 from components.math_display import (
     format_canvas_column_label,
     format_html_math_symbols,
@@ -154,9 +155,14 @@ def compute_all_ivivc_levels() -> None:
         "level_d": level_d_res,
     }
 
-    calibration = level_a_res["level_a_df"].get("% Hòa tan In Vitro (%F_diss)", pd.Series(dtype=float))
+    calibration = level_a_res["level_a_df"].get("% Hòa tan In Vitro (%F_diss)", pd.Series(dtype=float)).dropna()
+    calibration_range = (
+        (min(0.0, float(calibration.min())), float(calibration.max()))
+        if not calibration.empty
+        else (np.nan, np.nan)
+    )
     st.session_state["locked_ivivc_model"] = {
-        "calibration_range": (calibration.min(), calibration.max()),
+        "calibration_range": calibration_range,
         "selected_formulations": effective_requested_forms,
         "calibration_forms": list(deconv_by_form),
         "n_calibration_formulations": len(deconv_by_form),
@@ -689,7 +695,7 @@ def render_tab4() -> None:
         fig_h = 500 if show_all_la_curves else 430
         fig_bm = 125 if show_all_la_curves else 85
         style_plotly_figure(fig_a, height=fig_h, legend_y=-0.24, bottom_margin=fig_bm)
-        st.plotly_chart(fig_a, width="stretch")
+        report_plot("Tương quan mức A", "Đồ thị Levy và tương quan điểm - điểm", fig_a, width="stretch")
 
         la_hdr1, la_hdr2 = st.columns([0.72, 0.28], vertical_alignment="bottom")
         with la_hdr1:
@@ -701,7 +707,8 @@ def render_tab4() -> None:
                 button_label="ℹ️ Chú thích chỉ số Level A",
                 key="pop_tab4_la_models",
             )
-        st.dataframe(
+        report_dataframe(
+            "Tương quan mức A", "So sánh các mô hình tương quan mức A",
             la_models_df,
             column_config=get_column_config(la_models_df.columns),
             width="stretch",
@@ -720,7 +727,8 @@ def render_tab4() -> None:
                     button_label="ℹ️ Chú thích cột",
                     key="pop_tab4_levy_df",
                 )
-            st.dataframe(
+            report_dataframe(
+                "Tương quan mức A", "Dữ liệu đồng bộ thời gian Levy",
                 levy_df,
                 column_config=get_column_config(levy_df.columns),
                 width="stretch",
@@ -738,7 +746,8 @@ def render_tab4() -> None:
                     button_label="ℹ️ Chú thích cột",
                     key="pop_tab4_level_a_df",
                 )
-            st.dataframe(
+            report_dataframe(
+                "Tương quan mức A", "Dữ liệu tương quan điểm - điểm",
                 level_a_df,
                 column_config=get_column_config(level_a_df.columns),
                 width="stretch",
@@ -780,7 +789,8 @@ def render_tab4() -> None:
                         button_label="ℹ️ Chú thích chỉ số",
                         key="pop_tab4_df_b",
                     )
-                st.dataframe(
+                report_dataframe(
+                    "Tương quan mức B", "Thông số thời gian trung bình",
                     df_b,
                     column_config=get_column_config(df_b.columns),
                     width="stretch",
@@ -818,7 +828,8 @@ def render_tab4() -> None:
                         button_label="ℹ️ Chú thích chỉ số",
                         key="pop_tab4_df_b",
                     )
-                st.dataframe(
+                report_dataframe(
+                    "Tương quan mức B", "Thông số thời gian trung bình",
                     df_b,
                     column_config=get_column_config(df_b.columns),
                     width="stretch",
@@ -878,11 +889,11 @@ def render_tab4() -> None:
                 fig_b.update_xaxes(title_text="Thời gian Hòa tan Trung bình MDT<sub>vitro</sub> (h)")
                 fig_b.update_yaxes(title_text="Thời gian Lưu / Hấp thu Trung bình In Vivo (h)")
                 style_plotly_figure(fig_b, height=390, legend_y=-0.22, bottom_margin=75)
-                st.plotly_chart(fig_b, width="stretch")
+                report_plot("Tương quan mức B", "Đồ thị tương quan thời gian trung bình", fig_b, width="stretch")
 
             st.markdown(r"##### 🏆 Bảng So sánh các Dạng Phương trình Tương quan Mức B ($MRT_{\text{oral}}$ theo $MDT_{\text{vitro}}$)")
             if not lb["models_mrt_df"].empty:
-                st.dataframe(lb["models_mrt_df"], width="stretch", hide_index=True)
+                report_dataframe("Tương quan mức B", "So sánh các mô hình tương quan mức B", lb["models_mrt_df"], width="stretch", hide_index=True)
 
     # --- SUB-TAB 3: SINGLE & MULTIPLE LEVEL C ---
     with sub_c:
@@ -988,7 +999,8 @@ def render_tab4() -> None:
                         button_label="ℹ️ Chú thích cột",
                         key="pop_tab4_lc_single",
                     )
-                st.dataframe(
+                report_dataframe(
+                    "Tương quan mức C", "Dữ liệu tương quan mức C đơn",
                     lc["df_single"],
                     column_config=get_column_config(lc["df_single"].columns),
                     width="stretch",
@@ -1007,7 +1019,8 @@ def render_tab4() -> None:
                         button_label="ℹ️ Chú thích cột",
                         key="pop_tab4_lc_single",
                     )
-                st.dataframe(
+                report_dataframe(
+                    "Tương quan mức C", "Dữ liệu tương quan mức C đơn",
                     lc["df_single"],
                     column_config=get_column_config(lc["df_single"].columns),
                     width="stretch",
@@ -1097,10 +1110,11 @@ def render_tab4() -> None:
                 fig_lc.update_xaxes(title_text="% Hòa tan tại từng mốc (%)", row=1, col=2)
                 fig_lc.update_yaxes(title_text="C<sub>max</sub> (mg/L)", row=1, col=2)
                 style_plotly_figure(fig_lc, height=390, legend_y=-0.24, bottom_margin=82)
-                st.plotly_chart(fig_lc, width="stretch")
+                report_plot("Tương quan mức C", "Đồ thị tương quan mức C", fig_lc, width="stretch")
 
             st.markdown(f"##### 🏆 Bảng So sánh các Dạng Phương trình Tương quan Mức C Đơn điểm ({format_katex_math_symbols(sel_pk)} tại $t = {t_single:g}$ h)")
-            st.dataframe(
+            report_dataframe(
+                "Tương quan mức C", "So sánh các mô hình tương quan mức C đơn",
                 lc["single_models_df"],
                 column_config=get_column_config(lc["single_models_df"].columns),
                 width="stretch",
@@ -1108,7 +1122,8 @@ def render_tab4() -> None:
             )
 
             st.markdown(f"**2. Ma trận Tương quan Mức C Đa điểm (Multiple Level C Matrix — Dạng phương trình: {lc['selected_level_c_model'].split('(')[0].strip()}):**")
-            st.dataframe(
+            report_dataframe(
+                "Tương quan mức C", "Ma trận dữ liệu tương quan mức C đa điểm",
                 lc["df_multi_matrix"],
                 column_config=get_column_config(lc["df_multi_matrix"].columns),
                 width="stretch",
@@ -1164,7 +1179,8 @@ def render_tab4() -> None:
                         button_label="ℹ️ Chú thích cột",
                         key="pop_tab4_df_d",
                     )
-                st.dataframe(
+                report_dataframe(
+                    "Tương quan mức D", "Xếp hạng các công thức",
                     df_d,
                     column_config=get_column_config(df_d.columns),
                     width="stretch",
@@ -1183,7 +1199,8 @@ def render_tab4() -> None:
                         button_label="ℹ️ Chú thích cột",
                         key="pop_tab4_df_d",
                     )
-                st.dataframe(
+                report_dataframe(
+                    "Tương quan mức D", "Xếp hạng các công thức",
                     df_d,
                     column_config=get_column_config(df_d.columns),
                     width="stretch",
@@ -1219,4 +1236,4 @@ def render_tab4() -> None:
                 fig_d.update_yaxes(title_text=f"{diss_col_d}", secondary_y=False)
                 fig_d.update_yaxes(title_text="C<sub>max</sub> In Vivo (mg/L)", secondary_y=True)
                 style_plotly_figure(fig_d, height=360, legend_y=-0.22, bottom_margin=72)
-                st.plotly_chart(fig_d, width="stretch")
+                report_plot("Tương quan mức D", "Đồ thị xếp hạng các công thức", fig_d, width="stretch")

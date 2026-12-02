@@ -800,7 +800,16 @@ def evaluate_safe_space_specifications(
     ratio_u_t_auc = (auc_u / auc_t) * 100.0
 
     domain = locked_ivivc.get("calibration_range")
-    in_domain = domain is not None and profiles.min() >= domain[0] and profiles.max() <= domain[1]
+    origin_rows = (t_vit <= 0.0) & np.all(profiles == 0.0, axis=1)
+    eval_profiles = profiles[~origin_rows] if np.any(~origin_rows) else profiles
+    in_domain = (
+        domain is not None
+        and len(domain) == 2
+        and np.isfinite(domain[0])
+        and np.isfinite(domain[1])
+        and float(eval_profiles.min()) >= float(domain[0])
+        and float(eval_profiles.max()) <= float(domain[1])
+    )
     evaluable = bool(validated and in_domain)
     fda_pass = evaluable and (diff_cmax_pct <= 20.0) and (diff_auc_pct <= 20.0)
 

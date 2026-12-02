@@ -23,6 +23,7 @@ from core.be_planning import plan_be_sample_size
 from core.be_rules import BE_MODES, allocation_weights, get_design_sequences, normalize_be_mode, primary_be_endpoints
 from core.input_validation import parse_number
 
+from components.report_content import report_dataframe, report_plot
 from components.persistent_data_editor import read_uploaded_file_raw, render_persistent_editor, validate_and_parse_uploaded_file
 from components.plot_utils import style_plotly_figure
 from components.table_glossary import get_column_config, render_table_glossary_popover
@@ -78,6 +79,12 @@ PLANNING_FIELDS = {
     "vbe_planning_cv_t_pct": ("ui_vbe_planning_cv_t", 20.),
     "vbe_planning_separate_cv": ("ui_vbe_planning_separate_cv", False),
 }
+
+
+def _resolve_vbe_time_unit(unit_label: Any) -> str:
+    """Chuẩn hóa nhãn đơn vị thời gian hòa tan ở Phân hệ 7 sang 'min' hoặc 'h'."""
+    norm = str(unit_label or "").strip().lower()
+    return "min" if ("phút" in norm or "min" in norm) else "h"
 
 
 def _parse_pk_sampling_times(text):
@@ -283,7 +290,7 @@ def _render_power_planner():
                          f"{estimate:.2f}%" if np.isfinite(estimate) else "—", str(recommended or "—")])
         else:
             rows.append([ep, (result['reason'] if result else "Chọn chỉ tiêu để nhập giả định"), "—", "—", "—", "—"])
-    st.dataframe(pd.DataFrame(rows, columns=["Chỉ tiêu chính", "Tiêu chí", "GMR", "CV R / T", "Power", "N tuyển"]),
+    report_dataframe("Thiết kế nghiên cứu", "Các kịch bản cỡ mẫu và lực thống kê", pd.DataFrame(rows, columns=["Chỉ tiêu chính", "Tiêu chí", "GMR", "CV R / T", "Power", "N tuyển"]),
                  hide_index=True, width='stretch')
     rec_n = plan.get('recommended_recruits')
     scope = active
@@ -330,7 +337,7 @@ def run_full_vbe_pipeline(show_progress: bool = False) -> None:
     df_indiv = st.session_state.get("df_vbe_indiv_units", None)
     val_res = validate_and_prepare_vbe_dissolution(
         df_input=st.session_state["df_vbe_diss"],
-        time_unit="min" if "phút" in str(t_unit).lower() or "min" in str(t_unit).lower() else "h",
+        time_unit=_resolve_vbe_time_unit(t_unit),
         df_individual_units=df_indiv,
     )
 
@@ -569,8 +576,10 @@ def render_tab7() -> None:
                     "Các thống kê BE và xác suất thành công $P(\\text{BE})$ chỉ mang tính mô phỏng thăm dò, không thay thế kết luận pháp quy."
                 )
             else:
-                st.warning("Exploratory VBE only: internal IVIVC validation is not established. "
-                           "The BE statistics and $P(\\text{BE})$ are simulations, not validated regulatory conclusions.")
+                st.warning(
+                    "⚠️ **VBE Thăm dò (Chưa đạt Thẩm định nội IVIVC):** Mô hình IVIVC Mức A chưa đạt tiêu chuẩn thẩm định nội theo FDA (1997). "
+                    "Các thống kê BE và xác suất thành công $P(\\text{BE})$ chỉ mang tính mô phỏng thăm dò, không thay thế kết luận pháp quy."
+                )
     elif vbe.get("step5_applicability", {}).get("errors"):
         for issue in vbe["step5_applicability"]["errors"]:
             st.error(issue)
@@ -616,7 +625,7 @@ def render_tab7() -> None:
         with s1_c1:
             t_units = ["Giờ (h)", "Phút (min — Tự động quy đổi sang giờ)"]
             cur_tu = st.session_state.get("vbe_diss_time_unit", t_units[0])
-            tu_idx = t_units.index(cur_tu) if cur_tu in t_units else 0
+            tu_idx = 1 if _resolve_vbe_time_unit(cur_tu) == "min" else 0
             sel_tu = st.selectbox("Đơn vị Thời gian Hòa tan:", options=t_units, index=tu_idx, key="ui_vbe_diss_tu")
             st.session_state["vbe_diss_time_unit"] = sel_tu
         with s1_c2:
@@ -682,7 +691,10 @@ def render_tab7() -> None:
                                 target_cols=target_c,
                                 min_rows=3,
                             )
-                            verified = validate_and_prepare_vbe_dissolution(df_up)
+                            verified = validate_and_prepare_vbe_dissolution(
+                                df_up,
+                                time_unit=_resolve_vbe_time_unit(sel_tu),
+                            )
                             if not verified['is_valid']:
                                 raise ValueError(' '.join(verified['errors']))
                             st.session_state["df_vbe_diss"] = df_up
@@ -747,7 +759,7 @@ def render_tab7() -> None:
 
         val_res = validate_and_prepare_vbe_dissolution(
             df_input=st.session_state["df_vbe_diss"],
-            time_unit="min" if "phút" in str(sel_tu).lower() else "h",
+            time_unit=_resolve_vbe_time_unit(sel_tu),
             df_individual_units=st.session_state.get("df_vbe_indiv_units", None),
         )
         for err_msg in val_res["errors"]:
@@ -793,7 +805,7 @@ def render_tab7() -> None:
                 fig_s1.update_xaxes(title_text="Thời gian Hòa tan Quy đổi (h)")
                 fig_s1.update_yaxes(title_text="% Hòa tan Thực nghiệm (%)", range=[0, 108])
                 style_plotly_figure(fig_s1, height=380, legend_y=-0.22, bottom_margin=75)
-                st.plotly_chart(fig_s1, width="stretch")
+                report_plot("Hồ sơ hòa tan R và T", "Hồ sơ hòa tan và thanh sai số của R và T", fig_s1, width="stretch")
 
         st.divider()
 
@@ -872,7 +884,8 @@ def render_tab7() -> None:
             with tb_l:
                 st.markdown("**1. Bảng Kiểm tra Các Tiêu chí Pháp quy (FDA / EMA Criteria Checklist):**")
                 render_table_glossary_popover(f1f2["criteria_df"].columns, key_prefix="tab7_f1f2_crit")
-                st.dataframe(
+                report_dataframe(
+                    "So sánh hòa tan", "Điều kiện đánh giá hệ số f2",
                     f1f2["criteria_df"],
                     column_config=get_column_config(f1f2["criteria_df"].columns),
                     width="stretch",
@@ -891,7 +904,8 @@ def render_tab7() -> None:
                     "Được chọn tính f1/f2",
                 ]
                 render_table_glossary_popover(f1f2_sub_cols, key_prefix="tab7_f1f2_comp")
-                st.dataframe(
+                report_dataframe(
+                    "So sánh hòa tan", "Dữ liệu so sánh hòa tan R và T",
                     f1f2["comparison_df"][f1f2_sub_cols],
                     column_config=get_column_config(f1f2_sub_cols),
                     width="stretch",
@@ -982,7 +996,8 @@ def render_tab7() -> None:
 
             st.markdown(r"**🏆 Bảng Tổng hợp Tham số & Chẩn đoán Độ phù hợp 6 Mô hình Hòa tan ($RMSE$, $R^2$, $AIC$, $AIC_c$, $BIC$):**")
             render_table_glossary_popover(fit_res["diagnostics_df"].columns, key_prefix="tab7_fit_diag")
-            st.dataframe(
+            report_dataframe(
+                "Mô hình động học hòa tan", "Chẩn đoán khớp mô hình cho R và T",
                 fit_res["diagnostics_df"],
                 column_config=get_column_config(fit_res["diagnostics_df"].columns),
                 width="stretch",
@@ -1093,7 +1108,7 @@ def render_tab7() -> None:
             fig_fit.update_xaxes(title_text="Thời gian (h)", row=1, col=3)
             fig_fit.update_yaxes(title_text="Phần dư có trọng số (WRES)", row=1, col=3)
             style_plotly_figure(fig_fit, height=400, legend_y=-0.24, bottom_margin=85)
-            st.plotly_chart(fig_fit, width="stretch")
+            report_plot("Mô hình động học hòa tan", "Hồ sơ hòa tan quan sát và khớp mô hình cho R và T", fig_fit, width="stretch")
 
     # ==========================================================================
     # BƯỚC 2: THIẾT KẾ NGHIÊN CỨU TƯƠNG ĐƯƠNG SINH HỌC ẢO (VIRTUAL BE DESIGN)
@@ -1226,7 +1241,8 @@ def render_tab7() -> None:
                 f"Khi chạy nhiều Trial ($N_{{\\text{{trials}}}} > 1$), mỗi Trial được khởi tạo một sơ đồ phân bổ ngẫu nhiên độc lập."
             )
         render_table_glossary_popover(sched_df.columns, key_prefix="tab7_sched_summary")
-        st.dataframe(
+        report_dataframe(
+            "Thiết kế nghiên cứu", "Lịch phân bổ trình tự, giai đoạn và điều trị",
             sched_df,
             column_config=get_column_config(sched_df.columns, overrides={
                 "Subject": st.column_config.TextColumn("Mã Đối tượng (Subject)", help="Mã định danh cá thể duy nhất"),
@@ -1504,7 +1520,7 @@ def render_tab7() -> None:
             fig_sim.update_xaxes(title_text="Thời gian Lấy mẫu (h)", row=1, col=3)
             fig_sim.update_yaxes(title_text="Nồng độ C<sub>plasma</sub> Cá thể (mg/L)", row=1, col=3)
             style_plotly_figure(fig_sim, height=410, legend_y=-0.24, bottom_margin=85)
-            st.plotly_chart(fig_sim, width="stretch")
+            report_plot("Mô phỏng nồng độ", "Hòa tan cá thể và hồ sơ nồng độ mô phỏng", fig_sim, width="stretch")
 
             st.markdown("**📋 Bảng Dữ liệu Nồng độ Huyết tương Mô phỏng Định dạng Chuẩn (Hỗ trợ lọc riêng Trial 1 hoặc Gộp các Trial đã lưu):**")
             if not cp_df.empty:
@@ -1558,7 +1574,8 @@ def render_tab7() -> None:
                     f"**{cp_scope_badge}** — Bảng đang hiển thị **{len(display_cp):,}** dòng nồng độ máu ({len(display_cp['Subject'].unique())} người tình nguyện, {len(display_cp['Period'].unique())} giai đoạn, {len(display_cp['Time'].unique())} mốc thời gian)."
                 )
                 render_table_glossary_popover(display_cp.columns, key_prefix="tab7_cp_summary")
-                st.dataframe(
+                report_dataframe(
+                    "Mô phỏng nồng độ", f"Nồng độ huyết tương mô phỏng ({sel_tr_filt}, {sel_sub_filt})",
                     display_cp,
                     column_config=get_column_config(display_cp.columns, overrides={
                         "Trial": st.column_config.NumberColumn("Thử nghiệm", format="%d", help="Số thứ tự thử nghiệm ảo"),
@@ -1679,14 +1696,15 @@ def render_tab7() -> None:
             fig_nca.update_yaxes(title_text="AUC<sub>0-t</sub> (mg·h/L)", row=1, col=2)
             fig_nca.update_yaxes(title_text="AUC<sub>0-∞</sub> (mg·h/L)", row=1, col=3)
             style_plotly_figure(fig_nca, height=370, legend_y=-0.20, bottom_margin=65)
-            st.plotly_chart(fig_nca, width="stretch")
+            report_plot("Phân tích dược động học cá thể", "Phân bố thông số dược động học cá thể", fig_nca, width="stretch")
 
             st.markdown(
                 f"**📋 {'[KẾT QUẢ CỦA TRIAL 1]' if is_nca_trial1_only else f'[KẾT QUẢ CHẠY NHIỀU TRIAL — {n_trials_nca} TRIALS]'} "
                 f"Bảng Thông số Dược động học Không ngăn Cá thể ({nca_scope_tag} — {len(nca_view_df)} hồ sơ):**"
             )
             render_table_glossary_popover(nca_view_df.columns, key_prefix="tab7_nca_summary")
-            st.dataframe(
+            report_dataframe(
+                "Phân tích dược động học cá thể", "Thông số dược động học cá thể",
                 nca_view_df,
                 column_config=get_column_config(nca_view_df.columns),
                 width="stretch",
@@ -1855,13 +1873,14 @@ def render_tab7() -> None:
                         fig_be.update_xaxes(title_text=f"GMR & 90% CI — {ep_html} (%)", row=1, col=c_idx)
 
                 style_plotly_figure(fig_be, height=390, legend_y=-0.22, bottom_margin=75)
-                st.plotly_chart(fig_be, width="stretch")
+                report_plot("Phân tích tương đương sinh học", "GMR và khoảng tin cậy theo từng thử nghiệm", fig_be, width="stretch")
 
             st.markdown(
                 f"**I.3. [KẾT QUẢ CHẠY NHIỀU TRIAL] Bảng Tổng hợp Kết quả Từng Thử nghiệm Ảo (Trial-Level Summary Table: Trial #1 → Trial #{n_comp_trials}):**"
             )
             render_table_glossary_popover(be_st["trial_summary_df"].columns, key_prefix="tab7_be_trial_sum")
-            st.dataframe(
+            report_dataframe(
+                "Phân tích tương đương sinh học", "Tổng hợp kết quả từng thử nghiệm ảo",
                 be_st["trial_summary_df"],
                 column_config=get_column_config(be_st["trial_summary_df"].columns),
                 width="stretch",
@@ -1874,7 +1893,8 @@ def render_tab7() -> None:
                 expanded=False,
             ):
                 render_table_glossary_popover(be_st["endpoint_details_df"].columns, key_prefix="tab7_be_all_ep")
-                st.dataframe(
+                report_dataframe(
+                    "Phân tích tương đương sinh học", "Chi tiết chỉ tiêu tương đương sinh học theo thử nghiệm",
                     be_st["endpoint_details_df"],
                     column_config=get_column_config(be_st["endpoint_details_df"].columns),
                     width="stretch",
@@ -1896,7 +1916,8 @@ def render_tab7() -> None:
 
             st.markdown("**II.1. [KẾT QUẢ CỦA TRIAL 1] Bảng Kết quả Hai Kiểm định Một Phía (TOST — Khoảng tin cậy 90%) Chi tiết của Trial 1:**")
             render_table_glossary_popover(be_st["trial1_endpoint_df"].columns, key_prefix="tab7_be_t1_ep")
-            st.dataframe(
+            report_dataframe(
+                "Phân tích tương đương sinh học", "Kết quả tương đương sinh học của thử nghiệm thứ nhất",
                 be_st["trial1_endpoint_df"],
                 column_config=get_column_config(be_st["trial1_endpoint_df"].columns),
                 width="stretch",
@@ -1961,7 +1982,8 @@ def render_tab7() -> None:
                 if ep_anova.get("is_valid", False):
                     st.markdown(f"**Bảng Phân tích Phương sai ANOVA của Trial 1 (Mô hình Log-Linear Model — {ep_disp_anova}):**")
                     render_table_glossary_popover(ep_anova["anova_table"].columns, key_prefix=f"tab7_anova_{sel_anova_ep}")
-                    st.dataframe(
+                    report_dataframe(
+                        "Thử nghiệm thứ nhất", f"Phân tích phương sai cho {ep_disp_anova}",
                         ep_anova["anova_table"],
                         column_config=get_column_config(ep_anova["anova_table"].columns),
                         width="stretch",
@@ -1988,7 +2010,8 @@ def render_tab7() -> None:
                 tmax_st = be_st.get("trial1_tmax_nonpar", {})
                 if tmax_st.get("is_valid", False):
                     render_table_glossary_popover(tmax_st["summary_df"].columns, key_prefix="tab7_tmax_nonpar")
-                    st.dataframe(
+                    report_dataframe(
+                        "Thử nghiệm thứ nhất", "So sánh Tmax bằng phương pháp phi tham số",
                         tmax_st["summary_df"],
                         column_config=get_column_config(tmax_st["summary_df"].columns),
                         width="stretch",
@@ -2058,7 +2081,8 @@ def render_tab7() -> None:
                     if not ep_out.get("sensitivity_df", pd.DataFrame()).empty:
                         st.markdown(f"**Bảng Phân tích Độ nhạy Đánh giá Tương đương Sinh học của Trial 1 (Sensitivity Analysis — {ep_disp_out}):**")
                         render_table_glossary_popover(ep_out["sensitivity_df"].columns, key_prefix=f"tab7_sens_{sel_out_ep}")
-                        st.dataframe(
+                        report_dataframe(
+                            "Chẩn đoán ngoại lai", f"Phân tích độ nhạy khi loại từng đối tượng ({sel_out_ep})",
                             ep_out["sensitivity_df"],
                             column_config=get_column_config(ep_out["sensitivity_df"].columns),
                             width="stretch",
@@ -2079,7 +2103,8 @@ def render_tab7() -> None:
                                 | (diag_df["Cảnh báo Tukey IQR (Hiệu số T-R)"] != "Normal")
                             ]
                             render_table_glossary_popover(filtered_diag.columns, key_prefix=f"tab7_diag_filt_{sel_out_ep}")
-                            st.dataframe(
+                            report_dataframe(
+                                "Chẩn đoán ngoại lai", f"Chẩn đoán các trường hợp được đánh dấu ({sel_out_ep})",
                                 filtered_diag,
                                 column_config=get_column_config(filtered_diag.columns),
                                 width="stretch",
@@ -2087,7 +2112,8 @@ def render_tab7() -> None:
                             )
                         else:
                             render_table_glossary_popover(diag_df.columns, key_prefix=f"tab7_diag_all_{sel_out_ep}")
-                            st.dataframe(
+                            report_dataframe(
+                                "Chẩn đoán ngoại lai", f"Chẩn đoán theo từng đối tượng ({sel_out_ep})",
                                 diag_df,
                                 column_config=get_column_config(diag_df.columns),
                                 width="stretch",
@@ -2131,7 +2157,8 @@ def render_tab7() -> None:
                         )
                 if st.session_state.get("vbe_sensitivity_df") is not None:
                     render_table_glossary_popover(st.session_state["vbe_sensitivity_df"].columns, key_prefix="tab7_sens_grid")
-                    st.dataframe(
+                    report_dataframe(
+                        "Phân tích độ nhạy", "Kết quả phân tích độ nhạy của mô phỏng",
                         st.session_state["vbe_sensitivity_df"],
                         column_config=get_column_config(st.session_state["vbe_sensitivity_df"].columns),
                         width="stretch",

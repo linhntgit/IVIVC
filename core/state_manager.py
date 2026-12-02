@@ -191,7 +191,7 @@ def _session_defaults() -> Dict[str, Any]:
         # --- TAB 7: Thử nghiệm Tương đương Sinh học Ảo (Virtual Bioequivalence - VBE) ---
         "df_vbe_diss": get_demo_vbe_dissolution_df(),
         "df_vbe_indiv_units": None,
-        "vbe_diss_time_unit": "h (Giờ)",
+        "vbe_diss_time_unit": "Giờ (h)",
         "vbe_error_bar_mode": "±1 SD",
         "vbe_regulatory_mode": "US FDA",
         "vbe_f2_apply_85_rule": True,
@@ -266,6 +266,7 @@ def reset_all_to_demo() -> None:
     # Xóa các widget keys đã khởi tạo để tránh StreamlitAPIException; khi rerun các widget sẽ tự lấy lại base state
     st.session_state['_reset_ui_pending'] = True
     st.session_state['_calculation_versions'] = {}
+    st.session_state.pop("_report_views", None)
     st.session_state["iv_route"] = "Tiêm tĩnh mạch nhanh (IV Bolus)"
     st.session_state["iv_dose"] = 100.0
     st.session_state["iv_t_inf"] = 1.0
@@ -383,6 +384,7 @@ def clear_all_data() -> None:
 
     # Xóa cache và reset UI
     st.session_state["_calculation_versions"] = {}
+    st.session_state.pop("_report_views", None)
     st.session_state["_numerical_cache"] = {}
     st.session_state["_reset_ui_pending"] = True
 
@@ -584,8 +586,13 @@ def export_project_json() -> str:
     Xuất toàn bộ dữ liệu bảng, cấu hình, thông số mô hình đã khóa và các kết quả đã tính toán
     trong st.session_state ra chuỗi JSON (cho phép xem lại ngay sau khi tải lại mà không bắt buộc fit/mô phỏng lại).
     """
+    from components.report_content import current_report_views
+
     payload = {"app_version": "2.1.0", "state": {}, "stages": {}, "locked_models_summary": {},
                "calculation_versions": dict(st.session_state.get('_calculation_versions', {}))}
+    views = current_report_views()
+    if views:
+        payload["report_views"] = _serialize_item(views)
     for k in EXPORTABLE_KEYS:
         if k in st.session_state:
             payload["state"][k] = _serialize_item(st.session_state[k])
@@ -657,6 +664,7 @@ def _validate_project_value(value, template):
 
 def import_project_json(json_str: str) -> bool:
     """Validate imported inputs before replacing the current project."""
+    from components.report_content import restore_report_views
     from core.be_rules import get_design_sequences, normalize_be_mode
     from core.vbe_engine import validate_vbe_individual_format
 
@@ -710,6 +718,7 @@ def import_project_json(json_str: str) -> bool:
     st.session_state['oral_comp_fit_stage'] = {}
     st.session_state['_reset_ui_pending'] = True
     st.session_state['_calculation_versions'] = versions
+    st.session_state['_report_views'] = restore_report_views(data.get('report_views'))
 
     for k in list(st.session_state.keys()):
         if k.startswith("_ver_"):

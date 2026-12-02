@@ -12,6 +12,7 @@ import plotly.graph_objects as go
 import streamlit as st
 from core.consistency import calculation
 
+from components.report_content import report_dataframe, report_plot
 from components.persistent_data_editor import render_persistent_editor
 from components.plot_utils import style_plotly_figure
 from components.tab3_help_content import (
@@ -215,7 +216,7 @@ def render_tab3() -> None:
         fig_diss.update_xaxes(title_text="Thời gian t<sub>vitro</sub> (h)")
         fig_diss.update_yaxes(title_text="Phần trăm hòa tan %F<sub>diss</sub> (%)", range=[0, 105])
         style_plotly_figure(fig_diss, height=400, legend_y=-0.22, bottom_margin=75)
-        st.plotly_chart(fig_diss, width="stretch")
+        report_plot("Hồ sơ và thời gian hòa tan", "Đường cong hòa tan quan sát", fig_diss, width="stretch")
         if skipped_forms:
             st.info(
                 f"ℹ️ Các công thức chưa đủ tối thiểu 3 mốc hòa tan hợp lệ đã được tạm bỏ qua khi khớp mô hình: "
@@ -237,7 +238,8 @@ def render_tab3() -> None:
     with t3_hdr3:
         render_tab3_mdt_contextual_popover()
     st.caption(r"Giá trị $MDT_{\text{vitro}}$ được tự động truyền sang **Phân hệ 4 (Mức B — Level B Correlation)**.")
-    st.dataframe(
+    report_dataframe(
+        "Hồ sơ và thời gian hòa tan", "Thời gian hòa tan trung bình",
         diss_stage["mdt_summary_df"],
         column_config=get_column_config(diss_stage["mdt_summary_df"].columns),
         width="stretch",
@@ -299,7 +301,8 @@ def render_tab3() -> None:
                 button_label="ℹ️ Chú thích chỉ số",
                 key=f"pop_tab3_rk_{inspect_form}",
             )
-        st.dataframe(
+        report_dataframe(
+            "Khớp mô hình hòa tan", f"Xếp hạng các mô hình động học hòa tan ({inspect_form})",
             rk_df.rename(columns={"R²_adj": "R² hiệu chỉnh"}).style.apply(_highlight_best_diss, axis=1).format(
                 {
                     "WSS (SSR)": "{:.4f}",
@@ -342,7 +345,7 @@ def render_tab3() -> None:
         fig_6m.update_xaxes(title_text="Thời gian (h)")
         fig_6m.update_yaxes(title_text="% Hòa tan (%)", range=[0, 108])
         style_plotly_figure(fig_6m, height=340, legend_y=-0.24, bottom_margin=78)
-        st.plotly_chart(fig_6m, width="stretch")
+        report_plot("Khớp mô hình hòa tan", "So sánh các đường cong khớp mô hình hòa tan", fig_6m, width="stretch")
 
     with st.expander(rf"🔍 Xem bảng tính chi tiết từng bước: Thời gian Hòa tan Trung bình $MDT_{{\text{{vitro}}}}$ ({inspect_form} - Hộp trắng Toán học)"):
         render_tab3_whitebox_mdt_guide()
@@ -355,7 +358,8 @@ def render_tab3() -> None:
             )
         else:
             st.warning("Loại khỏi hồi quy Level B do MDT không xác định.")
-        st.dataframe(
+        report_dataframe(
+            "Tính thời gian hòa tan trung bình", "Tính thời gian hòa tan trung bình theo từng mốc",
             mdt_info["step_df"],
             column_config=get_column_config(mdt_info["step_df"].columns),
             width="stretch",
@@ -377,7 +381,8 @@ def render_tab3() -> None:
                 )
             with f_hdr3:
                 render_tab3_f1f2_contextual_popover()
-            st.dataframe(
+            report_dataframe(
+                "So sánh hồ sơ hòa tan", "Hệ số f1 và f2 theo từng cặp công thức",
                 pair_df,
                 column_config=get_column_config(pair_df.columns),
                 width="stretch",

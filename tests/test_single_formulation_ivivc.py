@@ -34,7 +34,7 @@ from core.ivivc import (
 )
 from core.metrics import compute_nca_parameters
 from core.pk_models import fit_all_reference_models
-from core.state_manager import TAB_NAMES
+from core.state_manager import CALCULATED_STAGE_KEYS, EXPORTABLE_KEYS, TAB_NAMES
 from core.vbe_engine import check_ivivc_applicability
 from data.sample_datasets import (
     get_demo_dissolution_dict,
@@ -44,11 +44,9 @@ from data.sample_datasets import (
 
 
 def _snapshot_session_state(session_state_obj) -> dict:
-    """Sao chép an toàn các khóa từ AppTest SafeSessionState sang dict chuẩn."""
-    snap = {}
-    for k in list(session_state_obj._state._keys()):
-        snap[k] = session_state_obj[k]
-    return snap
+    """Sao chép dữ liệu báo cáo qua giao diện công khai của AppTest."""
+    keys = [*EXPORTABLE_KEYS, *CALCULATED_STAGE_KEYS, "_calculation_versions", "_report_views"]
+    return {key: session_state_obj[key] for key in keys if key in session_state_obj}
 
 
 class TestSingleFormulationCoreLogic(unittest.TestCase):

@@ -3,8 +3,8 @@ Module Xuất Báo cáo Thực hành & Báo cáo Nghiên cứu Khoa học Tổng
 Xuất toàn bộ dữ liệu đầu vào, phương trình mô hình đã chọn, bảng tính trung gian,
 đồ thị và kết quả thẩm định %PE theo tiêu chuẩn FDA/EMA từ Tab 1 đến Tab 7 ra:
 1. File Báo cáo Khoa học Microsoft Word (.docx) chuẩn cấu trúc Heading, bảng biểu, đồ thị nhúng chống vỡ
-2. File Bảng tính Excel Đa Sheet (.xlsx) đầy đủ số liệu thực nghiệm và kết quả tính toán
-3. File Báo cáo HTML định dạng chuyên nghiệp.
+2. Báo cáo PDF với mục lục điều hướng theo phân hệ
+3. File Bảng tính Excel Đa Sheet (.xlsx) và báo cáo HTML.
 """
 
 import io
@@ -16,12 +16,15 @@ import streamlit as st
 
 def generate_word_report_bytes() -> bytes:
     """Tạo tệp Word (.docx) báo cáo khoa học tổng hợp, hỗ trợ lazy import để tránh crash khi thiếu thư viện."""
-    try:
-        from components.word_report_generator import generate_word_report_bytes as _gen
-        return _gen()
-    except ImportError as e:
-        st.error(f"Lỗi: Chưa cài đặt thư viện phụ thuộc ({e}). Hãy đảm bảo đã thêm python-docx vào requirements.txt.")
-        return b""
+    from components.word_report_generator import generate_word_report_bytes as generate
+
+    return generate()
+
+
+def generate_pdf_report_bytes() -> bytes:
+    from components.pdf_report_generator import generate_pdf_report_bytes as generate
+
+    return generate()
 
 
 def generate_html_report() -> str:
@@ -256,8 +259,11 @@ def generate_html_report() -> str:
     body_content = "\n".join(sections_html)
     vbe_stage = st.session_state.get("vbe_stage")
     if isinstance(vbe_stage, dict) and vbe_stage.get("is_ready") and not vbe_stage.get("regulatory_ready", False):
-        body_content = ("<p><strong>EXPLORATORY VBE:</strong> Internal IVIVC validation is not established; "
-                        "BE results and P(BE) are simulation outputs only.</p>" + body_content)
+        body_content = (
+            "<p><strong>VBE THĂM DÒ (EXPLORATORY VBE):</strong> Mô hình IVIVC chưa đạt thẩm định nội; "
+            "các thống kê BE và P(BE) chỉ là kết quả mô phỏng thăm dò, chưa có giá trị kết luận pháp quy.</p>"
+            + body_content
+        )
     extra_student_html = ""
     if student_class:
         extra_student_html += f" &nbsp;|&nbsp; <strong>Lớp:</strong> {student_class}"

@@ -153,7 +153,7 @@ _render_power_planner()
         from streamlit.testing.v1 import AppTest
         from core.state_manager import export_project_json, import_project_json
         import streamlit as st
-        app = AppTest.from_file('app.py', default_timeout=60).run()
+        app = AppTest.from_file(Path(__file__).resolve().parents[1] / 'app.py', default_timeout=60).run()
         app.radio(key='persist_active_tab_radio').set_value(
             'Phân hệ 7: Thử nghiệm Tương đương Sinh học Ảo (VBE)').run()
         self.assertFalse(app.exception)

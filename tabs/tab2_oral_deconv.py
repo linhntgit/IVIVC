@@ -13,6 +13,7 @@ from plotly.subplots import make_subplots
 import streamlit as st
 from core.consistency import calculation
 
+from components.report_content import report_dataframe, report_plot
 from components.persistent_data_editor import render_persistent_editor
 from components.plot_utils import style_plotly_figure
 from components.tab2_help_content import (
@@ -345,7 +346,7 @@ def render_tab2() -> None:
             fig_oral.update_yaxes(title_text="C<sub>plasma</sub> (mg/L)", row=1, col=1)
             fig_oral.update_yaxes(title_text="log<sub>10</sub> C<sub>plasma</sub> (mg/L)", row=1, col=2)
             style_plotly_figure(fig_oral, height=400, legend_y=-0.22, bottom_margin=72)
-            st.plotly_chart(fig_oral, width="stretch")
+            report_plot("Phân tích dược động học", "Hồ sơ nồng độ đường uống", fig_oral, width="stretch")
 
     st.divider()
 
@@ -395,7 +396,8 @@ def render_tab2() -> None:
     f_pct_col_disp = "F_rel (%)" if is_rel_ref else "F (%)"
     if is_rel_ref:
         st.info("ℹ️ Dữ liệu tham chiếu ở Phân hệ 1 là **Dung dịch uống**: các giá trị sinh khả dụng bên dưới là **Sinh khả dụng tương đối ($F_{\\text{rel}}$)** so với dung dịch tham chiếu.")
-    st.dataframe(
+    report_dataframe(
+        "Phân tích dược động học", "Thông số dược động học không ngăn",
         disp_nca_df.style.format(
             {
                 "Liều D_oral (mg)": "{:.1f}",
@@ -458,7 +460,7 @@ def render_tab2() -> None:
                 fig_ofit.update_xaxes(title_text="Thời gian (h)")
                 fig_ofit.update_yaxes(title_text="Nồng độ (mg/L)")
                 style_plotly_figure(fig_ofit, height=320, legend_y=-0.22, bottom_margin=65)
-                st.plotly_chart(fig_ofit, width="stretch")
+                report_plot("Phân tích dược động học", "Nồng độ quan sát và nồng độ khớp mô hình đường uống", fig_ofit, width="stretch")
 
     st.divider()
 
@@ -649,7 +651,7 @@ def render_tab2() -> None:
     fig_dec_all.update_yaxes(title_text="%F<sub>abs</sub>(t) (%)", row=1, col=2)
     fig_dec_all.update_yaxes(title_text="R<sub>in</sub>(t) (mg/h)", row=1, col=3)
     style_plotly_figure(fig_dec_all, height=390, legend_y=-0.22, bottom_margin=72)
-    st.plotly_chart(fig_dec_all, width="stretch")
+    report_plot("Giải chập", f"Phân số và tốc độ hấp thu ({sel_dm})", fig_dec_all, width="stretch")
 
     with st.expander(f"🔬 So sánh trực tiếp các Phương pháp Giải chập trên [{compare_form}]", expanded=True):
         fig_cmp = make_subplots(
@@ -705,7 +707,7 @@ def render_tab2() -> None:
         fig_cmp.update_yaxes(title_text="%F<sub>abs</sub>(t) (%)", row=1, col=1)
         fig_cmp.update_yaxes(title_text="R<sub>in</sub>(t) (mg/h)", row=1, col=2)
         style_plotly_figure(fig_cmp, height=360, legend_y=-0.22, bottom_margin=72)
-        st.plotly_chart(fig_cmp, width="stretch")
+        report_plot("Giải chập", "So sánh các phương pháp giải chập", fig_cmp, width="stretch")
 
     with st.expander("🔍 Xem chi tiết các bước tính trung gian (Hộp trắng Toán học - Đối chiếu tính tay)"):
         render_tab2_whitebox_contextual_guide()
@@ -746,7 +748,8 @@ def render_tab2() -> None:
                 button_label="ℹ️ Chú thích cột",
                 key=f"pop_tab2_step_{wb_form}",
             )
-        st.dataframe(
+        report_dataframe(
+            "Giải chập", f"{wb_table_type.removeprefix('Bảng ')} ({wb_form})",
             curr_step_df,
             column_config=get_column_config(curr_step_df.columns),
             width="stretch",

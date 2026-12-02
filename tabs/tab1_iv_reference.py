@@ -10,6 +10,7 @@ from plotly.subplots import make_subplots
 import streamlit as st
 from core.consistency import calculation
 
+from components.report_content import report_dataframe, report_plot
 from components.persistent_data_editor import render_persistent_editor
 from components.plot_utils import style_plotly_figure
 from components.tab1_help_content import (
@@ -304,7 +305,7 @@ def render_tab1() -> None:
             fig1.update_yaxes(title_text="Nồng độ (mg/L)", row=1, col=1)
             fig1.update_yaxes(title_text="log<sub>10</sub> Nồng độ (mg/L)", row=1, col=2)
             style_plotly_figure(fig1, height=400, legend_y=-0.22, bottom_margin=72)
-            st.plotly_chart(fig1, width="stretch")
+            report_plot("Khớp mô hình", "Nồng độ theo thời gian trên thang tuyến tính và bán lôgarit", fig1, width="stretch")
 
         with chart_tab2:
             fig2 = make_subplots(
@@ -348,7 +349,7 @@ def render_tab1() -> None:
             fig2.update_yaxes(title_text="Phần dư WRES", row=1, col=1)
             fig2.update_yaxes(title_text="c<sub>δ</sub>(t) [(mg/L)/mg]", row=1, col=2)
             style_plotly_figure(fig2, height=400, legend_y=-0.22, bottom_margin=72)
-            st.plotly_chart(fig2, width="stretch")
+            report_plot("Khớp mô hình", "Phần dư có trọng số và hàm đáp ứng xung đơn vị", fig2, width="stretch")
 
     # Bảng so sánh 3 ngăn (Tô màu xanh dòng có AIC nhỏ nhất)
     t1_hdr1, t1_hdr2, t1_hdr3 = st.columns([0.46, 0.30, 0.24], vertical_alignment="bottom")
@@ -407,7 +408,8 @@ def render_tab1() -> None:
             "MRT_IV (h)": "{:.2f}",
         }
     )
-    st.dataframe(
+    report_dataframe(
+        "Khớp mô hình", "So sánh độ phù hợp của mô hình ngăn",
         styled_summary,
         column_config=get_column_config(disp_summary_df.columns),
         width="stretch",
@@ -541,7 +543,8 @@ def render_tab1() -> None:
                         "95% CI Cận trên": "{:.4f}",
                     }
                 )
-                st.dataframe(
+                report_dataframe(
+                    "Độ bất định", "Thông số vi mô và khoảng tin cậy",
                     styled_micro,
                     column_config=get_column_config(micro_df.columns),
                     width="stretch",
@@ -562,7 +565,8 @@ def render_tab1() -> None:
                         "95% CI Cận trên": "{:.4f}",
                     }
                 )
-                st.dataframe(
+                report_dataframe(
+                    "Độ bất định", "Thông số vĩ mô và khoảng tin cậy",
                     styled_macro,
                     column_config=get_column_config(macro_df.columns),
                     width="stretch",
@@ -570,7 +574,8 @@ def render_tab1() -> None:
                 )
             if not corr_df.empty:
                 st.markdown("**Ma trận Tương quan Tiệm cận giữa các Tham số ($R_{ij} = \\text{pcov}_{ij} / (\\text{SE}_i \\cdot \\text{SE}_j)$):**")
-                st.dataframe(
+                report_dataframe(
+                    "Độ bất định", "Ma trận tương quan thông số",
                     corr_df.style.format("{:.4f}"),
                     width="stretch",
                 )
@@ -593,7 +598,8 @@ def render_tab1() -> None:
                     button_label="ℹ️ Chú thích cột",
                     key="pop_tab1_feather",
                 )
-            st.dataframe(
+            report_dataframe(
+                "Hàm đáp ứng xung đơn vị", "Giá trị hàm đáp ứng xung đơn vị",
                 f_df,
                 column_config=get_column_config(f_df.columns),
                 width="stretch",

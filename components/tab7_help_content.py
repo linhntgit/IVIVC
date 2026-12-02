@@ -803,7 +803,7 @@ TAB7_SELF_LEARNING_TOPICS: List[Dict[str, Any]] = [
             "Tóm tắt được luồng dữ liệu qua 5 bước liên hoàn của quy trình Tương đương Sinh học Ảo (VBE) tại Phân hệ 7.",
             "Phân biệt được vai trò của dữ liệu hòa tan thực nghiệm R, T (Bước 1) với các mô hình UIR và IVIVC Level A đã khóa từ Phân hệ 1 và Phân hệ 4.",
             "Giải thích được lý do vẫn có thể tiến hành mô phỏng VBE ở Bước 3–5 khi f2 < 50 ở Bước 1.2 để đánh giá rủi ro in vivo thực tế đối với chế phẩm giải phóng kéo dài.",
-            "Kiểm tra được trạng thái sẵn sàng của chuỗi 5 bước và nhãn cảnh báo `Exploratory VBE only` trên 4 thẻ chỉ số đầu Phân hệ 7.",
+            "Kiểm tra được trạng thái sẵn sàng của chuỗi 5 bước và nhãn cảnh báo `VBE Thăm dò (Chưa đạt Thẩm định nội IVIVC)` trên 4 thẻ chỉ số đầu Phân hệ 7.",
         ],
         "prerequisites": ["Hoàn thành Phân hệ 1, 4 và 5"],
         "theory": (
@@ -821,7 +821,7 @@ $$\text{In Vitro (R, T)} \xrightarrow{\text{Step 1}} \text{Kinetics + } f_2 \xri
         "practical_example": "Quan sát thanh 4 thẻ metric cố định ở đầu Phân hệ 7 để nắm tức thì trạng thái 5 bước chỉ trong 5 giây.",
         "key_takeaways": [
             "Phải nhấn chạy lại pipeline (hoặc thay đổi và chạy) để cập nhật bộ nhớ mô phỏng đa trial mỗi khi đổi công thức hoặc thông số thiết kế.",
-            "Nếu Phân hệ 5 chưa đạt thẩm định nội, VBE hiển thị nhãn cảnh báo 'Exploratory VBE only'.",
+            "Nếu Phân hệ 5 chưa đạt thẩm định nội, VBE hiển thị nhãn cảnh báo 'VBE Thăm dò (Chưa đạt Thẩm định nội IVIVC)'.",
         ],
         "quiz": {
             "question": "Mối quan hệ chính xác giữa hệ số f2 ở Bước 1.2 và phép chạy VBE ở Bước 3–5 là gì?",
@@ -1219,7 +1219,7 @@ TAB7_GUIDING_QUESTIONS: List[Dict[str, str]] = [
         "type": "7.4. Câu hỏi nâng cao",
         "level": "Nâng cao",
         "question": "Nếu mô hình IVIVC ở Phân hệ 5 bị `FAIL` (`Mean |%PE| Cmax = 14%`) mà người dùng vẫn chạy Phân hệ 7, các con số `P(BE)` hiển thị có ý nghĩa gì?",
-        "hint": "Xem thanh cảnh báo 'Exploratory VBE only' trên giao diện Tab 7.",
+        "hint": "Xem thanh cảnh báo 'VBE Thăm dò (Chưa đạt Thẩm định nội IVIVC)' trên giao diện Tab 7.",
         "explanation": "Chỉ mang giá trị mô phỏng thăm dò nội bộ (Exploratory Simulation) mang tính định hướng xu hướng; sai số hệ thống của mô hình IVIVC sẽ làm lệch trực tiếp điểm tâm GMR của VBE và không có giá trị nộp pháp quy.",
     },
     {

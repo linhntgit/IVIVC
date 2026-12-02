@@ -12,7 +12,7 @@ from data.sample_datasets import get_demo_iv_dataframe, get_demo_oral_dict
 class TestClearDataWorkflow(unittest.TestCase):
     def test_clear_and_start_from_scratch(self):
         """Simulate clearing data, fitting IV, navigating to Tab 2 with empty oral data, and then filling oral data."""
-        at = AppTest.from_file("app.py", default_timeout=30)
+        at = AppTest.from_file(Path(__file__).resolve().parents[1] / "app.py", default_timeout=30)
         at.run()
         self.assertFalse(at.exception)
 
