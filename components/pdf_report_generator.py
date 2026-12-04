@@ -43,6 +43,8 @@ def _register_pdf_fonts():
          ("times.ttf", "timesbd.ttf", "timesi.ttf", "timesbi.ttf")),
         (Path("/usr/share/fonts/truetype/liberation2"),
          tuple(f"LiberationSerif-{weight}.ttf" for weight in ("Regular", "Bold", "Italic", "BoldItalic"))),
+        (Path("/usr/share/fonts/truetype/liberation"),
+         tuple(f"LiberationSerif-{weight}.ttf" for weight in ("Regular", "Bold", "Italic", "BoldItalic"))),
         (Path(get_data_path()) / "fonts" / "ttf",
          ("DejaVuSerif.ttf", "DejaVuSerif-Bold.ttf", "DejaVuSerif-Italic.ttf", "DejaVuSerif-BoldItalic.ttf")),
     )

@@ -2,11 +2,13 @@
 
 from collections import defaultdict
 from dataclasses import dataclass
+import logging
 import re
 from html import unescape
 from numbers import Integral, Real
 from pathlib import Path
 from tempfile import TemporaryDirectory
+import threading
 
 import pandas as pd
 import plotly.io as pio
@@ -15,6 +17,8 @@ import streamlit as st
 from components.report_content import MODULES, current_report_views, module_report_items
 
 
+_LOGGER = logging.getLogger(__name__)
+_CHROME_INSTALL_LOCK = threading.Lock()
 TITLE = "Báo cáo kết quả PK, IVIVC và VBE"
 PAGE_MM = (210, 297)
 MARGINS_MM = (30, 18, 22, 22)  # Left, right, top, bottom.
@@ -175,6 +179,43 @@ def _wrap_subplot_titles(figure):
         figure.update_layout(margin_t=top_margin)
 
 
+def _is_missing_browser_error(exc: BaseException) -> bool:
+    """Detect Kaleido/Choreographer missing-browser errors along the exception chain."""
+    seen: set[int] = set()
+    pending: list[BaseException | None] = [exc]
+    markers = ("requires google chrome", "browser not found", "plotly_get_chrome", "kaleido_get_chrome")
+    while pending:
+        current = pending.pop()
+        if current is None or id(current) in seen:
+            continue
+        seen.add(id(current))
+        if type(current).__name__ == "ChromeNotFoundError":
+            return True
+        message = str(current).lower()
+        if any(marker in message for marker in markers):
+            return True
+        pending.extend((current.__cause__, current.__context__))
+    return False
+
+
+def _download_kaleido_chrome() -> None:
+    """Download Choreographer's managed Chrome binary once when no browser is installed."""
+    with _CHROME_INSTALL_LOCK:
+        import kaleido
+
+        _LOGGER.info("No system Chrome/Chromium found; downloading Chrome for Kaleido.")
+        kaleido.get_chrome_sync()
+
+
+def _error_summary(exc: BaseException) -> str:
+    """Return a concise single-line summary of an exception for UI display."""
+    first_line = next((line.strip() for line in str(exc).splitlines() if line.strip()), "")
+    text = f"{type(exc).__name__}: {first_line}" if first_line else type(exc).__name__
+    if len(text) <= 180:
+        return text
+    return f"{text[:177]}..."
+
+
 def print_figures(blocks):
     """Render all figures in one Kaleido session at the report's physical resolution."""
     charts = [block for block in blocks if block.kind == "figure"]
@@ -196,7 +237,17 @@ def print_figures(blocks):
     try:
         with TemporaryDirectory(prefix="ivivc-report-") as directory:
             paths = [Path(directory) / f"{index}.png" for index in range(len(figures))]
-            pio.write_images(fig=figures, file=paths, scale=scales)
+            try:
+                pio.write_images(fig=figures, file=paths, scale=scales)
+            except Exception as first_exc:
+                if not _is_missing_browser_error(first_exc):
+                    raise
+                _download_kaleido_chrome()
+                pio.write_images(fig=figures, file=paths, scale=scales)
             return {block.title: path.read_bytes() for block, path in zip(charts, paths)}
     except Exception as exc:
-        raise RuntimeError("Không thể kết xuất đồ thị. Kiểm tra cài đặt Kaleido và Chrome/Chromium.") from exc
+        _LOGGER.exception("Failed to render report figures with Kaleido")
+        raise RuntimeError(
+            "Không thể kết xuất đồ thị. Kiểm tra cài đặt Kaleido và Chrome/Chromium. "
+            f"({_error_summary(exc)})"
+        ) from exc

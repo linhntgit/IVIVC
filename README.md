@@ -27,7 +27,7 @@ Hệ thống được tổ chức thành 7 phân hệ nối tiếp từ mô hìn
 
 ### 1. Yêu cầu môi trường
 - **Python:** Phiên bản Python 3.10 trở lên (môi trường phát triển sử dụng Python 3.12).
-- **Trình duyệt nhân Chromium (Chrome / Chromium):** Cần thiết khi xuất đồ thị Plotly sang ảnh tĩnh qua `kaleido` trong báo cáo Word/PDF.
+- **Trình duyệt nhân Chromium (Chrome / Chromium):** Cần thiết khi xuất đồ thị Plotly sang ảnh tĩnh qua `kaleido` trong báo cáo Word/PDF. Trên môi trường Linux hoặc Streamlit Community Cloud, tệp `packages.txt` khai báo sẵn `chromium` và `fonts-liberation2`; nếu môi trường chưa có trình duyệt hệ thống, ứng dụng hỗ trợ tự tải bản Chrome dự phòng của Kaleido.
 - **Các thư viện phụ thuộc (`requirements.txt`):** `streamlit>=1.58.0`, `numpy>=1.24.0`, `scipy>=1.10.0`, `pandas>=2.0.0`, `plotly>=6.1.1`, `openpyxl>=3.1.0`, `python-docx>=1.1.0`, `kaleido>=1.0.0`, `reportlab>=4.2.0`, `matplotlib>=3.8.0`.
 
 ### 2. Cài đặt môi trường ảo (Windows)
@@ -81,6 +81,7 @@ IVIVC/
 ├── app.py                     # Điểm khởi chạy chính, bố cục 7 phân hệ, sidebar & xuất báo cáo
 ├── run_app.bat                # Script khởi chạy nhanh ứng dụng trên Windows (cổng 8502)
 ├── requirements.txt           # Danh sách thư viện Python phụ thuộc
+├── packages.txt               # Gói hệ thống cho Linux / Streamlit Cloud (chromium, fonts-liberation2)
 ├── core/                      # Lõi tính toán khoa học & quản lý trạng thái
 │   ├── pk_models.py           # Khớp mô hình PK ngăn tham chiếu và đường uống
 │   ├── deconvolution.py       # Giải chập (Wagner-Nelson, Modified W-N, Loo-Riegelman, Volterra)
